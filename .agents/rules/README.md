@@ -32,7 +32,7 @@
 | `accessibility.mdc` | 无障碍与适老化 | `sonar/**/*.ets` | false |
 | `animation.mdc` | ArkTS 动画开发规范 | — | **true** |
 
-### hds/ — UI Design Kit（10）
+### hds/ — UI Design Kit（11）
 
 | 文件 | description | globs | alwaysApply |
 | --- | --- | --- | --- |
@@ -41,6 +41,7 @@
 | `tabs-enhanced.mdc` | HdsTabs 增强（模糊/分割线/出血）；悬浮见 tabs-bar-floating | `**/*Tab*.ets` | false |
 | `tabs-bar-floating.mdc` | 悬浮页签/miniBar 技术规范；展开宽度 UiTokens 三档 | — | **true** |
 | `tabs-bar-floating-pitfalls.mdc` | 悬浮底栏历史回归与反模式（归档） | `**/*FloatingTabBar*.ets`, `**/*Tab*.ets`, `**/Index.ets` | false |
+| `navigation-pitfalls.mdc` | HDS 标题栏/二级页历史回归与反模式（归档） | `**/*HdsPageTitleBar*.ets`, `**/*SecondaryHdsDestination*.ets`, `**/pages/**` | false |
 | `icon-symbol.mdc` | hdsDrawable 图标与 Symbol 注册 | `**/media/**`, `**/*Icon*.ets` | false |
 | `visual-effects.mdc` | 点光源、按压阴影与流光 | `sonar/**/*.ets` | false |
 | `list-card.mdc` | 列表横滑删除与卡片样式 | `**/*List*.ets`, `**/pages/**` | false |
@@ -68,6 +69,6 @@
 
 ## 验收清单
 
-1. Cursor Settings → Rules：应可见 **23** 条 `.mdc`（全部位于子目录，根目录仅 `README.md`）
+1. Cursor Settings → Rules：应可见 **24** 条 `.mdc`（全部位于子目录，根目录仅 `README.md`）
 2. 新对话中 **7** 条 `alwaysApply: true` 规则应自动注入上下文
 3. 打开 `sonar/**/*.ets` 时，带 `globs` 的 arkui/hds 规则应可被关联

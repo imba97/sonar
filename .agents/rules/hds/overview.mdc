@@ -42,6 +42,7 @@ alwaysApply: true
 | 主题 | 规则文件 |
 | --- | --- |
 | 导航 `HdsNavigation` | `hds/navigation.mdc` |
+| 导航/二级页标题栏曾犯错误（归档） | `hds/navigation-pitfalls.mdc` |
 | 页签增强（模糊/分割线/出血） | `hds/tabs-enhanced.mdc` |
 | 悬浮页签 + miniBar | `hds/tabs-bar-floating.mdc` |
 | 悬浮底栏曾犯错误（归档） | `hds/tabs-bar-floating-pitfalls.mdc` |

@@ -151,6 +151,14 @@ export class PlaybackSession implements PlaybackSwitchHost {
   private heartbeatTimerId: number = -1;
   private handlingCompletion: boolean = false;
   private systemCommandInFlight: boolean = false;
+  /**
+   * 已经提交过 scrobble 的 songId。本字段用于消除同一首歌曲在本会话内被多次提交的可能：
+   *  - handleTrackCompleted + submitCurrentTrackCompletionOnSwitch 并发场景
+   *  - release() 与 handleTrackCompleted() 路径在歌曲恰好播完的瞬间并发
+   * 单次"完整播放一首"期间只允许一次 scrobble 提交，与 server-side idempotency 不依赖。
+   * 在单曲循环重新播同一首歌曲时通过 onAfterAdvance 重置。
+   */
+  private scrobbledSongIds: Set<string> = new Set<string>();
   private albumCoverFallbackId: string = '';
   snapshot: PlaybackSnapshot = PlaybackSnapshot.idle();
   private previewTrack: NowPlayingTrack | null = null;
@@ -844,11 +852,16 @@ export class PlaybackSession implements PlaybackSwitchHost {
       this.publishPlaylist(true);
       await BackgroundPlayback.stop();
       PlaybackPipeline.onTrackStopped();
+      this.scrobbledSongIds.clear();
       return;
     }
     this.clearPreview();
     this.isBuffering = false;
     this.frozenPositionMs = 0;
+    // 加载新曲目时清空会话级 scrobble 去重集合，保证单首歌曲的 scrobble 标记
+    // 只覆盖"本次播放事件"。手动重播、单曲循环下一圈、自动跳到下一首都从这里进入，
+    // 因此以 loadCurrentSongStream 作为去重集合的复位点最稳定。
+    this.scrobbledSongIds.clear();
     const track: NowPlayingTrack = buildNowPlayingTrack(song, this.albumCoverFallbackId);
     this.pipelinePhase = 'loading';
     this.publishSnapshot('loading', true);
@@ -902,6 +915,8 @@ export class PlaybackSession implements PlaybackSwitchHost {
     this.pipelinePhase = 'playing';
     this.publishSnapshot('playing', true);
     PlaybackPipeline.onTrackStarted(song.id);
+    // 新曲目开播：清空 scrobble 去重集合（与 loadCurrentSongStream 一致）。
+    this.scrobbledSongIds.clear();
     const track: NowPlayingTrack = buildNowPlayingTrack(song, this.albumCoverFallbackId);
     const coverTask: Promise<image.PixelMap | null> = this.ensureCover(track.coverArtId);
     await this.afterTrackEngineStarted(song, reportStart, coverTask, true);
@@ -1412,6 +1427,13 @@ export class PlaybackSession implements PlaybackSwitchHost {
     if (song === null) {
       return;
     }
+    // 本会话去重：本首歌曲已经提交过 scrobble 则直接跳过。
+    // 配合 SubsonicApi.submitScrobble 内部的 in-flight Promise 去重一起工作，
+    // 把 release / switch / completed 三条入口都收敛到至多一次远端提交。
+    if (this.scrobbledSongIds.has(song.id)) {
+      Logger.debug('PlaybackSession', `scrobble skip reason=${reason} already submitted id=${song.id}`);
+      return;
+    }
     const durationMs: number = song.duration > 0 ? song.duration * 1000 : this.orchestrator.getDurationMs();
     let playedMs: number = this.getAuthoritativePositionMs();
     if (playedMs < 0) {
@@ -1432,6 +1454,7 @@ export class PlaybackSession implements PlaybackSwitchHost {
     if (playedMs < thresholdMs) {
       return;
     }
+    this.scrobbledSongIds.add(song.id);
     try {
       const playedAtMs: number = Date.now();
       await SubsonicClient.getInstance().submitScrobble(song.id, playedAtMs);
@@ -1439,6 +1462,8 @@ export class PlaybackSession implements PlaybackSwitchHost {
       await RecentPlayHistoryStore.getInstance().recordPlay(song.id, playedAtMs);
       Logger.debug('PlaybackSession', `scrobble ok reason=${reason} id=${song.id}`);
     } catch (err) {
+      // 失败时撤回"已提交"标记，允许后续心跳/重试路径再次尝试。
+      this.scrobbledSongIds.delete(song.id);
       Logger.warn('PlaybackSession', `scrobble failed: ${(err as Error).message}`);
     }
   }

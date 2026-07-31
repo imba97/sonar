@@ -31,7 +31,19 @@ interface SingleOrArrayArtistIndex {
   artist?: Artist[] | Artist;
 }
 
+interface EnvelopeRequestOptions {
+  profile?: 'json' | 'submit';
+  disableFallback?: boolean;
+}
+
 export class SubsonicApi {
+  // 同 song 的 scrobble 提交去重：相同 songId 在前一次请求未完成（含成功/失败/超时）时，
+  // 复用同一个 Promise，避免并发或重投产生重复 last.fm 写入。
+  // 该 map 仅在 submitScrobble 内部维护，key = songId, value = 进行中的 Promise。
+  private static submitInFlight: Map<string, Promise<void>> = new Map<string, Promise<void>>();
+
+  // 同 song 的 now-playing 去重（与 submit 分离，避免 now-playing in-flight 阻塞后续 submit）。
+  private static nowPlayingInFlight: Map<string, Promise<void>> = new Map<string, Promise<void>>();
   static toArray<T>(value: T | T[] | undefined): T[] {
     if (value === undefined) {
       return [];
@@ -63,10 +75,13 @@ export class SubsonicApi {
   }
 
   private static async requestEnvelope<T extends SubsonicEnvelope>(api: string,
-    extraParams: string[] = []): Promise<T> {
+    extraParams: string[] = [], opts: EnvelopeRequestOptions = {}): Promise<T> {
+    const profile: 'json' | 'submit' = opts.profile ?? 'json';
+    const disableFallback: boolean = opts.disableFallback ?? false;
     const text: string = await HttpTransport.requestWithFallback({
       buildUrl: (ep: EndpointType): string => AuthContext.buildRestUrl(api, extraParams, undefined, ep),
-      profile: 'json'
+      profile: profile,
+      disableFallback: disableFallback
     });
     return SubsonicResponseParser.parseEnvelopeAsync<T>(text);
   }
@@ -188,15 +203,60 @@ export class SubsonicApi {
     Logger.debug('SubsonicApi', `scrobble nowPlaying id=${songId} positionSec=${positionSec}`);
     // 失败时直接抛出：HttpTransport.requestWithFallback 已经在 local/remote 上各做了重试，
     // 心跳 15s 后会再次尝试。无条件 fallback 会导致瞬态故障期间向 Navidrome 发送重复 "now playing"。
-    await SubsonicApi.requestEnvelope<SubsonicEnvelope>('scrobble.view', params);
+    // 进一步用 submit profile（单次尝试、关闭 fallback）防止读响应慢造成的双投。
+
+    // in-flight 去重：track 切歌与心跳/恢复可能并发，同 songId 的 now-playing 复用前一次 Promise。
+    const inflight: Promise<void> | undefined = SubsonicApi.nowPlayingInFlight.get(songId);
+    if (inflight !== undefined) {
+      Logger.debug('SubsonicApi', `scrobble nowPlaying coalesced id=${songId}`);
+      await inflight;
+      return;
+    }
+
+    const task: Promise<void> = (async (): Promise<void> => {
+      try {
+        const submitOpts: EnvelopeRequestOptions = {
+          profile: 'submit',
+          disableFallback: true
+        };
+        await SubsonicApi.requestEnvelope<SubsonicEnvelope>('scrobble.view', params, submitOpts);
+      } finally {
+        SubsonicApi.nowPlayingInFlight.delete(songId);
+      }
+    })();
+    SubsonicApi.nowPlayingInFlight.set(songId, task);
+    await task;
   }
 
   static async submitScrobble(songId: string, listenedAtEpochMs: number = Date.now()): Promise<void> {
     const normalizedEpochMs: number = SubsonicApi.normalizeEpochMs(listenedAtEpochMs);
     Logger.debug('SubsonicApi', `scrobble submission id=${songId} time=${normalizedEpochMs}`);
-    await SubsonicApi.requestEnvelope<SubsonicEnvelope>('scrobble.view', [
-      'id', songId, 'submission', 'true', 'time', String(normalizedEpochMs)
-    ]);
+
+    // 同 song 在上一次提交未完成时复用其 Promise，避免:
+    //   - 同一 track 的 release/switch/completed 三条路径在并发场景下发出两次 scrobble.view
+    //   - 上一笔 readTimeout 触发上层重投时，实际服务端已经写入 last.fm
+    const inflight: Promise<void> | undefined = SubsonicApi.submitInFlight.get(songId);
+    if (inflight !== undefined) {
+      Logger.debug('SubsonicApi', `scrobble submission coalesced id=${songId}`);
+      await inflight;
+      return;
+    }
+
+    const task: Promise<void> = (async (): Promise<void> => {
+      try {
+        const submitOpts: EnvelopeRequestOptions = {
+          profile: 'submit',
+          disableFallback: true
+        };
+        await SubsonicApi.requestEnvelope<SubsonicEnvelope>('scrobble.view', [
+          'id', songId, 'submission', 'true', 'time', String(normalizedEpochMs)
+        ], submitOpts);
+      } finally {
+        SubsonicApi.submitInFlight.delete(songId);
+      }
+    })();
+    SubsonicApi.submitInFlight.set(songId, task);
+    await task;
   }
 
   static async validateLoginRemote(auth: SavedAuth): Promise<void> {

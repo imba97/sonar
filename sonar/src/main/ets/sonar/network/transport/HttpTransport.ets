@@ -48,6 +48,7 @@ export class HttpTransport {
       const canFallback: boolean =
         preferred === 'local' &&
         AuthStoreHasLocal() &&
+        !req.disableFallback &&
         SubsonicResponseParser.shouldFallbackFromLocal(apiErr);
       if (!canFallback) {
         throw apiErr;

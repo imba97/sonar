@@ -438,8 +438,11 @@ export class PlaybackSession implements PlaybackSwitchHost {
       await this.reconcilePlaybackMetadata(true);
       return;
     }
+    // 异常退出场景：没有 active 流但 persisted currentIndex 仍指向上次播放位置。
+    // 为了保持 currentIndex 与 playbackTrackId 单一数据源（万息/UI 不去推导），重置为 -1，
+    // 上次列表仍然可见，但 List 滚动到顶部而不是上次位置。
     this.displayQueue = PlaybackSession.cloneSongs(restored.songs);
-    this.currentIndex = restored.currentIndex;
+    this.currentIndex = -1;
     this.cachedPublishedItems = this.displayQueue.map((item: Song) => item);
     this.playlistRevision += 1;
     PlaylistStore.publish(new PlaylistSnapshot(
@@ -447,6 +450,8 @@ export class PlaybackSession implements PlaybackSwitchHost {
       this.currentIndex,
       this.playlistRevision
     ));
+    // 同步重置持久化 currentIndex，避免下次启动重复走恢复路径。
+    PlaylistPersistence.getInstance().scheduleSave(this.displayQueue, this.currentIndex);
     this.publishSnapshot('idle', true);
   }
 

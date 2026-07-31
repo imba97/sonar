@@ -40,6 +40,15 @@ export struct PlaylistListView {
     if (index < 0 || index >= this.playlist.items.length) {
       return;
     }
+    // 只有当前真正在播放音乐时才滚动到 currentIndex。
+    // 异常退出场景：persisted currentIndex 仍指向上次播放位置，但 playback 已是 idle，
+    // 此时不应滚动，让 List 保持顶部。
+    if (this.playingTrackId.length === 0) {
+      return;
+    }
+    if (this.playlist.items[index].id !== this.playingTrackId) {
+      return;
+    }
     setTimeout(() => {
       this.scroller.scrollToIndex(index, true, ScrollAlign.CENTER);
     }, 120);

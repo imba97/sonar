@@ -176,10 +176,16 @@ export struct MiniBarRow {
   }
 
   private onPlaylistSheetPanStart(): void {
+    if (this.playlistSheetController.isSheetOpen()) {
+      return;
+    }
     this.playlistSheetController.beginDrag();
   }
 
   private onPlaylistSheetPanUpdate(event: GestureEvent): void {
+    if (this.playlistSheetController.isSheetOpen()) {
+      return;
+    }
     this.playlistSheetController.updateDragHeight(event.offsetY);
   }
 

@@ -1,4 +1,4 @@
-const PERSIST_DEBOUNCE_MS: number = 2000;
+const PERSIST_DEBOUNCE_MS: number = 5000;
 
 /** 磁盘索引 debounce 持久化，SongCache / CoverCache 共用 */
 export class CachePersistScheduler {

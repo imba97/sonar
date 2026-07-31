@@ -253,6 +253,7 @@ export class HttpTransport {
     };
     cancelToken.onCancel(handler);
     return (): void => {
+      cancelToken.offCancel(handler);
     };
   }
 

@@ -8,6 +8,7 @@ import { SongMetadataCache } from '../cache/SongMetadataCache';
 import { PlaybackService } from '../playback/PlaybackService';
 import { PlaybackPipeline } from '../playback/pipeline/PlaybackPipeline';
 import { RecentPlayHistoryStore } from '../settings/RecentPlayHistoryStore';
+import { SubsonicApi } from '../network/api/SubsonicApi';
 
 export type AuthPhase = 'booting' | 'anonymous' | 'authenticated';
 
@@ -43,6 +44,9 @@ export class AuthSession {
 
   static async signIn(auth: SavedAuth): Promise<void> {
     return AuthSession.enqueueTransition(async (): Promise<void> => {
+      // 账号切换前置清理：拒绝复用旧账号的 in-flight scrobble/nowPlaying Promise，
+      // 防止同 songId 在新账号下被旧 Promise 的 endpoint/凭据上下文"劫持"导致跨账号污染。
+      SubsonicApi.clearInFlightMaps();
       await AuthSession.enterAuthenticated(auth);
       AuthSession.publishSnapshot('authenticated', auth);
     });
@@ -52,6 +56,8 @@ export class AuthSession {
     return AuthSession.enqueueTransition(async (): Promise<void> => {
       await AuthStore.getInstance().clear();
       await AuthSession.exitAuthenticated();
+      // 登出时同样清理 in-flight map，避免缓存的旧 Promise 在匿名态被异常唤醒。
+      SubsonicApi.clearInFlightMaps();
       AuthSession.publishSnapshot('anonymous');
     });
   }
@@ -100,6 +106,9 @@ export class AuthSession {
     NetworkCoordinator.shutdown();
     SongMetadataCache.clear();
     RecentPlayHistoryStore.getInstance().clearMemory();
+    // 账号上下文失效前先清理 in-flight scrobble/nowPlaying 任务，
+    // 防止旧账号请求穿透登出后被新账号或匿名态继承。
+    SubsonicApi.clearInFlightMaps();
     await PlaybackService.release();
   }
 }

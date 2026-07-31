@@ -34,6 +34,12 @@ export class PlaybackSnapshot {
   readonly coverRevision: number;
   /** 弱网 / 切网 rebuffer：phase 仍为 playing，进度冻结 */
   readonly isBuffering: boolean;
+  /**
+   * 封面异步解码中（in-flight）。与 phase/buffering 解耦：
+   * playing 中切歌时，封面未就绪但 phase=playing，进度条不应被冻结，
+   * 因此用独立标志驱动"占位封面+spinner"。
+   */
+  readonly coverLoading: boolean;
 
   constructor(
     track: NowPlayingTrack | null,
@@ -42,7 +48,8 @@ export class PlaybackSnapshot {
     mode: PlaybackMode,
     showMiniPlayer: boolean,
     coverRevision: number,
-    isBuffering: boolean = false
+    isBuffering: boolean = false,
+    coverLoading: boolean = false
   ) {
     this.track = track;
     this.phase = phase;
@@ -51,10 +58,11 @@ export class PlaybackSnapshot {
     this.showMiniPlayer = showMiniPlayer;
     this.coverRevision = coverRevision;
     this.isBuffering = isBuffering;
+    this.coverLoading = coverLoading;
   }
 
   static idle(mode: PlaybackMode = 'listLoop'): PlaybackSnapshot {
-    return new PlaybackSnapshot(null, 'idle', 0, mode, false, 0, false);
+    return new PlaybackSnapshot(null, 'idle', 0, mode, false, 0, false, false);
   }
 
   isPlaying(): boolean {
@@ -66,7 +74,7 @@ export class PlaybackSnapshot {
   }
 
   isCoverLoading(): boolean {
-    return this.phase === 'loading' || this.isBuffering;
+    return this.phase === 'loading' || this.isBuffering || this.coverLoading;
   }
 
   isProgressFrozen(): boolean {

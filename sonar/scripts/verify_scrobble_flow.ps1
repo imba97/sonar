@@ -1,3 +1,24 @@
+# verify_scrobble_flow.ps1
+#
+# 用法: pwsh ./scripts/verify_scrobble_flow.ps1 -LogPath <hilog 或 logcat 导出文件>
+#
+# 关联常量来源（修改后必须同步）:
+#   HEARTBEAT_INTERVAL_MS            = 15000   sonar/src/main/ets/sonar/playback/PlaybackSession.ets
+#   MIN_SCROBBLE_TRACK_LENGTH_MS     = 30000   sonar/src/main/ets/sonar/playback/PlaybackSession.ets
+#   MAX_SCROBBLE_PROGRESS_THRESHOLD_MS = 240000 sonar/src/main/ets/sonar/playback/PlaybackSession.ets
+#   HttpProfile.submit readTimeoutMs = 8000    sonar/src/main/ets/sonar/network/transport/HttpProfiles.ets
+#
+# 日志关键字来源:
+#   "scrobble submission id="          SubsonicApi.submitScrobble
+#   "scrobble nowPlaying id="          SubsonicApi.reportNowPlaying
+#   "scrobble submission coalesced id=" SubsonicApi.submitScrobble (in-flight dedup)
+#   "scrobble nowPlaying coalesced id=" SubsonicApi.reportNowPlaying (in-flight dedup)
+#   "scrobble skip reason="            PlaybackSession.submitCurrentTrackCompletion
+#   "skip submission reason="          SubsonicApi.submitScrobble (threshold)
+#   "submission failed ["              SubsonicApi.submitScrobble error path
+#   "nowPlaying failed ["              SubsonicApi.reportNowPlaying error path
+#   "fallback standard call"           HttpTransport.executeTextRequest fallback
+
 param(
   [Parameter(Mandatory = $true)]
   [string]$LogPath

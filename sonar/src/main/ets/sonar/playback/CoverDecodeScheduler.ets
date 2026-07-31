@@ -16,7 +16,9 @@ interface DecodeJob {
 export class CoverDecodeScheduler {
   private static jobs: DecodeJob[] = [];
   private static running: number = 0;
-  private static readonly MAX_CONCURRENT: number = 1;
+  // 解码并发从 1 提升到 2：解码是 IO/内存密集型而非 CPU 密集，双解码可显著缩短列表首屏+详情页同框出现时的总等待时间。
+  // 由 sortJobs 按 PINNED > PLAYBACK > NORMAL 优先级排序，避免低优先级抢占。
+  private static readonly MAX_CONCURRENT: number = 2;
   private static decodeFn: ((path: string) => Promise<image.PixelMap | null>) | null = null;
   private static inflightByCoverId: Map<string, Promise<image.PixelMap | null>> = new Map();
 

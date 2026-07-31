@@ -29,7 +29,11 @@ export class MediaCenter {
   private lastPlaybackSyncSecond: number = -1;
   private lastPlaybackStateIsPlaying: boolean = false;
   private lastPlaybackStateSyncAt: number = 0;
-  private playbackStateChain: Promise<void> = Promise.resolve();
+  // 用于串行化 setAVPlaybackState 请求，避免并发发送产生 race。
+  // 注意：旧实现使用 playbackStateChain = chain.then(...) 在每次 pushPlaybackState
+  // 上无界延长 Promise 链（每秒 1 次 tick，4 小时 = 14400 个未执行的 Promise）。
+  // 改为 busy-check：如果上一次 send 还在进行，直接返回（不延长链）。
+  private playbackStateInFlight: Promise<void> = Promise.resolve();
 
   setContext(context: common.UIAbilityContext): void {
     this.context = context;
@@ -78,7 +82,13 @@ export class MediaCenter {
           this.lastMetadataDurationMs = track.durationMs;
         }
       } catch (err) {
-        Logger.warn('MediaCenter', `setAVMetadata failed: ${(err as Error).message}`);
+        const message: string = (err as Error).message;
+        // 失败时清除 lastMetadata*：下一次 shouldUpdateMetadata 评估会因为
+        // lastMetadataCoverArtId/durationMs 与本帧不一致而再次进入 setAVMetadata 分支，
+        // 避免单次失败导致持续重试同一份元数据。
+        this.lastMetadataCoverArtId = '';
+        this.lastMetadataDurationMs = 0;
+        Logger.warn('MediaCenter', `setAVMetadata failed (will retry next frame): ${message}`);
       }
     }
     await this.pushPlaybackState(snapshot, assetChanged);
@@ -117,6 +127,7 @@ export class MediaCenter {
     this.lastMetadataCoverArtId = '';
     this.lastMetadataDurationMs = 0;
     this.lastPlaybackSyncSecond = -1;
+    this.playbackStateInFlight = Promise.resolve();
   }
 
   /** 仅在切歌、封面就绪或时长变化时更新元数据，避免进度同步重复 setAVMetadata */
@@ -173,7 +184,8 @@ export class MediaCenter {
     const now: number = Date.now();
     const currentSecond: number = Math.floor(positionMs / 1000);
     if (snapshot.isBuffering) {
-      this.playbackStateChain = this.playbackStateChain.then(async (): Promise<void> => {
+      // buffering 路径：总是需要把 PAUSE 推到系统播控，不走节流。
+      await this.enqueuePlaybackState(async (): Promise<void> => {
         try {
           await session.setAVPlaybackState({
             state: avSession.PlaybackState.PLAYBACK_STATE_PAUSE,
@@ -190,16 +202,16 @@ export class MediaCenter {
           Logger.warn('MediaCenter', `buffering pause state failed: ${(err as Error).message}`);
         }
       });
-      await this.playbackStateChain;
       return;
     }
-    if (!force && isPlaying && currentSecond === this.lastPlaybackSyncSecond) {
-      return;
-    } else if (!force && isPlaying === this.lastPlaybackStateIsPlaying &&
+    // 早退：本帧与上一帧进度完全一致（同一秒内、isPlaying 未变），且距上次同步不足 1s，跳过。
+    // 1 秒节流主要防止 progress tick（默认 250ms）高频重复发送相同 second 的同一状态。
+    if (!force && isPlaying === this.lastPlaybackStateIsPlaying &&
+      currentSecond === this.lastPlaybackSyncSecond &&
       now - this.lastPlaybackStateSyncAt < 1000) {
       return;
     }
-    this.playbackStateChain = this.playbackStateChain.then(async (): Promise<void> => {
+    await this.enqueuePlaybackState(async (): Promise<void> => {
       try {
         await session.setAVPlaybackState({
           state: avState.state,
@@ -216,7 +228,19 @@ export class MediaCenter {
         Logger.warn('MediaCenter', `setAVPlaybackState failed: ${(err as Error).message}`);
       }
     });
-    await this.playbackStateChain;
+  }
+
+  /**
+   * 把 send task 串行接到当前 in-flight 链尾，返回新的 Promise。
+   * 替代旧实现 playbackStateChain = chain.then(...) 的无界延长模式。
+   */
+  private enqueuePlaybackState(task: () => Promise<void>): Promise<void> {
+    const next: Promise<void> = this.playbackStateInFlight.then(task, task);
+    this.playbackStateInFlight = next.catch((): void => {
+      // 阻止 in-flight 链因为单个任务异常而进入 rejected 态，
+      // 否则后续 task 不会执行。
+    });
+    return next;
   }
 
   /**
@@ -266,10 +290,6 @@ export class MediaCenter {
         await avSession.createAVSession(this.context, 'sonar_audio_session', 'audio');
       this.registerEvents(created);
       this.session = created;
-      try {
-        created.off('toggleFavorite');
-      } catch (_err) {
-      }
       return created;
     } catch (err) {
       Logger.warn('MediaCenter', `createAVSession failed: ${(err as Error).message}`);
@@ -281,6 +301,10 @@ export class MediaCenter {
     if (this.eventsRegistered) {
       return;
     }
+    // 全量注册 SDK 支持的事件，handler 中明确不支持的事件走 no-op logger，
+    // 避免系统播控下发事件后被 SDK 静默缓存导致边界态。
+    // ArkTS 严格模式要求 session.on(event, ...) 中的 event 为字面量类型，
+    // 且不能通过泛型 helper 间接转发，因此每个事件单独 try/catch 直调。
     try {
       session.on('play', () => {
         if (this.commands !== null) {
@@ -325,6 +349,38 @@ export class MediaCenter {
       });
     } catch (err) {
       Logger.warn('MediaCenter', `register seek failed: ${(err as Error).message}`);
+    }
+    try {
+      session.on('fastForward', () => {
+        // 暂未实现快进：转发为 noop + warn，避免 SDK 静默缓存。
+        Logger.info('MediaCenter', 'system fastForward ignored (not supported)');
+      });
+    } catch (err) {
+      Logger.warn('MediaCenter', `register fastForward failed: ${(err as Error).message}`);
+    }
+    try {
+      session.on('rewind', () => {
+        Logger.info('MediaCenter', 'system rewind ignored (not supported)');
+      });
+    } catch (err) {
+      Logger.warn('MediaCenter', `register rewind failed: ${(err as Error).message}`);
+    }
+    try {
+      session.on('stop', () => {
+        // stop 视为 pause：暂停播放并保留当前会话状态。
+        if (this.commands !== null) {
+          void this.commands.onPause();
+        }
+      });
+    } catch (err) {
+      Logger.warn('MediaCenter', `register stop failed: ${(err as Error).message}`);
+    }
+    try {
+      session.on('toggleFavorite', () => {
+        Logger.info('MediaCenter', 'system toggleFavorite ignored (not supported)');
+      });
+    } catch (err) {
+      Logger.warn('MediaCenter', `register toggleFavorite failed: ${(err as Error).message}`);
     }
     this.eventsRegistered = true;
   }

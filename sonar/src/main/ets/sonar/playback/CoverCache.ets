@@ -27,6 +27,8 @@ const INDEX_FILE: string = 'index.json';
 const FILE_EXT: string = '.jpg';
 const MIN_COMPLETE_BYTES: number = 1024;
 const MAX_DOWNLOAD_ATTEMPTS: number = 2;
+/** 双键映射 miss 时降级扫描 entryMap 的最大条目数，避免超大缓存下热路径退化。 */
+const COVER_INDEX_FALLBACK_SCAN_BUDGET: number = 16;
 
 export class CoverDisplaySource {
   readonly pixelMap: image.PixelMap | null;
@@ -46,7 +48,9 @@ export class CoverCache {
   private static context: common.UIAbilityContext | null = null;
   private static entryMap: Map<string, CoverCacheEntry> = new Map<string, CoverCacheEntry>();
   private static memoryCache: Map<string, CoverMemoryEntry> = new Map<string, CoverMemoryEntry>();
-  private static memoryOrder: string[] = [];
+  // memoryOrder 删除：直接复用 Map 自身的插入序语义（Map 按插入序迭代）。
+  // touchMemory/putMemory/evictMemory 用 delete + set 维护 LRU；pickMemoryEvictCandidate
+  // 改为遍历 Map 自身，比原数组的 splice + indexOf 复杂度稳定。
   private static pixelLoadInFlight: Map<string, Promise<image.PixelMap | null>> =
     new Map<string, Promise<image.PixelMap | null>>();
   private static diskDownloadInFlight: Map<string, Promise<void>> = new Map<string, Promise<void>>();
@@ -139,7 +143,11 @@ export class CoverCache {
   }
 
   static async enqueueDownload(coverArtId: string): Promise<void> {
-    if (coverArtId.length === 0 || CoverCache.isComplete(coverArtId)) {
+    if (coverArtId.length === 0) {
+      return;
+    }
+    // 合并 isComplete 的探测，避免 hot path 中连续两次 findEntryForCoverArtId + fileExists。
+    if (CoverCache.peekLocalPath(coverArtId) !== null) {
       return;
     }
     if (!CoverCache.downloadQueue.enqueue(coverArtId)) {
@@ -225,7 +233,6 @@ export class CoverCache {
       }
     }
     CoverCache.memoryCache.clear();
-    CoverCache.memoryOrder = [];
   }
 
   static async removeEntry(coverArtId: string, notifyUsage: boolean = true): Promise<void> {
@@ -278,17 +285,28 @@ export class CoverCache {
         return mapped;
       }
     }
+    // 降级路径：双键映射 miss 时遍历 entryMap 做 sanitizeId 匹配。
+    // 上限 16 次以避免超大缓存下热路径退化；命中后立即补齐双向映射加速下次查询。
     let matched: CoverCacheEntry | undefined = undefined;
+    let scanned: number = 0;
     CoverCache.entryMap.forEach((entry: CoverCacheEntry) => {
       if (matched !== undefined) {
         return;
       }
+      if (scanned >= COVER_INDEX_FALLBACK_SCAN_BUDGET) {
+        return;
+      }
+      scanned++;
       if (CacheFileUtil.sanitizeId(entry.coverArtId) === safeQuery) {
         matched = entry;
+        CoverCache.entryMap.set(coverArtId, entry);
+        CoverCache.safeIdToCoverArtId.set(safeQuery, coverArtId);
         return;
       }
       if (CoverCache.safeIdFromFileName(entry.fileName) === safeQuery) {
         matched = entry;
+        CoverCache.entryMap.set(coverArtId, entry);
+        CoverCache.safeIdToCoverArtId.set(safeQuery, coverArtId);
       }
     });
     return matched;
@@ -349,16 +367,12 @@ export class CoverCache {
   }
 
   private static putMemory(coverArtId: string, pixelMap: image.PixelMap): void {
+    // Map 重复 set 同一 key 会刷新插入序；显式 delete 再 set 保证移到队尾。
     if (CoverCache.memoryCache.has(coverArtId)) {
       CoverCache.memoryCache.delete(coverArtId);
-      const idx: number = CoverCache.memoryOrder.indexOf(coverArtId);
-      if (idx >= 0) {
-        CoverCache.memoryOrder.splice(idx, 1);
-      }
     }
     CoverCache.memoryCache.set(coverArtId, { pixelMap });
-    CoverCache.memoryOrder.push(coverArtId);
-    while (CoverCache.memoryOrder.length > MAX_MEMORY_CACHE) {
+    while (CoverCache.memoryCache.size > MAX_MEMORY_CACHE) {
       const evictId: string | null = CoverCache.pickMemoryEvictCandidate();
       if (evictId === null) {
         break;
@@ -368,8 +382,8 @@ export class CoverCache {
   }
 
   private static pickMemoryEvictCandidate(): string | null {
-    for (let i: number = 0; i < CoverCache.memoryOrder.length; i++) {
-      const id: string = CoverCache.memoryOrder[i];
+    // Map 按插入序迭代，首个非 pinned 即最久未使用。
+    for (const id of CoverCache.memoryCache.keys()) {
       if (id !== CoverCache.pinnedCoverArtId) {
         return id;
       }
@@ -378,10 +392,6 @@ export class CoverCache {
   }
 
   private static evictMemory(coverArtId: string): void {
-    const idx: number = CoverCache.memoryOrder.indexOf(coverArtId);
-    if (idx >= 0) {
-      CoverCache.memoryOrder.splice(idx, 1);
-    }
     const entry: CoverMemoryEntry | undefined = CoverCache.memoryCache.get(coverArtId);
     CoverCache.memoryCache.delete(coverArtId);
     if (entry !== undefined) {
@@ -390,11 +400,15 @@ export class CoverCache {
   }
 
   private static touchMemory(coverArtId: string): void {
-    const idx: number = CoverCache.memoryOrder.indexOf(coverArtId);
-    if (idx >= 0) {
-      CoverCache.memoryOrder.splice(idx, 1);
-      CoverCache.memoryOrder.push(coverArtId);
+    if (!CoverCache.memoryCache.has(coverArtId)) {
+      return;
     }
+    const existing: CoverMemoryEntry | undefined = CoverCache.memoryCache.get(coverArtId);
+    if (existing === undefined) {
+      return;
+    }
+    CoverCache.memoryCache.delete(coverArtId);
+    CoverCache.memoryCache.set(coverArtId, existing);
   }
 
   private static schedulePersistIndex(): void {

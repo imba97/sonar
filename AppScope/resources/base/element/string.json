@@ -3,6 +3,22 @@
     {
       "name": "app_name",
       "value": "Sonar"
+    },
+    {
+      "name": "notification_status_playing",
+      "value": "正在播放"
+    },
+    {
+      "name": "notification_status_paused",
+      "value": "已暂停播放"
+    },
+    {
+      "name": "notification_unknown_artist",
+      "value": "未知歌手"
+    },
+    {
+      "name": "notification_unknown_title",
+      "value": "Sonar"
     }
   ]
 }

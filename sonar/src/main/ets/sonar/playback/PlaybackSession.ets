@@ -148,6 +148,7 @@ export class PlaybackSession implements PlaybackSwitchHost {
   private coverRevision: number = 0;
   private currentCover: image.PixelMap | null = null;
   private currentCoverId: string = '';
+  private coverLoading: boolean = false;
   private heartbeatTimerId: number = -1;
   private handlingCompletion: boolean = false;
   private systemCommandInFlight: boolean = false;
@@ -159,6 +160,17 @@ export class PlaybackSession implements PlaybackSwitchHost {
    * 在单曲循环重新播同一首歌曲时通过 onAfterAdvance 重置。
    */
   private scrobbledSongIds: Set<string> = new Set<string>();
+
+  /**
+   * 单一入口：重置会话级 scrobble 去重集合。
+   * 在"新曲目开始播放"事件点统一调用，避免散落在多个分支的 .clear() 出现遗漏。
+   * 调用点：loadCurrentSongStream（冷启动/手动切歌）+ finishPromotedSwitch（standby 命中）。
+   * 注意：队列清空（song === null 早退分支）走的是彻底停止路径，不需要重置。
+   */
+  private resetScrobbleSession(): void {
+    this.scrobbledSongIds.clear();
+  }
+
   private albumCoverFallbackId: string = '';
   snapshot: PlaybackSnapshot = PlaybackSnapshot.idle();
   private previewTrack: NowPlayingTrack | null = null;
@@ -174,6 +186,27 @@ export class PlaybackSession implements PlaybackSwitchHost {
   private switchDepth: number = 0;
   /** loadCurrentSongStream 已对账后，跳过 onPipelinePhase(playing) 的重复 reconcile。 */
   private streamMetadataAligned: boolean = false;
+
+  /**
+   * 函数式查询：当前 activeStreamResource.songId 与 snapshot.track.id + 队列游标三者是否一致。
+   * 取代手动维护 streamMetadataAligned 标志，避免在多个入口中遗漏更新导致的错乱。
+   */
+  private isStreamMetadataAligned(): boolean {
+    const resource: StreamResource | null = this.activeStreamResource;
+    if (resource === null) {
+      return false;
+    }
+    const streamSongId: string = resource.songId;
+    if (streamSongId.length === 0) {
+      return false;
+    }
+    const snapshotTrackId: string = this.snapshot.track !== null ? this.snapshot.track.id : '';
+    if (snapshotTrackId !== streamSongId) {
+      return false;
+    }
+    const currentSong: Song | null = this.getCurrentSong();
+    return currentSong !== null && currentSong.id === streamSongId;
+  }
 
   private readonly pipelineCallbacks: PipelineOrchestratorCallbacks = new SessionPipelineCallbacks(this);
 
@@ -431,7 +464,6 @@ export class PlaybackSession implements PlaybackSwitchHost {
     const currentSong: Song | null = this.getCurrentSong();
     const queueMatches: boolean = currentSong !== null && currentSong.id === streamSongId;
     if (snapshotTrackId === streamSongId && queueMatches) {
-      this.streamMetadataAligned = true;
       return;
     }
     let foundIndex: number = -1;
@@ -463,9 +495,12 @@ export class PlaybackSession implements PlaybackSwitchHost {
     }
   }
 
+  // streamMetadataAligned 字段由 isStreamMetadataAligned() 函数式查询替代；
+  // 保留字段仅用于显式"强制重对齐"哨兵（在 releaseActiveStream 中清零）。
+
   private static buildInitialPlaybackSnapshot(stagedPreview: NowPlayingTrack | null): PlaybackSnapshot {
     if (stagedPreview !== null) {
-      return new PlaybackSnapshot(stagedPreview, 'loading', 0, 'listLoop', true, 0, false);
+      return new PlaybackSnapshot(stagedPreview, 'loading', 0, 'listLoop', true, 0, false, true);
     }
     return PlaybackSnapshot.idle();
   }
@@ -483,7 +518,8 @@ export class PlaybackSession implements PlaybackSwitchHost {
       this.currentMode,
       true,
       this.coverRevision,
-      false
+      false,
+      true
     ));
   }
 
@@ -852,16 +888,15 @@ export class PlaybackSession implements PlaybackSwitchHost {
       this.publishPlaylist(true);
       await BackgroundPlayback.stop();
       PlaybackPipeline.onTrackStopped();
-      this.scrobbledSongIds.clear();
       return;
     }
     this.clearPreview();
     this.isBuffering = false;
     this.frozenPositionMs = 0;
-    // 加载新曲目时清空会话级 scrobble 去重集合，保证单首歌曲的 scrobble 标记
+    // 加载新曲目时重置会话级 scrobble 去重集合，保证单首歌曲的 scrobble 标记
     // 只覆盖"本次播放事件"。手动重播、单曲循环下一圈、自动跳到下一首都从这里进入，
     // 因此以 loadCurrentSongStream 作为去重集合的复位点最稳定。
-    this.scrobbledSongIds.clear();
+    this.resetScrobbleSession();
     const track: NowPlayingTrack = buildNowPlayingTrack(song, this.albumCoverFallbackId);
     this.pipelinePhase = 'loading';
     this.publishSnapshot('loading', true);
@@ -915,8 +950,8 @@ export class PlaybackSession implements PlaybackSwitchHost {
     this.pipelinePhase = 'playing';
     this.publishSnapshot('playing', true);
     PlaybackPipeline.onTrackStarted(song.id);
-    // 新曲目开播：清空 scrobble 去重集合（与 loadCurrentSongStream 一致）。
-    this.scrobbledSongIds.clear();
+    // 新曲目开播：重置 scrobble 去重集合（与 loadCurrentSongStream 一致）。
+    this.resetScrobbleSession();
     const track: NowPlayingTrack = buildNowPlayingTrack(song, this.albumCoverFallbackId);
     const coverTask: Promise<image.PixelMap | null> = this.ensureCover(track.coverArtId);
     await this.afterTrackEngineStarted(song, reportStart, coverTask, true);
@@ -974,13 +1009,18 @@ export class PlaybackSession implements PlaybackSwitchHost {
       this.pipelinePhase = 'paused';
       this.stopHeartbeat();
     }
+    // 缓冲态进入：仅发布一次快照（forceMedia=true），不再额外触发 syncMediaCenter 全量刷新。
+    // publishSnapshot 内部已经会在 forceMedia=true 时调用 syncMediaCenter，
+    // 这里保持单一入口，避免 buffer 抖动期间 setAVMetadata / setAVPlaybackState 双发。
     this.publishSnapshot(this.pipelinePhase, true);
   }
 
   onPipelineExitBuffering(): void {
     this.isBuffering = false;
+    // 缓冲退出：快照 phase 由 MediaCenter 内部按 buffering=false 自行决定是否再次同步 metadata；
+    // 当前 assetId 未变化时 MediaCenter.shouldUpdateMetadata 直接返回 false，不会重发 metadata。
+    // 这里 forceMedia=true 让 MediaCenter 至少发出一次 setAVPlaybackState(PLAY) 恢复系统播控。
     this.publishSnapshot(this.pipelinePhase, true);
-    void this.syncMediaCenter(this.snapshot, true);
   }
 
   handlePipelineError(message: string): void {
@@ -1020,7 +1060,7 @@ export class PlaybackSession implements PlaybackSwitchHost {
     this.pipelinePhase = mappedPhase;
     if (this.pipelinePhase === 'playing') {
       this.startHeartbeat();
-      if (this.streamMetadataAligned) {
+      if (this.isStreamMetadataAligned()) {
         this.streamMetadataAligned = false;
         this.publishSnapshot(this.pipelinePhase, true);
         void this.syncMediaCenter(this.snapshot, true);
@@ -1097,7 +1137,8 @@ export class PlaybackSession implements PlaybackSwitchHost {
       this.currentMode,
       showMiniPlayer,
       this.coverRevision,
-      this.isBuffering
+      this.isBuffering,
+      this.coverLoading
     );
     PlaybackStore.publish(this.snapshot);
     if (durationMs > 0) {
@@ -1178,6 +1219,7 @@ export class PlaybackSession implements PlaybackSwitchHost {
       }
     }
 
+    const prev: PlaybackSnapshot = this.snapshot;
     this.snapshot = new PlaybackSnapshot(
       track,
       snapshotPhase,
@@ -1185,12 +1227,47 @@ export class PlaybackSession implements PlaybackSwitchHost {
       this.currentMode,
       showMiniPlayer,
       this.coverRevision,
-      this.isBuffering
+      this.isBuffering,
+      this.coverLoading
     );
     PlaybackStore.publish(this.snapshot);
-    if (forceMedia) {
+    // 浅比较：track/封面/phase/buffering 任一关键字段变化时才允许真正下发到系统播控，
+    // 避免 UI 进度 tick 触发 MediaCenter.setAVMetadata 全量重发。
+    const mediaRelevantChanged: boolean = forceMedia ||
+      PlaybackSession.isMediaRelevantChanged(prev, this.snapshot);
+    if (mediaRelevantChanged) {
       void this.syncMediaCenter(this.snapshot, true);
     }
+  }
+
+  private static isMediaRelevantChanged(prev: PlaybackSnapshot, next: PlaybackSnapshot): boolean {
+    if (prev.phase !== next.phase) {
+      return true;
+    }
+    if (prev.isBuffering !== next.isBuffering) {
+      return true;
+    }
+    if (prev.coverRevision !== next.coverRevision) {
+      return true;
+    }
+    const prevTrack: NowPlayingTrack | null = prev.track;
+    const nextTrack: NowPlayingTrack | null = next.track;
+    if (prevTrack === null && nextTrack === null) {
+      return false;
+    }
+    if (prevTrack === null || nextTrack === null) {
+      return true;
+    }
+    if (prevTrack.id !== nextTrack.id) {
+      return true;
+    }
+    if (prevTrack.coverArtId !== nextTrack.coverArtId) {
+      return true;
+    }
+    if (prevTrack.durationMs !== nextTrack.durationMs) {
+      return true;
+    }
+    return false;
   }
 
   private async syncMediaCenter(snapshot: PlaybackSnapshot, force: boolean): Promise<void> {
@@ -1219,11 +1296,17 @@ export class PlaybackSession implements PlaybackSwitchHost {
     const existing: image.PixelMap | null = CoverCache.getDisplaySource(coverArtId).pixelMap;
     if (existing !== null) {
       this.coverRevision = CoverCache.getRevision();
+      this.coverLoading = false;
       return existing;
     }
+    this.coverLoading = true;
+    this.publishSnapshot(this.snapshot.phase, true);
     const loaded: image.PixelMap | null = await CoverCache.load(coverArtId);
+    this.coverLoading = false;
     if (loaded !== null) {
       this.coverRevision = CoverCache.getRevision();
+      this.publishSnapshot(this.snapshot.phase, true);
+    } else {
       this.publishSnapshot(this.snapshot.phase, true);
     }
     return loaded;
@@ -1233,6 +1316,7 @@ export class PlaybackSession implements PlaybackSwitchHost {
     CoverCache.unpin();
     this.currentCover = null;
     this.currentCoverId = '';
+    this.coverLoading = false;
   }
 
   async handleSystemPlay(): Promise<void> {

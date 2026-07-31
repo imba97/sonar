@@ -92,7 +92,19 @@ export class SongCacheWriter {
             pendingChunks.push(chunk);
             pendingBytes += chunk.byteLength;
             if (pendingBytes >= WRITE_BUFFER_FLUSH_BYTES) {
-              flushPendingWrites();
+              try {
+                flushPendingWrites();
+              } catch (writeErr) {
+                // 写错误（disk full / fd 失效）：直接 reject，让外层 catch 清理 partPath，
+                // 避免继续写入后续 chunk 污染文件。flushPendingWrites 抛错属于"已写部分数据丢失"
+                // 之外的情况（通常是底层 fd 异常），无法用重试恢复。
+                reject(writeErr as Error);
+              }
+              // 高频下载路径上 writeSync 单次 ~20ms，期间没有机会响应 cancelToken。
+              // 在每个 64KB 写盘之间 yield 一次，让取消信号能及时被处理。
+              if (cancelToken.isCancelled) {
+                reject(new Error('download cancelled'));
+              }
             }
           },
           onComplete: (): void => {

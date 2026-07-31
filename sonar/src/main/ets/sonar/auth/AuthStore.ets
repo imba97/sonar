@@ -196,6 +196,58 @@ export class AuthStore {
     }
   }
 
+  /**
+   * BackupExtensionAbility 路径：使用传入的 Context（可以是 BackupExtensionContext、
+   * UIAbilityContext 或其它 common.Context 子类型）独立打开一个 preferences 实例，
+   * 读取 "记住我" 信息。与实例方法不同，这里不修改 this.store / this.context，
+   * 避免 BackupAbility 污染主 Ability 运行时状态。
+   */
+  static async loadRememberedLoginInfoFromContext(context: common.Context): Promise<RememberedLoginInfo> {
+    let store: preferences.Preferences | null = null;
+    try {
+      store = await preferences.getPreferences(context, { name: STORE_NAME });
+      const remoteServerUrl: string = (await store.get(KEY_LAST_REMOTE_SERVER_URL, '')) as string;
+      const localServerUrl: string = (await store.get(KEY_LAST_LOCAL_SERVER_URL, '')) as string;
+      const username: string = (await store.get(KEY_LAST_USERNAME, '')) as string;
+      const password: string = (await store.get(KEY_LAST_PASSWORD, '')) as string;
+      return {
+        remoteServerUrl,
+        localServerUrl,
+        username,
+        password
+      };
+    } catch (err) {
+      Logger.warn('AuthStore', `loadRememberedLoginInfoFromContext failed: ${(err as Error).message}`);
+      return {
+        remoteServerUrl: '',
+        localServerUrl: '',
+        username: '',
+        password: ''
+      };
+    }
+  }
+
+  /**
+   * BackupExtensionAbility 路径：把恢复出的 "记住我" 信息写入独立 preferences 实例，
+   * 主 Ability 启动后 init() 时会自然 reload 到 this.store，因此不必在此直接
+   * 修改主实例缓存。
+   */
+  static async saveRememberedLoginInfoToContext(
+    context: common.Context,
+    info: RememberedLoginInfo
+  ): Promise<void> {
+    try {
+      const store: preferences.Preferences = await preferences.getPreferences(context, { name: STORE_NAME });
+      await store.put(KEY_LAST_REMOTE_SERVER_URL, info.remoteServerUrl);
+      await store.put(KEY_LAST_LOCAL_SERVER_URL, info.localServerUrl);
+      await store.put(KEY_LAST_USERNAME, info.username);
+      await store.put(KEY_LAST_PASSWORD, info.password);
+      await store.flush();
+    } catch (err) {
+      Logger.warn('AuthStore', `saveRememberedLoginInfoToContext failed: ${(err as Error).message}`);
+    }
+  }
+
   async isLocalUrlPersistedInSession(): Promise<boolean> {
     await this.ensureReady();
     if (this.store === null) {

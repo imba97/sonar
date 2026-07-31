@@ -44,6 +44,25 @@ export class SubsonicApi {
 
   // 同 song 的 now-playing 去重（与 submit 分离，避免 now-playing in-flight 阻塞后续 submit）。
   private static nowPlayingInFlight: Map<string, Promise<void>> = new Map<string, Promise<void>>();
+
+  /**
+   * 用户切换/登出时清理 in-flight 去重表，避免：
+   *   - A 用户的提交残留 Promise 持有 A 的 endpoint/凭据上下文，
+   *     B 用户登入后同 songId 命中并复用 → scrobble 写到错误的服务器。
+   * 调用方应在 AuthSession.exitAuthenticated / signOut / signIn 等账号切换点同步调用。
+   */
+  static clearInFlightMaps(): void {
+    if (SubsonicApi.submitInFlight.size > 0) {
+      Logger.info('SubsonicApi',
+        `clearInFlightMaps: dropping ${SubsonicApi.submitInFlight.size} submit task(s)`);
+      SubsonicApi.submitInFlight.clear();
+    }
+    if (SubsonicApi.nowPlayingInFlight.size > 0) {
+      Logger.info('SubsonicApi',
+        `clearInFlightMaps: dropping ${SubsonicApi.nowPlayingInFlight.size} nowPlaying task(s)`);
+      SubsonicApi.nowPlayingInFlight.clear();
+    }
+  }
   static toArray<T>(value: T | T[] | undefined): T[] {
     if (value === undefined) {
       return [];

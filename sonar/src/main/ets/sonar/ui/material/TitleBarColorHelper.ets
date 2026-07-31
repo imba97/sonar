@@ -45,9 +45,22 @@ export class TitleBarColorHelper {
     return TitleBarColorHelper.useLightForeground() ? '#FFFFFF' : '#000000';
   }
 
+  /**
+   * 二级页状态栏前景：固定深色（与浅色页面背景保持对比）。
+   */
+  static secondaryStatusBarContentColor(): string {
+    return '#000000';
+  }
+
   static buildSystemBarStyle(): TitleBarSystemBarStyle {
     return {
       statusBarContentColor: TitleBarColorHelper.statusBarContentColor()
+    };
+  }
+
+  static buildSecondarySystemBarStyle(): TitleBarSystemBarStyle {
+    return {
+      statusBarContentColor: TitleBarColorHelper.secondaryStatusBarContentColor()
     };
   }
 }

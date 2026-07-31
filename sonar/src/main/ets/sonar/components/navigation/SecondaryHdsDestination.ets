@@ -58,8 +58,8 @@ export struct SecondaryHdsDestination {
     .titleMode(HdsNavDestinationTitleMode.MINI)
     .titleBar(HdsPageTitleBar.buildSecondary(this.title))
     .systemBarStyle(
-      HdsPageTitleBar.buildSystemBarOriginalStyle(),
-      HdsPageTitleBar.buildSystemBarScrollStyle()
+      HdsPageTitleBar.buildSecondarySystemBarOriginalStyle(),
+      HdsPageTitleBar.buildSecondarySystemBarScrollStyle()
     )
     .bindToScrollable([this.scroller])
     .backgroundColor(Color.Transparent)

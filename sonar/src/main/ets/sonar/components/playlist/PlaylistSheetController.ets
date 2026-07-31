@@ -144,6 +144,7 @@ export class PlaylistSheetController {
       preferType: SheetType.BOTTOM,
       scrollSizeMode: ScrollSizeMode.CONTINUOUS,
       dragBar: true,
+      showClose: false,
       backgroundColor: UiTokens.COLOR_PAGE_BG,
       onHeightDidChange: (heightPx: number): void => {
         if (ctx !== null) {

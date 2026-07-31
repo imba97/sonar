@@ -1,11 +1,33 @@
 import { PlaylistListView } from './PlaylistListView';
-import { PlaybackPhase } from '../../playback/PlaybackSnapshot';
+import { PlaybackMode, PlaybackPhase, PlaybackSnapshot } from '../../playback/PlaybackSnapshot';
 import { PlaylistSnapshot } from '../../playback/PlaylistSnapshot';
+import { PlaybackService } from '../../playback/PlaybackService';
 import { UiTokens } from '../../ui/tokens/UiTokens';
+
+interface PlaybackModeMenuItem {
+  value: string;
+  action: () => void;
+}
+
+function labelOfMode(mode: PlaybackMode): string {
+  switch (mode) {
+    case 'listLoop':
+      return '列表循环';
+    case 'singleLoop':
+      return '单曲循环';
+    case 'random':
+      return '随机播放';
+    default:
+      return '列表循环';
+  }
+}
+
+const PLAYBACK_MODE_ORDER: PlaybackMode[] = ['listLoop', 'singleLoop', 'random'];
 
 @Component
 export struct PlaylistSheet {
   @StorageLink('playlist') @Watch('onPlaylistChanged') playlist: PlaylistSnapshot = PlaylistSnapshot.empty();
+  @StorageLink('playback') playback: PlaybackSnapshot = PlaybackSnapshot.idle();
   @StorageProp('playbackTrackId') playingTrackId: string = '';
   @StorageProp('playbackPhase') playbackPhase: PlaybackPhase = 'idle';
 
@@ -13,20 +35,50 @@ export struct PlaylistSheet {
     // PlaylistListView 内部通过 @Prop playlist 同步数据源
   }
 
+  private currentModeLabel(): string {
+    return labelOfMode(this.playback.mode);
+  }
+
+  private buildModeMenuItems(): PlaybackModeMenuItem[] {
+    const items: PlaybackModeMenuItem[] = [];
+    for (let i: number = 0; i < PLAYBACK_MODE_ORDER.length; i++) {
+      const mode: PlaybackMode = PLAYBACK_MODE_ORDER[i];
+      items.push({
+        value: labelOfMode(mode),
+        action: (): void => {
+          PlaybackService.setPlaybackMode(mode);
+        }
+      });
+    }
+    return items;
+  }
+
   build() {
     Column() {
-      Row({ space: 8 }) {
-        Text('播放列表')
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
-        Text(`${this.playlist.items.length} 首`)
+      Row() {
+        Row({ space: 8 }) {
+          Text('播放列表')
+            .fontSize(18)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
+          Text(`${this.playlist.items.length} 首`)
+            .fontSize(13)
+            .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
+        }
+        .alignItems(VerticalAlign.Center)
+
+        Text(this.currentModeLabel())
           .fontSize(13)
           .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
-          .margin({ top: 2 })
+          .padding({ left: 8, right: 8 })
+          .borderRadius(UiTokens.RADIUS_CHIP)
+          .accessibilityText(`播放模式：${this.currentModeLabel()}`)
+          .bindMenu(this.buildModeMenuItems())
       }
       .width('100%')
-      .padding({ left: 20, right: 48, top: 16, bottom: 12 })
+      .padding({ left: 20, right: 20, top: 0, bottom: 12 })
+      .alignItems(VerticalAlign.Top)
+      .justifyContent(FlexAlign.SpaceBetween)
 
       if (this.playlist.items.length === 0) {
         Column() {

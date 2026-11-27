@@ -1,12 +1,9 @@
-import { fileIo } from '@kit.CoreFileKit';
 import { CacheFileUtil } from '../common/CacheFileUtil';
 import { Logger } from '../common/Logger';
-import { CacheDiskFile, CachedMediaFile } from '../concurrency/CacheIndexReconcileTask';
+import { CacheIndexResult, CachedMediaFile } from '../concurrency/CacheIndexReconcileTask';
 import { TaskPoolRunner } from '../concurrency/TaskPoolRunner';
 import { CachePersistScheduler } from './CachePersistScheduler';
 import { MediaCacheScope } from './MediaCacheScope';
-
-const INDEX_NAME: string = 'index.json';
 
 export class MediaCacheDisk {
   private readonly directory: string;
@@ -32,29 +29,14 @@ export class MediaCacheDisk {
   }
 
   async load(): Promise<void> {
-    CacheFileUtil.ensureDir(this.directory);
     try {
-      const names: string[] = await fileIo.listFile(this.directory);
-      const files: CacheDiskFile[] = [];
-      for (const name of names) {
-        if (name.endsWith('.part') || name === INDEX_NAME + '.tmp') {
-          CacheFileUtil.removeIfExists(this.path(name));
-        } else if (name.endsWith(this.extension) && /^[0-9a-f]{64}$/.test(name.slice(0, -this.extension.length))) {
-          files.push({ fileName: name, sizeBytes: CacheFileUtil.fileSize(this.path(name)) });
-        }
-      }
-      const result = await TaskPoolRunner.reconcileMediaIndex(
-        CacheFileUtil.readTextFile(this.path(INDEX_NAME)) ?? '', files, this.minimumSize);
+      const result: CacheIndexResult = await TaskPoolRunner.loadMediaIndex(
+        this.directory, this.extension, this.minimumSize);
+      this.entries.clear();
       for (const entry of result.entries) {
         this.entries.set(entry.id, entry);
-        this.usedBytes += entry.sizeBytes;
       }
-      for (const name of result.orphanFiles) {
-        CacheFileUtil.removeIfExists(this.path(name));
-      }
-      if (result.changed) {
-        await this.flush();
-      }
+      this.usedBytes = result.usedBytes;
     } catch (err) {
       Logger.warn('MediaCacheDisk', `load failed: ${(err as Error).message}`);
     }
@@ -130,7 +112,7 @@ export class MediaCacheDisk {
 
   private async writeIndex(): Promise<void> {
     try {
-      CacheFileUtil.writeTextAtomic(this.path(INDEX_NAME), JSON.stringify(Array.from(this.entries.values())));
+      await TaskPoolRunner.writeMediaIndex(this.directory, Array.from(this.entries.values()));
     } catch (err) {
       Logger.warn('MediaCacheDisk', `write index failed: ${(err as Error).message}`);
     }

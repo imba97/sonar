@@ -2,9 +2,10 @@ import { taskpool } from '@kit.ArkTS';
 import { parseJsonTextConcurrent } from './JsonParseTask';
 import { averageBottomBandFromBufferConcurrent } from './PixelAverageTask';
 import {
-  CacheDiskFile,
+  CachedMediaFile,
   CacheIndexResult,
-  reconcileCacheIndex
+  loadCacheIndex,
+  writeCacheIndex
 } from './CacheIndexReconcileTask';
 
 export class TaskPoolRunner {
@@ -43,14 +44,22 @@ export class TaskPoolRunner {
     }
   }
 
-  static async reconcileMediaIndex(
-    indexText: string,
-    files: CacheDiskFile[],
+  static async loadMediaIndex(
+    directory: string,
+    extension: string,
     minimumSize: number
   ): Promise<CacheIndexResult> {
     try {
-      const result: Object = await taskpool.execute(reconcileCacheIndex, indexText, files, minimumSize);
+      const result: Object = await taskpool.execute(loadCacheIndex, directory, extension, minimumSize);
       return result as CacheIndexResult;
+    } catch (err) {
+      throw TaskPoolRunner.wrapTaskError(err as Object);
+    }
+  }
+
+  static async writeMediaIndex(directory: string, entries: CachedMediaFile[]): Promise<void> {
+    try {
+      await taskpool.execute(writeCacheIndex, directory, entries);
     } catch (err) {
       throw TaskPoolRunner.wrapTaskError(err as Object);
     }

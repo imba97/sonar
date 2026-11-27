@@ -1,26 +1,34 @@
+import { fileIo } from '@kit.CoreFileKit';
+import { CacheFileUtil } from '../common/CacheFileUtil';
+import { Logger } from '../common/Logger';
+
 export interface CachedMediaFile {
   id: string;
   fileName: string;
   sizeBytes: number;
 }
 
-export interface CacheDiskFile {
-  fileName: string;
-  sizeBytes: number;
-}
-
 export interface CacheIndexResult {
   entries: CachedMediaFile[];
-  orphanFiles: string[];
-  changed: boolean;
+  usedBytes: number;
 }
 
 @Concurrent
-export function reconcileCacheIndex(
-  indexText: string,
-  files: CacheDiskFile[],
-  minimumSize: number
-): CacheIndexResult {
+export function loadCacheIndex(directory: string, extension: string, minimumSize: number): CacheIndexResult {
+  const indexName: string = 'index.json';
+  const indexPath: string = `${directory}/${indexName}`;
+  CacheFileUtil.ensureDir(directory);
+  const names: string[] = fileIo.listFileSync(directory);
+  const indexText: string = CacheFileUtil.readTextFile(indexPath) ?? '';
+  const sizes: Map<string, number> = new Map<string, number>();
+  for (const name of names) {
+    if (name.endsWith('.part') || name === indexName + '.tmp') {
+      CacheFileUtil.removeIfExists(`${directory}/${name}`);
+    } else if (name.endsWith(extension) && /^[0-9a-f]{64}$/.test(name.slice(0, -extension.length))) {
+      sizes.set(name, CacheFileUtil.fileSize(`${directory}/${name}`));
+    }
+  }
+
   let records: CachedMediaFile[] = [];
   let changed: boolean = false;
   if (indexText.length > 0) {
@@ -36,12 +44,9 @@ export function reconcileCacheIndex(
     }
   }
 
-  const sizes: Map<string, number> = new Map<string, number>();
-  for (const file of files) {
-    sizes.set(file.fileName, file.sizeBytes);
-  }
   const entries: CachedMediaFile[] = [];
   const seen: Set<string> = new Set<string>();
+  let usedBytes: number = 0;
   for (const record of records) {
     if (record === null || typeof record.id !== 'string' || record.id.length === 0 || seen.has(record.id)) {
       changed = true;
@@ -54,8 +59,26 @@ export function reconcileCacheIndex(
     }
     seen.add(record.id);
     sizes.delete(record.fileName);
+    usedBytes += actualSize;
     entries.push({ id: record.id, fileName: record.fileName, sizeBytes: actualSize });
     changed = changed || record.sizeBytes !== actualSize;
   }
-  return { entries: entries, orphanFiles: Array.from(sizes.keys()), changed: changed };
+
+  // Only unreferenced and invalid files remain in the directory scan.
+  for (const name of sizes.keys()) {
+    CacheFileUtil.removeIfExists(`${directory}/${name}`);
+  }
+  if (changed) {
+    try {
+      CacheFileUtil.writeTextAtomic(indexPath, JSON.stringify(entries));
+    } catch (err) {
+      Logger.warn('MediaCacheDisk', `repair index failed: ${(err as Error).message}`);
+    }
+  }
+  return { entries: entries, usedBytes: usedBytes };
+}
+
+@Concurrent
+export function writeCacheIndex(directory: string, entries: CachedMediaFile[]): void {
+  CacheFileUtil.writeTextAtomic(`${directory}/index.json`, JSON.stringify(entries));
 }

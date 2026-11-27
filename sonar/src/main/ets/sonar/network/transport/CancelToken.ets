@@ -11,13 +11,13 @@ export class CancelToken {
       return;
     }
     this.cancelled = true;
-    for (let i: number = 0; i < this.listeners.length; i++) {
+    const listeners: Array<() => void> = this.listeners.splice(0);
+    for (let i: number = 0; i < listeners.length; i++) {
       try {
-        this.listeners[i]();
+        listeners[i]();
       } catch (_err) {
       }
     }
-    this.listeners.length = 0;
   }
 
   onCancel(listener: () => void): void {

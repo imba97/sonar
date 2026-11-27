@@ -4,7 +4,7 @@ import { Logger } from '../common/Logger';
 export class CacheDownloadQueue {
   private readonly pending: Set<string> = new Set<string>();
   private readonly queue: string[] = [];
-  private processing: boolean = false;
+  private processing: Promise<void> | null = null;
 
   contains(id: string): boolean {
     return this.pending.has(id);
@@ -30,18 +30,20 @@ export class CacheDownloadQueue {
     }
   }
 
-  /** 清空队列并强制解锁；仅供 release()/reset 路径使用，避免 handler 抛错后 processing 卡死 */
-  clear(): void {
+  async clear(): Promise<void> {
     this.pending.clear();
     this.queue.length = 0;
-    this.processing = false;
+    await this.processing;
   }
 
-  async process(handler: (id: string) => Promise<void>): Promise<void> {
-    if (this.processing) {
-      return;
+  process(handler: (id: string) => Promise<void>): Promise<void> {
+    if (this.processing === null) {
+      this.processing = Promise.resolve().then(() => this.drain(handler));
     }
-    this.processing = true;
+    return this.processing;
+  }
+
+  private async drain(handler: (id: string) => Promise<void>): Promise<void> {
     try {
       while (this.queue.length > 0) {
         const id: string | undefined = this.queue.shift();
@@ -57,7 +59,7 @@ export class CacheDownloadQueue {
         }
       }
     } finally {
-      this.processing = false;
+      this.processing = null;
     }
   }
 }

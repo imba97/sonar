@@ -14,16 +14,8 @@ export interface FallbackRequest {
   disableFallback?: boolean;
 }
 
-export interface StreamOpenOptions {
+export interface StreamRequest {
   url: string;
-  byteOffset: number;
   cancelToken: CancelToken;
-  onHeaders?: (headers: Record<string, string>) => void;
-  onChunk: (chunk: ArrayBuffer) => void | Promise<void>;
-  onComplete: () => void;
-  onError: (err: Error) => void;
-}
-
-export interface StreamHandle {
-  destroy: () => void;
+  onChunk: (chunk: ArrayBuffer) => void;
 }

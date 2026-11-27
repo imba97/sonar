@@ -1,29 +1,33 @@
 import { common } from '@kit.AbilityKit';
-import { fileIo } from '@kit.CoreFileKit';
 import { CacheFileUtil } from '../common/CacheFileUtil';
 import { Logger } from '../common/Logger';
+import { AuthContext } from '../network/auth/AuthContext';
+import { CancelToken } from '../network/transport/CancelToken';
 import { CacheAutoModeUtil } from './CacheAutoModeUtil';
 import { CacheDownloadQueue } from './CacheDownloadQueue';
 import { CacheEvictionUtil } from './CacheEvictionUtil';
 import { CachePersistScheduler } from './CachePersistScheduler';
+import { CACHED_AUDIO_EXTENSION, SongCacheDisk } from './SongCacheDisk';
 import { SongCacheSettingsStore } from './SongCacheSettingsStore';
 import { SongCacheStore } from './SongCacheStore';
 import { SongCacheWriter } from './SongCacheWriter';
-import { SongCacheEntry, SongCacheIndex } from './SongCacheTypes';
-import { TaskPoolRunner } from '../concurrency/TaskPoolRunner';
-import { ReconcileEntryInput, ReconcileFileStat } from '../concurrency/CacheIndexReconcileTask';
+import { MIN_CACHED_AUDIO_BYTES, SongCacheEntry } from './SongCacheTypes';
 
 const AUDIO_DIR: string = 'sonar_audio';
-const INDEX_FILE: string = 'index.json';
-const DEFAULT_EXT: string = '.mp3';
-const MIN_COMPLETE_BYTES: number = 4096;
 const MAX_DOWNLOAD_ATTEMPTS: number = 2;
+
+interface SongDownload {
+  songId: string;
+  token: CancelToken;
+}
 
 export class SongCache {
   private static context: common.UIAbilityContext | null = null;
+  private static disk: SongCacheDisk | null = null;
   private static entryMap: Map<string, SongCacheEntry> = new Map<string, SongCacheEntry>();
   private static pinnedSongId: string = '';
-  private static readonly writer: SongCacheWriter = new SongCacheWriter();
+  private static activeDownload: SongDownload | null = null;
+  private static releaseTask: Promise<void> | null = null;
   private static readonly downloadQueue: CacheDownloadQueue = new CacheDownloadQueue();
   private static readonly persistScheduler: CachePersistScheduler = new CachePersistScheduler();
 
@@ -36,8 +40,9 @@ export class SongCache {
       return;
     }
     await SongCacheSettingsStore.getInstance().init(SongCache.context);
-    SongCache.ensureAudioDir();
-    await SongCache.loadIndex();
+    const disk: SongCacheDisk = new SongCacheDisk(`${SongCache.context.cacheDir}/${AUDIO_DIR}`);
+    SongCache.entryMap = await disk.load();
+    SongCache.disk = disk;
     SongCache.publishUsageState();
     const settings: SongCacheSettingsStore = SongCacheSettingsStore.getInstance();
     SongCacheStore.publishLimitGb(settings.getLimitGb());
@@ -50,10 +55,10 @@ export class SongCache {
 
   static resolveLocalPath(songId: string): string | null {
     const entry: SongCacheEntry | undefined = SongCache.entryMap.get(songId);
-    if (entry === undefined || entry.completedAt <= 0) {
+    if (SongCache.disk === null || entry === undefined || entry.completedAt <= 0) {
       return null;
     }
-    const path: string = SongCache.entryPath(entry);
+    const path: string = SongCache.disk.path(entry.fileName);
     if (!CacheFileUtil.fileExists(path)) {
       return null;
     }
@@ -98,20 +103,23 @@ export class SongCache {
   }
 
   static cancelActiveDownload(songId?: string): void {
-    SongCache.writer.cancel(songId);
-    if (songId !== undefined && songId.length > 0) {
+    const active: SongDownload | null = SongCache.activeDownload;
+    if (songId === undefined || songId.length === 0 || active?.songId === songId) {
+      active?.token.cancel();
+    }
+    if (songId !== undefined) {
       SongCache.downloadQueue.remove(songId);
     }
   }
 
   static async enqueueDownload(songId: string): Promise<void> {
-    if (songId.length === 0) {
+    if (songId.length === 0 || SongCache.disk === null || SongCache.releaseTask !== null) {
       return;
     }
     if (SongCache.isComplete(songId)) {
       return;
     }
-    if (SongCache.writer.isBusy() && SongCache.writer.getActiveSongId() === songId) {
+    if (SongCache.activeDownload?.songId === songId) {
       return;
     }
     if (!SongCache.downloadQueue.enqueue(songId)) {
@@ -121,13 +129,10 @@ export class SongCache {
   }
 
   static async removeEntry(songId: string, notifyUsage: boolean = true): Promise<void> {
-    // 先停 writer：若该 song 正在下，取消 token + 释放 fd + 删 .part，
-    // 避免 writer 继续往已被外部删除的 .part 写入（导致 EBADF / 数据错乱）
-    SongCache.writer.cancel(songId);
+    SongCache.cancelActiveDownload(songId);
     const entry: SongCacheEntry | undefined = SongCache.entryMap.get(songId);
-    if (entry !== undefined) {
-      CacheFileUtil.removeIfExists(SongCache.entryPath(entry));
-      CacheFileUtil.removeIfExists(SongCache.partPathForEntry(entry));
+    if (entry !== undefined && SongCache.disk !== null) {
+      CacheFileUtil.removeIfExists(SongCache.disk.path(entry.fileName));
     }
     SongCache.entryMap.delete(songId);
     await SongCache.flushPersistIndex();
@@ -136,15 +141,22 @@ export class SongCache {
     }
   }
 
-  /**
-   * 优雅释放：取消活跃下载、清空队列、同步等待 pending persist。
-   * 由 PlaybackSession.release() 在 orchestrator.release() 之前调用。
-   */
-  static async release(): Promise<void> {
-    SongCache.writer.cancel();
-    SongCache.downloadQueue.clear();
-    SongCache.pinnedSongId = '';
-    await SongCache.flushPersistIndex();
+  static release(): Promise<void> {
+    if (SongCache.releaseTask === null) {
+      SongCache.releaseTask = SongCache.finishRelease();
+    }
+    return SongCache.releaseTask;
+  }
+
+  private static async finishRelease(): Promise<void> {
+    try {
+      SongCache.cancelActiveDownload();
+      await SongCache.downloadQueue.clear();
+      SongCache.pinnedSongId = '';
+      await SongCache.flushPersistIndex();
+    } finally {
+      SongCache.releaseTask = null;
+    }
   }
 
   static async evictIfNeeded(): Promise<void> {
@@ -173,11 +185,15 @@ export class SongCache {
   }
 
   private static schedulePersistIndex(): void {
-    SongCache.persistScheduler.schedulePersist((): Promise<void> => SongCache.writeIndexFile());
+    SongCache.persistScheduler.schedulePersist((): Promise<void> => SongCache.writeIndex());
   }
 
   private static async flushPersistIndex(): Promise<void> {
-    await SongCache.persistScheduler.flushPersist((): Promise<void> => SongCache.writeIndexFile());
+    await SongCache.persistScheduler.flushPersist((): Promise<void> => SongCache.writeIndex());
+  }
+
+  private static async writeIndex(): Promise<void> {
+    await SongCache.disk?.write(SongCache.entryMap);
   }
 
   private static async processQueue(): Promise<void> {
@@ -190,44 +206,44 @@ export class SongCache {
   }
 
   private static async downloadOne(songId: string): Promise<void> {
-    let lastError: string = '';
-    for (let attempt: number = 1; attempt <= MAX_DOWNLOAD_ATTEMPTS; attempt++) {
-      if (SongCache.isComplete(songId)) {
-        return;
-      }
-      const safeId: string = CacheFileUtil.sanitizeId(songId);
-      const ext: string = DEFAULT_EXT;
-      const partPath: string = SongCache.buildPartPath(safeId, ext);
-      const finalPath: string = SongCache.buildFinalPath(safeId, ext);
-      let completedSize: number = 0;
-      try {
-        await SongCache.writer.streamToFile(songId, partPath, finalPath, {
-          onComplete: (sizeBytes: number): void => {
-            completedSize = sizeBytes;
-          },
-          onError: (message: string): void => {
-            lastError = message;
-          }
-        });
-        await SongCache.markComplete(songId, safeId, ext, completedSize);
-        return;
-      } catch (err) {
-        lastError = (err as Error).message;
-        Logger.warn('SongCache',
-          `download failed songId=${songId} attempt=${attempt}/${MAX_DOWNLOAD_ATTEMPTS}: ${lastError}`);
-      }
+    const disk: SongCacheDisk | null = SongCache.disk;
+    if (disk === null) {
+      return;
     }
-    Logger.error('SongCache', `download exhausted songId=${songId}: ${lastError}`);
+    const token: CancelToken = new CancelToken();
+    SongCache.activeDownload = { songId: songId, token: token };
+    const fileName: string = `${CacheFileUtil.sanitizeId(songId)}${CACHED_AUDIO_EXTENSION}`;
+    const finalPath: string = disk.path(fileName);
+    try {
+      for (let attempt: number = 1; attempt <= MAX_DOWNLOAD_ATTEMPTS && !token.isCancelled; attempt++) {
+        let size: number;
+        try {
+          const url: string = AuthContext.buildMediaUrl('stream', ['id', songId]);
+          size = await SongCacheWriter.streamToFile(url, finalPath, token);
+        } catch (err) {
+          if (!token.isCancelled) {
+            Logger.warn('SongCache', `download ${songId} attempt ${attempt} failed: ${(err as Error).message}`);
+          }
+          continue;
+        }
+        if (token.isCancelled) {
+          CacheFileUtil.removeIfExists(finalPath);
+        } else {
+          await SongCache.markComplete(songId, fileName, size);
+        }
+        return;
+      }
+    } finally {
+      SongCache.activeDownload = null;
+    }
   }
 
   private static async markComplete(
     songId: string,
-    safeId: string,
-    ext: string,
+    fileName: string,
     sizeBytes: number
   ): Promise<void> {
     const now: number = Date.now();
-    const fileName: string = `${safeId}${ext}`;
     const entry: SongCacheEntry = SongCache.entryMap.get(songId) ?? {
       songId: songId,
       fileName: fileName,
@@ -246,211 +262,13 @@ export class SongCache {
     Logger.debug('SongCache', `cached songId=${songId} size=${sizeBytes}`);
   }
 
-  private static entryPath(entry: SongCacheEntry): string {
-    return `${SongCache.audioDir()}/${entry.fileName}`;
-  }
-
-  private static partPathForEntry(entry: SongCacheEntry): string {
-    return `${SongCache.entryPath(entry)}.part`;
-  }
-
-  private static buildPartPath(safeId: string, ext: string): string {
-    return `${SongCache.audioDir()}/${safeId}${ext}.part`;
-  }
-
-  private static buildFinalPath(safeId: string, ext: string): string {
-    return `${SongCache.audioDir()}/${safeId}${ext}`;
-  }
-
-  private static audioDir(): string {
-    if (SongCache.context === null) {
-      return '';
-    }
-    return `${SongCache.context.cacheDir}/${AUDIO_DIR}`;
-  }
-
-  private static indexPath(): string {
-    return `${SongCache.audioDir()}/${INDEX_FILE}`;
-  }
-
-  private static ensureAudioDir(): void {
-    CacheFileUtil.ensureDir(SongCache.audioDir());
-  }
-
-  private static async loadIndex(): Promise<void> {
-    const path: string = SongCache.indexPath();
-    const text: string | null = CacheFileUtil.readTextFile(path);
-    if (text === null) {
-      SongCache.entryMap.clear();
-    } else {
-      try {
-        const parsed: SongCacheIndex = await TaskPoolRunner.parseJsonText<SongCacheIndex>(text);
-        const rawEntries: SongCacheEntry[] = parsed.entries ?? [];
-        SongCache.entryMap.clear();
-        for (let i: number = 0; i < rawEntries.length; i++) {
-          const raw: SongCacheEntry = rawEntries[i] as SongCacheEntry;
-          if (raw.songId === undefined || raw.fileName === undefined) {
-            continue;
-          }
-          SongCache.entryMap.set(raw.songId, {
-            songId: raw.songId,
-            fileName: raw.fileName,
-            sizeBytes: raw.sizeBytes ?? 0,
-            lastAccessedAt: raw.lastAccessedAt ?? 0,
-            completedAt: raw.completedAt ?? 0
-          });
-        }
-      } catch (err) {
-        Logger.warn('SongCache', `loadIndex parse failed: ${(err as Error).message}`);
-        SongCache.entryMap.clear();
-      }
-    }
-    // 始终清理孤儿 .part（来自被杀的下载），再做索引对账（含 orphan adopt）
-    SongCache.cleanupOrphanPartFiles();
-    const reconciled: boolean = await SongCache.reconcileIndexWithDisk();
-    if (reconciled) {
-      await SongCache.flushPersistIndex();
-    }
-  }
-
-  /** 启动时扫描 audioDir，删除所有 .part 孤儿（来自崩溃 / 杀进程的中途下载） */
-  private static cleanupOrphanPartFiles(): void {
-    const fileNames: string[] = SongCache.listFilesOnDisk();
-    const partSuffix: string = '.part';
-    let removed: number = 0;
-    for (let i: number = 0; i < fileNames.length; i++) {
-      const name: string = fileNames[i];
-      if (!name.endsWith(partSuffix)) {
-        continue;
-      }
-      CacheFileUtil.removeIfExists(`${SongCache.audioDir()}/${name}`);
-      removed++;
-    }
-    if (removed > 0) {
-      Logger.info('SongCache', `cleanup removed orphan .part files count=${removed}`);
-    }
-  }
-
-  private static listFilesOnDisk(): string[] {
-    const dir: string = SongCache.audioDir();
-    if (dir.length === 0) {
-      return [];
-    }
-    try {
-      const names: string[] = fileIo.listFileSync(dir);
-      const result: string[] = [];
-      for (let i: number = 0; i < names.length; i++) {
-        const name: string = names[i];
-        if (name !== INDEX_FILE) {
-          result.push(name);
-        }
-      }
-      return result;
-    } catch (err) {
-      Logger.warn('SongCache', `listFilesOnDisk failed: ${(err as Error).message}`);
-      return [];
-    }
-  }
-
-  /** 剔除索引中无对应文件的条目，校正 sizeBytes，并回填孤儿已完成文件 */
-  private static async reconcileIndexWithDisk(): Promise<boolean> {
-    const entries: ReconcileEntryInput[] = [];
-    SongCache.entryMap.forEach((entry: SongCacheEntry, songId: string) => {
-      entries.push({
-        id: songId,
-        fileName: entry.fileName,
-        sizeBytes: entry.sizeBytes,
-        completedAt: entry.completedAt
-      });
-    });
-    const diskFiles: ReconcileFileStat[] = SongCache.collectDiskFileStats();
-    const result = await TaskPoolRunner.reconcileSongIndex(
-      entries,
-      diskFiles,
-      MIN_COMPLETE_BYTES,
-      DEFAULT_EXT
-    );
-    let changed: boolean = false;
-    for (let i: number = 0; i < result.staleIds.length; i++) {
-      const staleId: string = result.staleIds[i];
-      const entry: SongCacheEntry | undefined = SongCache.entryMap.get(staleId);
-      if (entry !== undefined) {
-        const path: string = SongCache.entryPath(entry);
-        if (CacheFileUtil.fileExists(path)) {
-          const actualSize: number = CacheFileUtil.fileSize(path);
-          if (actualSize < MIN_COMPLETE_BYTES) {
-            CacheFileUtil.removeIfExists(path);
-          }
-        }
-      }
-      SongCache.entryMap.delete(staleId);
-      changed = true;
-      Logger.info('SongCache', `reconcile removed stale songId=${staleId}`);
-    }
-    for (let j: number = 0; j < result.sizeUpdates.length; j++) {
-      const update: ReconcileEntryInput = result.sizeUpdates[j];
-      const entry: SongCacheEntry | undefined = SongCache.entryMap.get(update.id);
-      if (entry !== undefined && entry.sizeBytes !== update.sizeBytes) {
-        entry.sizeBytes = update.sizeBytes;
-        changed = true;
-      }
-    }
-    // 回填孤儿：磁盘上存在但索引里没有的已完成文件 → adopt 进 entryMap
-    const now: number = Date.now();
-    for (let k: number = 0; k < result.orphans.length; k++) {
-      const orphan = result.orphans[k];
-      SongCache.entryMap.set(orphan.songId, {
-        songId: orphan.songId,
-        fileName: orphan.fileName,
-        sizeBytes: orphan.sizeBytes,
-        lastAccessedAt: now,
-        completedAt: now
-      });
-      changed = true;
-      Logger.info('SongCache', `reconcile adopted orphan file=${orphan.fileName}`);
-    }
-    return changed;
-  }
-
-  private static collectDiskFileStats(): ReconcileFileStat[] {
-    const fileNames: string[] = SongCache.listFilesOnDisk();
-    const stats: ReconcileFileStat[] = [];
-    const dir: string = SongCache.audioDir();
-    for (let i: number = 0; i < fileNames.length; i++) {
-      const fileName: string = fileNames[i];
-      // 仅统计 final 文件（.mp3）；.part 由 cleanupOrphanPartFiles 在 init 阶段清理，不进索引对账
-      if (!fileName.endsWith(DEFAULT_EXT)) {
-        continue;
-      }
-      stats.push({
-        fileName: fileName,
-        sizeBytes: CacheFileUtil.fileSize(`${dir}/${fileName}`)
-      });
-    }
-    return stats;
-  }
-
-  private static async writeIndexFile(): Promise<void> {
-    SongCache.ensureAudioDir();
-    const entries: SongCacheEntry[] = [];
-    SongCache.entryMap.forEach((entry: SongCacheEntry) => {
-      entries.push(entry);
-    });
-    const text: string = JSON.stringify({ entries: entries });
-    try {
-      CacheFileUtil.writeTextAtomic(SongCache.indexPath(), text);
-    } catch (err) {
-      Logger.warn('SongCache', `writeIndex failed: ${(err as Error).message}`);
-    }
-  }
-
   /** 本地文件损坏/缺失时才删缓存；播放器瞬时错误保留文件并回退 HTTP */
   static shouldInvalidateLocalCache(localPath: string, err: Error): boolean {
     if (!CacheFileUtil.fileExists(localPath)) {
       return true;
     }
     const size: number = CacheFileUtil.fileSize(localPath);
-    if (size < MIN_COMPLETE_BYTES) {
+    if (size < MIN_CACHED_AUDIO_BYTES) {
       return true;
     }
     const message: string = err.message.toLowerCase();

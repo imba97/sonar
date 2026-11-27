@@ -25,19 +25,18 @@ export class StreamWarmupPreloadStrategy implements NextTrackPreloadStrategy {
     );
     let receivedBytes: number = 0;
     Logger.debug('StreamWarmupPreloadStrategy', `warmup songId=${ctx.nextSong.id}`);
-    HttpTransport.openStream({
+    void HttpTransport.stream({
       url: url,
-      byteOffset: 0,
       cancelToken: cancelToken,
       onChunk: (chunk: ArrayBuffer): void => {
         receivedBytes += chunk.byteLength;
         if (receivedBytes >= STREAM_WARMUP_TARGET_BYTES) {
           cancelToken.cancel();
         }
-      },
-      onComplete: (): void => {
-      },
-      onError: (_err: Error): void => {
+      }
+    }).catch((err: Error) => {
+      if (!cancelToken.isCancelled) {
+        Logger.debug('StreamWarmupPreloadStrategy', `warmup failed: ${err.message}`);
       }
     });
     return { kind: 'streamWarmup', songId: ctx.nextSong.id, cancelToken: cancelToken };

@@ -1,8 +1,9 @@
 import { media } from '@kit.MediaKit';
 import { Logger } from '../../common/Logger';
-import { AudioRenderSource, AudioRenderSinkListener, PlaySinkPhase } from './AudioRenderSource';
+import { AudioRenderSource } from './AudioRenderSource';
+import { AudioRenderSinkListener, PlaySinkPhase } from './PlaybackPipelineEvents';
 
-export { AudioRenderSinkListener, PlaySinkPhase } from './AudioRenderSource';
+export { AudioRenderSinkListener, PlaySinkPhase } from './PlaybackPipelineEvents';
 
 /** Owns one native player per source. Only an unused player can be reused. */
 export class AudioRenderSink {

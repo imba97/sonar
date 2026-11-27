@@ -1,5 +1,6 @@
 import { EndpointType } from '../../auth/AuthStore';
 import { SongCache } from '../../cache/SongCache';
+import { Logger } from '../../common/Logger';
 import { StreamResource } from '../../network/media/StreamResource';
 import { AudioRenderSink } from './AudioRenderSink';
 
@@ -32,6 +33,18 @@ export class PlayerSlot {
 
   isStreamingFrom(endpoint: EndpointType): boolean {
     return this.openedEndpoint === endpoint;
+  }
+
+  async removeInvalidCache(error: Error): Promise<void> {
+    const path: string | null = this.localPath;
+    const resource: StreamResource | null = this.streamResource;
+    if (path !== null && resource !== null && SongCache.shouldInvalidateLocalCache(path, error)) {
+      try {
+        await SongCache.removeEntry(resource.songId);
+      } catch (err) {
+        Logger.warn('PlayerSlot', `cache removal failed: ${(err as Error).message}`);
+      }
+    }
   }
 
   clearStream(): void {

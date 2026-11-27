@@ -1,17 +1,8 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { media } from '@kit.MediaKit';
 import { Logger } from '../../common/Logger';
-
-export type PlaySinkPhase = 'idle' | 'loading' | 'playing' | 'paused' | 'stopped' | 'completed' | 'error';
-
-export interface AudioRenderSinkListener {
-  onPhaseChanged: (phase: PlaySinkPhase) => void;
-  onPositionChanged: (positionMs: number) => void;
-  onSeekCompleted: (positionMs: number) => void;
-  onDurationChanged: (durationMs: number) => void;
-  onCompleted: () => void;
-  onError: (error: Error) => void;
-}
+import { AudioRenderSinkListener, PlaySinkPhase } from './PlaybackPipelineEvents';
+import { createPlaybackTimeoutError } from './PlaybackRecovery';
 
 const READY_TIMEOUT_MS: number = 20_000;
 
@@ -282,7 +273,7 @@ export class AudioRenderSource {
 
   private armTimeout(message: string): void {
     this.clearTimeout();
-    this.timeout = setTimeout((): void => this.fail(new Error(message)), READY_TIMEOUT_MS);
+    this.timeout = setTimeout((): void => this.fail(createPlaybackTimeoutError(message)), READY_TIMEOUT_MS);
   }
 
   private clearTimeout(): void {

@@ -1,23 +1,10 @@
-import { SongCache } from '../../cache/SongCache';
-import { Logger } from '../../common/Logger';
 import { StreamResource } from '../../network/media/StreamResource';
 import { EndpointRouter } from '../../network/routing/EndpointRouter';
-import { AudioRenderSinkListener, PlaySinkPhase } from './AudioRenderSink';
 import { PipelineMetrics } from './PipelineMetrics';
-import { PlaybackRecovery } from './PlaybackRecovery';
+import { AudioRenderSinkListener, PipelineOrchestratorCallbacks, PlaySinkPhase } from './PlaybackPipelineEvents';
+import { isRetryablePlaybackError, PlaybackRecovery } from './PlaybackRecovery';
 import { PlayerSlot } from './PlayerSlot';
 import { StandbyPlayer } from './StandbyPlayer';
-
-export interface PipelineOrchestratorCallbacks {
-  onEnterBuffering(frozenPositionMs: number): void;
-  onExitBuffering(): void;
-  onPhaseChanged(phase: PlaySinkPhase): void;
-  onPositionChanged(positionMs: number): void;
-  onSeekCompleted(positionMs: number): void;
-  onDurationChanged(durationMs: number): void;
-  onCompleted(): void;
-  onError(message: string): void;
-}
 
 export class PipelineOrchestrator implements AudioRenderSinkListener {
   private callbacks: PipelineOrchestratorCallbacks | null = null;
@@ -27,7 +14,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
   private generation: number = 0;
   private wantsPlay: boolean = false;
   private allowLocal: boolean = true;
-  private failedPosition: number | null = null;
+  private heldPosition: number | null = null;
   private released: boolean = false;
 
   constructor() {
@@ -120,7 +107,8 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
 
   async onNetworkPathChanged(): Promise<void> {
     void this.standby.cancel();
-    if (this.active.streamResource?.isCurrent() && !this.active.isOnCurrentEndpoint()) {
+    if (this.active.streamResource?.isCurrent() && !this.active.isOnCurrentEndpoint() &&
+      (this.wantsPlay || this.heldPosition === null)) {
       const positionMs: number = this.resumePositionMs();
       this.beginRecovery(positionMs);
       await this.openActive(positionMs);
@@ -156,16 +144,22 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
 
   pause(): Promise<void> {
     this.wantsPlay = false;
+    if (this.recovery.active) {
+      this.generation++;
+      this.heldPosition = this.recovery.positionMs;
+      this.endRecovery();
+      return this.active.sink.stop().then((): void => this.callbacks?.onPhaseChanged('paused'));
+    }
     return this.active.sink.setPlaying(false);
   }
 
   isPlaybackRequested(includeFailed: boolean = false): boolean {
     return this.wantsPlay && this.active.streamResource !== null &&
-      (includeFailed || this.recovery.active || this.failedPosition === null);
+      (includeFailed || this.recovery.active || this.heldPosition === null);
   }
 
   getPositionMs(): number {
-    return this.recovery.active ? this.recovery.positionMs : this.failedPosition ?? this.active.sink.getPositionMs();
+    return this.recovery.active ? this.recovery.positionMs : this.heldPosition ?? this.active.sink.getPositionMs();
   }
 
   getDurationMs(): number {
@@ -174,7 +168,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
   }
 
   getPhase(): PlaySinkPhase {
-    return this.failedPosition !== null && !this.recovery.active ? 'error' : this.active.sink.getPhase();
+    return this.heldPosition !== null && !this.recovery.active ? 'error' : this.active.sink.getPhase();
   }
 
   isBuffering(): boolean {
@@ -186,7 +180,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
       return;
     }
     if (this.recovery.active && (phase === 'playing' || phase === 'paused')) {
-      this.failedPosition = null;
+      this.heldPosition = null;
       this.endRecovery();
     }
     this.callbacks?.onPhaseChanged(phase);
@@ -194,12 +188,14 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
 
   onPositionChanged(positionMs: number): void {
     if (!this.recovery.active) {
+      this.recovery.observeProgress(positionMs);
       this.callbacks?.onPositionChanged(positionMs);
     }
   }
 
   onSeekCompleted(positionMs: number): void {
     if (!this.recovery.active) {
+      this.recovery.clear();
       this.callbacks?.onSeekCompleted(positionMs);
     }
   }
@@ -218,10 +214,9 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
       return;
     }
     const generation: number = this.generation;
-    const localPath: string | null = this.active.localPath;
-    if (localPath !== null && this.allowLocal) {
+    if (this.active.localPath !== null && this.allowLocal) {
       this.allowLocal = false;
-      void this.fallbackFromLocal(resource, localPath, error, generation);
+      void this.fallbackFromLocal(error, generation);
       return;
     }
     if (this.active.isStreamingFrom('local')) {
@@ -229,12 +224,16 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
       void this.onNetworkPathChanged();
       return;
     }
-    if (!this.recovery.schedule((): void => {
+    const canRetry: boolean = this.wantsPlay && isRetryablePlaybackError(error);
+    if (canRetry && !this.recovery.active) {
+      this.beginRecovery(this.resumePositionMs(), true);
+    }
+    if (!canRetry || !this.recovery.schedule((): void => {
       if (generation === this.generation) {
         void this.openActive(this.recovery.positionMs);
       }
     })) {
-      this.failedPosition = this.resumePositionMs();
+      this.heldPosition = this.resumePositionMs();
       this.endRecovery();
       this.callbacks?.onError(error.message);
     }
@@ -256,36 +255,29 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     }
   }
 
-  private async fallbackFromLocal(resource: StreamResource, localPath: string, error: Error,
-    generation: number): Promise<void> {
+  private async fallbackFromLocal(error: Error, generation: number): Promise<void> {
     const positionMs: number = this.resumePositionMs();
     if (!this.recovery.active) {
       this.beginRecovery(positionMs);
     }
-    if (SongCache.shouldInvalidateLocalCache(localPath, error)) {
-      try {
-        await SongCache.removeEntry(resource.songId);
-      } catch (err) {
-        Logger.warn('PipelineOrchestrator', `cache removal failed: ${(err as Error).message}`);
-      }
-    }
+    await this.active.removeInvalidCache(error);
     if (generation === this.generation) {
       await this.openActive(positionMs);
     }
   }
 
-  private beginRecovery(positionMs: number): void {
-    this.recovery.begin(positionMs);
+  private beginRecovery(positionMs: number, keepAttempts: boolean = false): void {
+    this.recovery.begin(positionMs, keepAttempts);
     this.callbacks?.onEnterBuffering(positionMs);
   }
 
   private resumePositionMs(): number {
-    return this.recovery.active ? this.recovery.positionMs : this.failedPosition ?? this.active.sink.getResumePositionMs();
+    return this.recovery.active ? this.recovery.positionMs : this.heldPosition ?? this.active.sink.getResumePositionMs();
   }
 
   private endRecovery(): void {
     if (this.recovery.active) {
-      this.recovery.clear();
+      this.recovery.finish();
       this.callbacks?.onExitBuffering();
     }
   }
@@ -294,6 +286,6 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     this.generation++;
     this.recovery.clear();
     this.wantsPlay = false;
-    this.failedPosition = null;
+    this.heldPosition = null;
   }
 }

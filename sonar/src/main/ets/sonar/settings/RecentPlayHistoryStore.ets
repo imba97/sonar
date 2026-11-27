@@ -25,6 +25,7 @@ export class RecentPlayHistoryStore {
   private accountLoad: Promise<void> | null = null;
   private accountGeneration: number = 0;
   private persistTimerId: number = -1;
+  private pendingWrites: Promise<void> = Promise.resolve();
 
   private constructor() {
   }
@@ -105,24 +106,33 @@ export class RecentPlayHistoryStore {
   }
 
   clearMemory(): void {
-    if (this.persistTimerId >= 0) {
-      clearTimeout(this.persistTimerId);
-      this.persistTimerId = -1;
-    }
+    void this.flushPending();
     this.entries = [];
     this.loadedAccountKey = '';
     this.accountGeneration++;
     this.accountLoad = null;
   }
 
+  flushPending(): Promise<void> {
+    if (this.persistTimerId < 0) {
+      return this.pendingWrites;
+    }
+    clearTimeout(this.persistTimerId);
+    this.persistTimerId = -1;
+    const store: preferences.Preferences | null = this.store;
+    const accountKey: string = this.loadedAccountKey;
+    const entries: RecentPlayEntry[] = this.entries;
+    if (store !== null && accountKey.length > 0) {
+      this.pendingWrites = this.pendingWrites.then((): Promise<void> => this.persist(store, accountKey, entries));
+    }
+    return this.pendingWrites;
+  }
+
   private schedulePersist(): void {
     if (this.persistTimerId >= 0) {
       clearTimeout(this.persistTimerId);
     }
-    this.persistTimerId = setTimeout(() => {
-      this.persistTimerId = -1;
-      void this.persist();
-    }, PERSIST_DEBOUNCE_MS);
+    this.persistTimerId = setTimeout((): void => { void this.flushPending(); }, PERSIST_DEBOUNCE_MS);
   }
 
   private async ensureAccountLoaded(): Promise<void> {
@@ -151,6 +161,7 @@ export class RecentPlayHistoryStore {
   private async loadAccountEntries(store: preferences.Preferences, accountKey: string,
     generation: number): Promise<void> {
     try {
+      await this.pendingWrites;
       const raw: string = (await store.get(`${KEY_PREFIX}${accountKey}`, '[]')) as string;
       if (generation !== this.accountGeneration || accountKey !== RecentPlayHistoryStore.computeAccountKey()) {
         return;
@@ -173,13 +184,11 @@ export class RecentPlayHistoryStore {
     }
   }
 
-  private async persist(): Promise<void> {
-    if (this.store === null || this.loadedAccountKey.length === 0) {
-      return;
-    }
+  private async persist(store: preferences.Preferences, accountKey: string,
+    entries: RecentPlayEntry[]): Promise<void> {
     try {
-      await this.store.put(`${KEY_PREFIX}${this.loadedAccountKey}`, JSON.stringify(this.entries));
-      await this.store.flush();
+      await store.put(`${KEY_PREFIX}${accountKey}`, JSON.stringify(entries));
+      await store.flush();
     } catch (err) {
       Logger.warn('RecentPlayHistoryStore', `persist failed: ${(err as Error).message}`);
     }

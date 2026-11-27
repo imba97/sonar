@@ -5,6 +5,7 @@ import { AuthStore } from '../sonar/auth/AuthStore';
 import { NetworkCoordinator } from '../sonar/network/coordinator/NetworkCoordinator';
 import { EndpointRouter } from '../sonar/network/routing/EndpointRouter';
 import { PlaybackService } from '../sonar/playback/PlaybackService';
+import { RecentPlayHistoryStore } from '../sonar/settings/RecentPlayHistoryStore';
 import { ScreenProfileStore } from '../sonar/ui/adaptation/ScreenProfileStore';
 
 const DOMAIN = 0x0000;
@@ -40,7 +41,11 @@ export default class SonarAbility extends UIAbility {
   async onDestroy(): Promise<void> {
     EndpointRouter.stop();
     NetworkCoordinator.shutdown();
-    await PlaybackService.shutdown();
+    try {
+      await PlaybackService.shutdown();
+    } finally {
+      await RecentPlayHistoryStore.getInstance().flushPending();
+    }
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onDestroy');
   }
 
@@ -127,6 +132,7 @@ export default class SonarAbility extends UIAbility {
 
   onBackground(): void {
     void PlaybackService.flushPersistence();
+    void RecentPlayHistoryStore.getInstance().flushPending();
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onBackground');
   }
 }

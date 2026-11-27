@@ -136,7 +136,7 @@ export class CoverCacheSession {
     await Promise.allSettled(Array.from(this.downloads.values(), (request: CoverFetch) => request.completion));
     await Promise.allSettled(Array.from(this.pixelLoads.values()));
     await this.loading;
-    await this.disk.flush();
+    await this.disk.close();
     const pixels: image.PixelMap[] = Array.from(this.pixels.values());
     this.pixels.clear();
     for (const pixel of pixels) {

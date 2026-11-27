@@ -13,7 +13,8 @@ export class TaskPoolRunner {
     if (err instanceof Error) {
       return err;
     }
-    return new Error(String(err));
+    const message: string | undefined = (err as Error)?.message;
+    return new Error(typeof message === 'string' && message.length > 0 ? message : String(err));
   }
 
   static async parseJsonText<T>(text: string): Promise<T> {

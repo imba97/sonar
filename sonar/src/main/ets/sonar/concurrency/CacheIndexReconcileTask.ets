@@ -11,6 +11,7 @@ export interface CachedMediaFile {
 export interface CacheIndexResult {
   entries: CachedMediaFile[];
   usedBytes: number;
+  needsPersist: boolean;
 }
 
 @Concurrent
@@ -68,14 +69,16 @@ export function loadCacheIndex(directory: string, extension: string, minimumSize
   for (const name of sizes.keys()) {
     CacheFileUtil.removeIfExists(`${directory}/${name}`);
   }
+  let needsPersist: boolean = false;
   if (changed) {
     try {
       CacheFileUtil.writeTextAtomic(indexPath, JSON.stringify(entries));
     } catch (err) {
+      needsPersist = true;
       Logger.warn('MediaCacheDisk', `repair index failed: ${(err as Error).message}`);
     }
   }
-  return { entries: entries, usedBytes: usedBytes };
+  return { entries: entries, usedBytes: usedBytes, needsPersist: needsPersist };
 }
 
 @Concurrent

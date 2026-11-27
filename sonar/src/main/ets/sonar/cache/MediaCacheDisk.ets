@@ -9,15 +9,17 @@ export class MediaCacheDisk {
   private readonly directory: string;
   private readonly extension: string;
   private readonly minimumSize: number;
-  private readonly persist: CachePersistScheduler = new CachePersistScheduler();
+  private readonly persist: CachePersistScheduler;
   // Oldest first. Persist the order so reopening the account retains the eviction order.
   private readonly entries: Map<string, CachedMediaFile> = new Map<string, CachedMediaFile>();
   private usedBytes: number = 0;
+  private newestId: string = '';
 
   constructor(directory: string, extension: string, minimumSize: number) {
     this.directory = directory;
     this.extension = extension;
     this.minimumSize = minimumSize;
+    this.persist = new CachePersistScheduler(() => this.writeIndex());
   }
 
   fileName(id: string): string {
@@ -37,6 +39,11 @@ export class MediaCacheDisk {
         this.entries.set(entry.id, entry);
       }
       this.usedBytes = result.usedBytes;
+      this.newestId = result.entries[result.entries.length - 1]?.id ?? '';
+      if (result.needsPersist) {
+        this.persist.markDirty();
+        this.persist.schedulePersist();
+      }
     } catch (err) {
       Logger.warn('MediaCacheDisk', `load failed: ${(err as Error).message}`);
     }
@@ -50,7 +57,7 @@ export class MediaCacheDisk {
     const path: string = this.path(entry.fileName);
     if (!CacheFileUtil.fileExists(path)) {
       this.remove(id);
-      this.schedulePersist();
+      this.persist.schedulePersist();
       return null;
     }
     if (touch) {
@@ -61,18 +68,25 @@ export class MediaCacheDisk {
 
   touch(id: string): void {
     const entry: CachedMediaFile | undefined = this.entries.get(id);
-    if (entry !== undefined) {
+    if (entry !== undefined && id !== this.newestId) {
       this.entries.delete(id);
       this.entries.set(id, entry);
-      this.schedulePersist();
+      this.newestId = id;
+      this.persist.markDirty();
+      this.persist.schedulePersist();
     }
   }
 
   record(id: string, fileName: string, sizeBytes: number): void {
     const old: CachedMediaFile | undefined = this.entries.get(id);
+    if (id === this.newestId && old?.fileName === fileName && old.sizeBytes === sizeBytes) {
+      return;
+    }
     this.entries.delete(id);
     this.entries.set(id, { id: id, fileName: fileName, sizeBytes: sizeBytes });
     this.usedBytes += sizeBytes - (old?.sizeBytes ?? 0);
+    this.newestId = id;
+    this.persist.markDirty();
   }
 
   remove(id: string): void {
@@ -81,6 +95,10 @@ export class MediaCacheDisk {
       CacheFileUtil.removeIfExists(this.path(entry.fileName));
       this.entries.delete(id);
       this.usedBytes -= entry.sizeBytes;
+      if (id === this.newestId) {
+        this.newestId = '';
+      }
+      this.persist.markDirty();
     }
   }
 
@@ -103,18 +121,20 @@ export class MediaCacheDisk {
   }
 
   flush(): Promise<void> {
-    return this.persist.flushPersist(() => this.writeIndex());
+    return this.persist.flush();
   }
 
-  private schedulePersist(): void {
-    this.persist.schedulePersist(() => this.writeIndex());
+  close(): Promise<void> {
+    return this.persist.close();
   }
 
-  private async writeIndex(): Promise<void> {
+  private async writeIndex(): Promise<boolean> {
     try {
       await TaskPoolRunner.writeMediaIndex(this.directory, Array.from(this.entries.values()));
+      return true;
     } catch (err) {
       Logger.warn('MediaCacheDisk', `write index failed: ${(err as Error).message}`);
+      return false;
     }
   }
 }

@@ -1,47 +1,76 @@
 const PERSIST_DEBOUNCE_MS: number = 5000;
 
-/** 磁盘索引 debounce 持久化，SongCache / CoverCache 共用 */
+/** 合并音乐和封面索引的写入，按版本确认哪些变更已保存。 */
 export class CachePersistScheduler {
-  private persistTimerId: number = -1;
-  private persistDirty: boolean = false;
-  private persistInFlight: Promise<void> | null = null;
+  private readonly writeIndex: () => Promise<boolean>;
+  private revision: number = 0;
+  private savedRevision: number = 0;
+  private timerId: number = -1;
+  private inFlight: Promise<boolean> | null = null;
+  private retryAvailable: boolean = true;
+  private closed: boolean = false;
 
-  schedulePersist(writeIndex: () => Promise<void>): void {
-    this.persistDirty = true;
-    if (this.persistTimerId >= 0) {
+  constructor(writeIndex: () => Promise<boolean>) {
+    this.writeIndex = writeIndex;
+  }
+
+  markDirty(): void {
+    this.revision++;
+    this.retryAvailable = true;
+  }
+
+  schedulePersist(): void {
+    if (this.closed || this.timerId >= 0 || this.savedRevision === this.revision) {
       return;
     }
-    this.persistTimerId = setTimeout((): void => {
-      this.persistTimerId = -1;
-      if (!this.persistDirty) {
-        return;
-      }
-      this.persistDirty = false;
-      void this.flushPersist(writeIndex);
+    this.timerId = setTimeout((): void => {
+      this.timerId = -1;
+      void this.flush();
     }, PERSIST_DEBOUNCE_MS);
   }
 
-  async flushPersist(writeIndex: () => Promise<void>): Promise<void> {
-    if (this.persistTimerId >= 0) {
-      clearTimeout(this.persistTimerId);
-      this.persistTimerId = -1;
+  async flush(): Promise<void> {
+    this.clearTimer();
+    const requiredRevision: number = this.revision;
+    while (this.savedRevision < requiredRevision) {
+      if (this.inFlight === null) {
+        this.inFlight = Promise.resolve().then(() => this.writeLatest());
+      }
+      if (!await this.inFlight) {
+        return;
+      }
     }
-    while (true) {
-      if (this.persistInFlight !== null) {
-        await this.persistInFlight;
-        continue;
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    this.clearTimer();
+    await this.inFlight;
+    await this.flush();
+  }
+
+  private clearTimer(): void {
+    if (this.timerId >= 0) {
+      clearTimeout(this.timerId);
+      this.timerId = -1;
+    }
+  }
+
+  private async writeLatest(): Promise<boolean> {
+    const revision: number = this.revision;
+    try {
+      if (await this.writeIndex()) {
+        this.savedRevision = revision;
+        this.retryAvailable = true;
+        return true;
       }
-      this.persistDirty = false;
-      const task: Promise<void> = writeIndex();
-      this.persistInFlight = task;
-      try {
-        await task;
-      } finally {
-        this.persistInFlight = null;
+      if (this.retryAvailable) {
+        this.retryAvailable = false;
+        this.schedulePersist();
       }
-      if (!this.persistDirty) {
-        break;
-      }
+      return false;
+    } finally {
+      this.inFlight = null;
     }
   }
 }

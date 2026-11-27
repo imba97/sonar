@@ -171,7 +171,7 @@ export class SongCacheSession {
     this.manualRequests.clear();
     await this.queue.clear();
     await this.loading;
-    await this.disk.flush();
+    await this.disk.close();
   }
 
   private publishUsage(): void {

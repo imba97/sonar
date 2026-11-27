@@ -9,6 +9,7 @@ import { ListLoadingFooter } from '../components/lists/ListLoadingFooter';
 import { GlassSearchBar } from '../components/forms/GlassSearchBar';
 import { SonarPageLayout } from '../components/layout/SonarPageLayout';
 import { ImmersivePageOffsets } from '../ui/layout/ImmersivePageOffsets';
+import { BarToneSampler } from '../ui/color/BarToneSampler';
 import { LibraryGridLayout } from '../ui/layout/LibraryGridLayout';
 import { TabScrollerBridge } from '../ui/layout/TabScrollerBridge';
 import {
@@ -40,26 +41,30 @@ export struct LibraryPage {
     }
   }
 
+  private requestToneAfter(load: Promise<void>): void {
+    void load.finally((): void => BarToneSampler.request(1));
+  }
+
   private submitSearch(): void {
     const keyword: string = this._searchKeyword.trim();
     if (keyword.length === 0) {
       if (this.vm.isSearchMode || this.vm.searchQuery.length > 0) {
-        void this.vm.loadNewest();
+        this.requestToneAfter(this.vm.loadNewest());
       }
       return;
     }
     if (this.vm.isSearchMode && keyword === this.vm.searchQuery) {
       return;
     }
-    void this.vm.searchAlbums(keyword);
+    this.requestToneAfter(this.vm.searchAlbums(keyword));
   }
 
   private retryLoad(): void {
     if (this.vm.isSearchMode) {
-      void this.vm.searchAlbums(this.vm.searchQuery);
+      this.requestToneAfter(this.vm.searchAlbums(this.vm.searchQuery));
       return;
     }
-    void this.vm.loadNewest();
+    this.requestToneAfter(this.vm.loadNewest());
   }
 
   private showToast(message: string): void {
@@ -207,13 +212,16 @@ export struct LibraryPage {
     .cachedCount(2)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
+    .onDidScroll(() => {
+      BarToneSampler.request(1);
+    })
     .onAreaChange((_oldValue, newValue) => {
       const widthVp: number = LibraryGridLayout.contentWidthFromListArea(
         this.getUIContext(), newValue.width);
       this.updateGridColumnsByWidth(widthVp);
     })
     .onReachEnd(() => {
-      void this.vm.loadMore();
+      this.requestToneAfter(this.vm.loadMore());
     })
   }
 
@@ -233,9 +241,9 @@ export struct LibraryPage {
     this._searchKeyword = this.vm.searchQuery;
     if (this.vm.albums.length === 0) {
       if (this._searchKeyword.length > 0) {
-        void this.vm.searchAlbums(this._searchKeyword);
+        this.requestToneAfter(this.vm.searchAlbums(this._searchKeyword));
       } else {
-        void this.vm.loadNewest();
+        this.requestToneAfter(this.vm.loadNewest());
       }
     }
   }

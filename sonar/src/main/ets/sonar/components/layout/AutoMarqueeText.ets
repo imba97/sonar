@@ -1,3 +1,5 @@
+import { resolveVpLength } from '../../ui/layout/UiLengths';
+
 @Component
 export struct AutoMarqueeText {
   @Prop @Watch('onMarqueeContentChange') text: string = '';
@@ -30,25 +32,6 @@ export struct AutoMarqueeText {
       ['rgba(0, 0, 0, 1)', 1.0 - fade],
       ['rgba(0, 0, 0, 0)', 1.0]
     ];
-  }
-
-  private resolveVpLength(value: Length): number {
-    if (typeof value === 'number') {
-      return value;
-    }
-    if (typeof value === 'string') {
-      if (value.endsWith('vp')) {
-        return Number.parseFloat(value);
-      }
-      if (value.endsWith('px')) {
-        return this.getUIContext().px2vp(Number.parseFloat(value));
-      }
-      const parsed: number = Number.parseFloat(value);
-      if (Number.isFinite(parsed)) {
-        return parsed;
-      }
-    }
-    return 0;
   }
 
   private measureTextWidthPx(content: string, sizeVp: number, weight: FontWeight): number {
@@ -167,7 +150,7 @@ export struct AutoMarqueeText {
     .height('100%')
     .clip(true)
     .onAreaChange((_oldValue, newValue) => {
-      const nextWidthVp: number = this.resolveVpLength(newValue.width);
+      const nextWidthVp: number = resolveVpLength(this.getUIContext(), newValue.width);
       if (Math.abs(nextWidthVp - this._contentWidthVp) > 0.5) {
         this._contentWidthVp = nextWidthVp;
         this.updateEdgeFade();

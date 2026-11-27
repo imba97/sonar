@@ -127,6 +127,7 @@ export struct MusicPage {
     MusicListView({
       songs: this.vm.songs,
       variant: 'browse',
+      toneTabIndex: 0,
       scroller: this.tabScrollerBridge.scrollerForTab(0),
       header: this.buildMusicListHeader,
       emptyContent: this.buildListStatus,

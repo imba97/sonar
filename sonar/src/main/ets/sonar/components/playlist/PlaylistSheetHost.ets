@@ -5,15 +5,15 @@ import { PlaylistSheetController } from './PlaylistSheetController';
 export struct PlaylistSheetHost {
   @StorageLink(PLAYLIST_SHEET_SEQ_KEY) @Watch('onSheetRequest') private sheetSeq: number = 0;
   private lastHandledSeq: number = 0;
+  private owner: number = -1;
   private readonly sheetController: PlaylistSheetController = PlaylistSheetController.getInstance();
 
   aboutToAppear(): void {
-    AppStorage.setOrCreate<number>(PLAYLIST_SHEET_SEQ_KEY, 0);
-    this.sheetController.attach(this.getUIContext());
+    this.owner = this.sheetController.attach(this.getUIContext());
   }
 
   aboutToDisappear(): void {
-    this.sheetController.detach();
+    this.sheetController.detach(this.owner);
   }
 
   private onSheetRequest(): void {

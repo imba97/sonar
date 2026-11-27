@@ -1,82 +1,125 @@
+import { image } from '@kit.ImageKit';
 import { BarToneStore } from './BarToneStore';
 import { ColorUtil } from './ColorUtil';
-import { image } from '@kit.ImageKit';
 
-const SAMPLE_INTERVAL_MS: number = 2000;
-const PROBE_OVERRIDE_KEY: string = 'barToneProbeOverride';
+const MIN_INTERVAL_MS: number = 450;
+const RENDER_DELAY_MS: number = 60;
 const SNAPSHOT_SCALE: number = 0.25;
-const BOTTOM_BAND_HEIGHT_RATIO: number = 0.14;
+const BOTTOM_BAND_FRACTION: number = 0.14;
 
 export class BarToneSampler {
+  private static context: UIContext | null = null;
+  private static owner: number = 0;
+  private static epoch: number = 0;
+  private static tabIndex: number = 0;
+  private static enabled: boolean = false;
+  private static visible: boolean = true;
+  private static dirty: boolean = false;
+  private static busy: boolean = false;
   private static timer: number = -1;
-  private static uiContext: UIContext | undefined = undefined;
-  private static sampling: boolean = false;
+  private static lastStartedAt: number = 0;
 
-  static probeId(tabIndex: number): string {
-    return `bar-tone-probe-${tabIndex}`;
+  static start(context: UIContext, tabIndex: number, enabled: boolean): number {
+    BarToneSampler.context = context;
+    BarToneSampler.enabled = enabled;
+    BarToneSampler.visible = true;
+    const owner: number = ++BarToneSampler.owner;
+    BarToneSampler.selectTab(owner, tabIndex);
+    return owner;
   }
 
-  static setProbeOverride(probeId: string): void {
-    AppStorage.setOrCreate<string>(PROBE_OVERRIDE_KEY, probeId);
+  static stop(owner: number): boolean {
+    if (owner !== BarToneSampler.owner) {
+      return false;
+    }
+    BarToneSampler.context = null;
+    BarToneSampler.invalidate();
+    return true;
   }
 
-  static clearProbeOverride(): void {
-    AppStorage.setOrCreate<string>(PROBE_OVERRIDE_KEY, '');
+  static selectTab(owner: number, tabIndex: number): void {
+    if (owner !== BarToneSampler.owner || BarToneSampler.context === null) {
+      return;
+    }
+    BarToneSampler.tabIndex = tabIndex;
+    BarToneSampler.invalidate();
+    BarToneStore.resetBaseline();
+    BarToneSampler.request(tabIndex);
   }
 
-  static start(uiContext: UIContext): void {
-    BarToneSampler.stop();
-    BarToneSampler.uiContext = uiContext;
-    BarToneSampler.timer = setInterval(() => {
-      void BarToneSampler.sampleOnce();
-    }, SAMPLE_INTERVAL_MS) as number;
-    void BarToneSampler.sampleOnce();
+  static setVisible(owner: number, visible: boolean): void {
+    if (owner !== BarToneSampler.owner || BarToneSampler.visible === visible) {
+      return;
+    }
+    BarToneSampler.visible = visible;
+    BarToneSampler.invalidate();
+    if (visible) {
+      BarToneSampler.request(BarToneSampler.tabIndex);
+    }
   }
 
-  static stop(): void {
+  static request(tabIndex: number): void {
+    if (BarToneSampler.context !== null && BarToneSampler.enabled && BarToneSampler.visible &&
+      tabIndex === BarToneSampler.tabIndex) {
+      BarToneSampler.dirty = true;
+      BarToneSampler.schedule();
+    }
+  }
+
+  private static invalidate(): void {
+    BarToneSampler.epoch++;
+    BarToneSampler.dirty = false;
     if (BarToneSampler.timer >= 0) {
-      clearInterval(BarToneSampler.timer);
+      clearTimeout(BarToneSampler.timer);
       BarToneSampler.timer = -1;
     }
-    BarToneSampler.uiContext = undefined;
-    BarToneSampler.sampling = false;
   }
 
-  private static resolveProbeId(): string {
-    const override: string | undefined = AppStorage.get<string>(PROBE_OVERRIDE_KEY);
-    if (override !== undefined && override.length > 0) {
-      return override;
+  private static schedule(): void {
+    if (!BarToneSampler.dirty || BarToneSampler.busy || BarToneSampler.timer >= 0) {
+      return;
     }
-    const tabIndex: number = AppStorage.get<number>('rootTabIndex') ?? 0;
-    return BarToneSampler.probeId(tabIndex);
+    const untilNext: number = MIN_INTERVAL_MS - (Date.now() - BarToneSampler.lastStartedAt);
+    BarToneSampler.timer = setTimeout((): void => {
+      BarToneSampler.timer = -1;
+      void BarToneSampler.sample();
+    }, Math.max(RENDER_DELAY_MS, untilNext));
   }
 
-  private static async sampleOnce(): Promise<void> {
-    if (BarToneSampler.sampling || BarToneSampler.uiContext === undefined) {
+  private static async sample(): Promise<void> {
+    const context: UIContext | null = BarToneSampler.context;
+    if (context === null || !BarToneSampler.dirty || BarToneSampler.busy) {
       return;
     }
-    const rootTabActive: boolean = AppStorage.get<boolean>('rootTabActive') ?? false;
-    if (!rootTabActive) {
-      return;
-    }
-    const probeId: string = BarToneSampler.resolveProbeId();
-    BarToneSampler.sampling = true;
-    let pixelMap: image.PixelMap | undefined = undefined;
+    const epoch: number = BarToneSampler.epoch;
+    const id: string = `bar-tone-probe-${BarToneSampler.tabIndex}`;
+    BarToneSampler.dirty = false;
+    BarToneSampler.busy = true;
+    BarToneSampler.lastStartedAt = Date.now();
+    let pixels: image.PixelMap | null = null;
     try {
-      pixelMap = await BarToneSampler.uiContext.getComponentSnapshot().get(probeId, {
-        scale: SNAPSHOT_SCALE,
-        waitUntilRenderFinished: true
-      });
-      const hex: string = await ColorUtil.averageBottomBandFromPixelMap(pixelMap, BOTTOM_BAND_HEIGHT_RATIO);
-      BarToneStore.reportBottomSample(hex);
-    } catch (_err) {
-      const tabIndex: number = AppStorage.get<number>('rootTabIndex') ?? 0;
-      BarToneStore.resetBaseline(tabIndex, BarToneStore.isDarkMode());
-    } finally {
-      if (pixelMap !== undefined) {
-        pixelMap.release();
+      const bounds = context.getComponentUtils().getRectangleById(id).size;
+      const width: number = Math.floor(bounds.width);
+      const height: number = Math.floor(bounds.height);
+      if (width > 0 && height > 0) {
+        pixels = await context.getComponentSnapshot().get(id, {
+          scale: SNAPSHOT_SCALE,
+          waitUntilRenderFinished: true,
+          region: { left: 0, right: width, top: Math.floor(height * (1 - BOTTOM_BAND_FRACTION)), bottom: height }
+        });
+        if (epoch === BarToneSampler.epoch) {
+          const hex: string = await ColorUtil.averageBottomBandFromPixelMap(pixels, 1);
+          if (epoch === BarToneSampler.epoch) {
+            BarToneStore.reportBottomSample(hex);
+          }
+        }
       }
-      BarToneSampler.sampling = false;
+    } catch (_err) {
+      // The active tab may not have a rendered probe yet. Keep its current palette.
+    } finally {
+      await pixels?.release().catch((): void => {});
+      BarToneSampler.busy = false;
+      BarToneSampler.schedule();
     }
   }
 }

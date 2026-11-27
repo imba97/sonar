@@ -1,23 +1,5 @@
 import { UiTokens } from '../tokens/UiTokens';
-
-function resolveVpLength(context: UIContext, value: Length): number {
-  if (typeof value === 'number') {
-    return value;
-  }
-  if (typeof value === 'string') {
-    if (value.endsWith('vp')) {
-      return Number.parseFloat(value);
-    }
-    if (value.endsWith('px')) {
-      return context.px2vp(Number.parseFloat(value));
-    }
-    const parsed: number = Number.parseFloat(value);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-  return 0;
-}
+import { resolveVpLength } from './UiLengths';
 
 export class LibraryGridLayout {
   static resolveColumns(contentWidthVp: number): number {

@@ -7,6 +7,7 @@ import {
   SonarScrollMode
 } from '../../ui/layout/SonarPageLayoutOptions';
 import { TabScrollerBridge } from '../../ui/layout/TabScrollerBridge';
+import { BarToneSampler } from '../../ui/color/BarToneSampler';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 
 @Builder
@@ -90,6 +91,9 @@ export struct SonarPageLayout {
     .height('100%')
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
+    .onDidScroll(() => {
+      BarToneSampler.request(this.options.barToneTabIndex ?? -1);
+    })
   }
 
   @Builder

@@ -1,5 +1,6 @@
 import { Song } from '../../api/SubsonicTypes';
 import { PlaybackService } from '../../playback/PlaybackService';
+import { BarToneSampler } from '../../ui/color/BarToneSampler';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { BrowseSongRow } from './BrowseSongRow';
 import { ListLoadingFooter } from './ListLoadingFooter';
@@ -11,7 +12,8 @@ function emptyListContent() {
 
 @Component
 export struct MusicListView {
-  @Prop songs: Song[] = [];
+  @Prop @Watch('requestTone') songs: Song[] = [];
+  @Prop toneTabIndex: number = -1;
   @Prop variant: 'album' | 'browse' = 'album';
   @Prop albumCoverArtId: string = '';
   @Prop showRemoveFromRecent: boolean = false;
@@ -22,6 +24,10 @@ export struct MusicListView {
   scroller: Scroller = new Scroller();
   onReachEnd: () => void = () => {};
   onRemoveFromRecent: (songId: string) => void = (_songId: string) => {};
+
+  private requestTone(): void {
+    BarToneSampler.request(this.toneTabIndex);
+  }
 
   private coverArtFor(song: Song): string {
     if (this.variant === 'browse' && song.coverArt !== undefined && song.coverArt.length > 0) {
@@ -92,6 +98,9 @@ export struct MusicListView {
     .cachedCount(6)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
+    .onDidScroll(() => {
+      this.requestTone();
+    })
     .onReachEnd(() => {
       this.onReachEnd();
     })

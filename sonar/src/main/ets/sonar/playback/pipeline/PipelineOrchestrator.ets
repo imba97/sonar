@@ -1,7 +1,7 @@
 import { SongCache } from '../../cache/SongCache';
 import { Logger } from '../../common/Logger';
 import { StreamResource } from '../../network/media/StreamResource';
-import { EndpointChangeEvent } from '../../network/routing/EndpointTypes';
+import { EndpointRouter } from '../../network/routing/EndpointRouter';
 import { AudioRenderSinkListener, PlaySinkPhase } from './AudioRenderSink';
 import { PipelineMetrics } from './PipelineMetrics';
 import { PlaybackRecovery } from './PlaybackRecovery';
@@ -114,11 +114,9 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     return true;
   }
 
-  async onNetworkPathChanged(event: EndpointChangeEvent): Promise<void> {
-    const resource: StreamResource | null = this.active.streamResource;
-    resource?.migrate(event.to);
+  async onNetworkPathChanged(): Promise<void> {
     void this.standby.cancel();
-    if (resource !== null && !this.active.isOnCurrentEndpoint()) {
+    if (this.active.streamResource?.isCurrent() && !this.active.isOnCurrentEndpoint()) {
       const positionMs: number = this.resumePositionMs();
       this.beginRecovery(positionMs);
       await this.openActive(positionMs);
@@ -212,7 +210,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
 
   onError(error: Error): void {
     const resource: StreamResource | null = this.active.streamResource;
-    if (resource === null) {
+    if (resource === null || !resource.isCurrent()) {
       return;
     }
     const generation: number = this.generation;
@@ -220,6 +218,11 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     if (localPath !== null && this.allowLocal) {
       this.allowLocal = false;
       void this.fallbackFromLocal(resource, localPath, error, generation);
+      return;
+    }
+    if (this.active.isStreamingFrom('local')) {
+      EndpointRouter.handBackToRemote('stream_fallback');
+      void this.onNetworkPathChanged();
       return;
     }
     if (!this.recovery.schedule((): void => {

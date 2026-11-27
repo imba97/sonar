@@ -6,7 +6,6 @@ import { SongCacheStore } from '../cache/SongCacheStore';
 import { MediaCacheScope } from '../cache/MediaCacheScope';
 import { Logger } from '../common/Logger';
 import { SubsonicApi } from '../network/api/SubsonicApi';
-import { EndpointChangeEvent } from '../network/routing/EndpointTypes';
 import { CancelToken } from '../network/transport/CancelToken';
 import { BackgroundPlayback } from './BackgroundPlayback';
 import { CoverCache } from './CoverCache';
@@ -14,7 +13,6 @@ import { MediaCenter } from './MediaCenter';
 import { PlaybackNavResult } from './PlaybackModeResolver';
 import { PlaybackPresentation } from './PlaybackPresentation';
 import { PlaybackQueue } from './PlaybackQueue';
-import { PlaybackReporting } from './PlaybackReporting';
 import { buildNowPlayingTrack, NowPlayingTrack, PlaybackMode } from './PlaybackSnapshot';
 import { PlaybackStore } from './PlaybackStore';
 import { PlaybackTrackEngine } from './PlaybackTrackEngine';
@@ -42,7 +40,7 @@ export class PlaybackSession {
     this.queue = new PlaybackQueue(this.persistence);
     const player: PipelineOrchestrator = new PipelineOrchestrator();
     this.presentation = new PlaybackPresentation(this.queue, player);
-    this.engine = new PlaybackTrackEngine(this.queue, player, this.presentation, new PlaybackReporting(scope.auth),
+    this.engine = new PlaybackTrackEngine(this.queue, player, this.presentation, scope.auth,
       (generation: number): void => { this.onTrackCompleted(generation); });
   }
 
@@ -71,8 +69,8 @@ export class PlaybackSession {
     if (player.status === 'rejected') {
       throw player.reason as Error;
     }
-    PlaybackPipeline.setNetworkPathChangedHandler((event: EndpointChangeEvent): Promise<void> =>
-      this.run((): Promise<void> => this.engine.onNetworkPathChanged(event)));
+    PlaybackPipeline.setNetworkPathChangedHandler((): Promise<void> =>
+      this.run((): Promise<void> => this.engine.onNetworkPathChanged()));
   }
 
   private async initializeCaches(): Promise<void> {

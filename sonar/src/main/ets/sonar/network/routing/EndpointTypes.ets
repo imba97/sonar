@@ -8,6 +8,7 @@ export type SwitchReason =
   | 'cellular'
   | 'probe_success'
   | 'request_fallback'
+  | 'stream_fallback'
   | 'manual';
 
 export interface EndpointChangeEvent {

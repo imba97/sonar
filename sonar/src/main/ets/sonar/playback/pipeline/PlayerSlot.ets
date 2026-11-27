@@ -12,7 +12,7 @@ export class PlayerSlot {
 
   async open(positionMs: number, autoPlay: boolean, allowLocal: boolean = true): Promise<void> {
     const stream: StreamResource | null = this.streamResource;
-    if (stream === null || stream.cancelToken.isCancelled) {
+    if (stream === null || !stream.isCurrent()) {
       return;
     }
     this.localPath = allowLocal ? SongCache.resolveLocalPath(stream.songId) : null;
@@ -20,15 +20,18 @@ export class PlayerSlot {
       this.openedEndpoint = null;
       await this.sink.openLocalFile(this.localPath, positionMs, autoPlay);
     } else {
-      stream.timeOffsetMs = 0;
-      stream.byteOffset = 0;
-      this.openedEndpoint = stream.getEndpoint();
-      await this.sink.openUrl(stream.resolveRequest().url, positionMs, autoPlay);
+      const endpoint: EndpointType = stream.getEndpoint();
+      this.openedEndpoint = endpoint;
+      await this.sink.openUrl(stream.resolveUrl(endpoint), positionMs, autoPlay);
     }
   }
 
   isOnCurrentEndpoint(): boolean {
     return this.localPath !== null || this.openedEndpoint === this.streamResource?.getEndpoint();
+  }
+
+  isStreamingFrom(endpoint: EndpointType): boolean {
+    return this.openedEndpoint === endpoint;
   }
 
   clearStream(): void {

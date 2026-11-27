@@ -1,9 +1,8 @@
 import { Song } from '../api/SubsonicTypes';
+import { SavedAuth } from '../auth/AuthStore';
 import { Logger } from '../common/Logger';
 import { SongCache } from '../cache/SongCache';
-import { MediaResourceService } from '../network/media/MediaResourceService';
 import { StreamResource } from '../network/media/StreamResource';
-import { EndpointChangeEvent } from '../network/routing/EndpointTypes';
 import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { BackgroundPlayback } from './BackgroundPlayback';
 import { PlaybackQueue } from './PlaybackQueue';
@@ -23,6 +22,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
   private readonly queue: PlaybackQueue;
   private readonly player: PipelineOrchestrator;
   private readonly presentation: PlaybackPresentation;
+  private readonly auth: SavedAuth;
   private readonly reporting: PlaybackReporting;
   private readonly preload: NextTrackPreloadCoordinator;
   private readonly completed: (generation: number) => void;
@@ -31,15 +31,16 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
   private preparing: boolean = false;
 
   constructor(queue: PlaybackQueue, player: PipelineOrchestrator, presentation: PlaybackPresentation,
-    reporting: PlaybackReporting, completed: (generation: number) => void) {
+    auth: SavedAuth, completed: (generation: number) => void) {
     this.queue = queue;
     this.player = player;
     this.presentation = presentation;
-    this.reporting = reporting;
+    this.auth = auth;
+    this.reporting = new PlaybackReporting(auth);
     this.completed = completed;
     this.preload = new NextTrackPreloadCoordinator({
       orchestrator: player,
-      openStream: (id: string) => MediaResourceService.openStream(id),
+      openStream: (id: string) => new StreamResource(id, auth),
       enqueueDownload: (id: string): void => { void SongCache.enqueueDownload(id); },
       isComplete: (id: string): boolean => SongCache.isComplete(id),
       shouldAutoCacheNow: (): boolean => SongCache.shouldAutoCacheNow(),
@@ -108,7 +109,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
       const isLocal: boolean = SongCache.resolveLocalPath(song.id) !== null;
       const promoted: boolean = !isLocal && await this.player.promoteStandbyToActive(song.id);
       if (!promoted) {
-        await this.player.startTrack(MediaResourceService.openStream(song.id), track.durationMs, true);
+        await this.player.startTrack(new StreamResource(song.id, this.auth), track.durationMs, true);
       }
       if (this.player.getPhase() !== 'error' && SongCache.shouldAutoCacheNow() && !SongCache.isComplete(song.id)) {
         void SongCache.enqueueDownload(song.id);
@@ -159,10 +160,10 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     await this.player.seek(safe);
   }
 
-  async onNetworkPathChanged(event: EndpointChangeEvent): Promise<void> {
+  async onNetworkPathChanged(): Promise<void> {
     if (this.hasStream() && this.presentation.phase !== 'idle') {
       this.preload.onEndpointChanged();
-      await this.player.onNetworkPathChanged(event);
+      await this.player.onNetworkPathChanged();
     }
   }
 

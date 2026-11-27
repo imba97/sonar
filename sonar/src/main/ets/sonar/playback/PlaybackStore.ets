@@ -5,12 +5,24 @@ const TRACK_ID_KEY: string = 'playbackTrackId';
 const PHASE_KEY: string = 'playbackPhase';
 const SESSION_READY_KEY: string = 'playbackSessionReady';
 
+type PlaybackListener = (snapshot: PlaybackSnapshot) => void;
+
 export class PlaybackStore {
+  private static readonly listeners: Set<PlaybackListener> = new Set<PlaybackListener>();
+
+  static subscribe(listener: PlaybackListener): () => void {
+    PlaybackStore.listeners.add(listener);
+    return (): void => {
+      PlaybackStore.listeners.delete(listener);
+    };
+  }
+
   static init(snapshot: PlaybackSnapshot = PlaybackSnapshot.idle()): void {
     AppStorage.setOrCreate<PlaybackSnapshot>(STORAGE_KEY, snapshot);
     AppStorage.setOrCreate<string>(TRACK_ID_KEY, PlaybackStore.resolveTrackId(snapshot));
     AppStorage.setOrCreate<PlaybackPhase>(PHASE_KEY, snapshot.phase);
     AppStorage.setOrCreate<boolean>(SESSION_READY_KEY, false);
+    PlaybackStore.notify(snapshot);
   }
 
   static setSessionReady(ready: boolean): void {
@@ -40,6 +52,13 @@ export class PlaybackStore {
     const prevPhase: PlaybackPhase = AppStorage.get<PlaybackPhase>(PHASE_KEY) ?? 'idle';
     if (snapshot.phase !== prevPhase) {
       AppStorage.setOrCreate<PlaybackPhase>(PHASE_KEY, snapshot.phase);
+    }
+    PlaybackStore.notify(snapshot);
+  }
+
+  private static notify(snapshot: PlaybackSnapshot): void {
+    for (const listener of PlaybackStore.listeners) {
+      listener(snapshot);
     }
   }
 

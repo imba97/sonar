@@ -75,7 +75,7 @@ export class PlaybackReporting {
       const playedAtMs: number = Date.now();
       await SubsonicClient.getInstance().submitScrobble(song.id, playedAtMs);
       if (this.hasAuth()) {
-        SongMetadataCache.put(song);
+        SongMetadataCache.put(song, this.auth);
         await RecentPlayHistoryStore.getInstance().recordPlay(song.id, playedAtMs);
       }
     } catch (err) {

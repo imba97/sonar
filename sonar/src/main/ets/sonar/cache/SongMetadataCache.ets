@@ -10,14 +10,15 @@ const FETCH_CONCURRENCY: number = 6;
 /** 歌曲元数据唯一内存缓存；miss 时经 Subsonic getSong 回源。 */
 export class SongMetadataCache {
   /** Map 插入序即 LRU 序：touch 为 delete 后重插末尾 */
-  private static cache: Map<string, Song> = new Map<string, Song>();
+  private static readonly cache: Map<string, Song> = new Map<string, Song>();
+  private static owner: SavedAuth | null = null;
 
-  static put(song: Song): void {
-    if (song.id.length === 0) {
+  static put(song: Song, auth: SavedAuth): void {
+    if (song.id.length === 0 || auth !== AuthStore.getInstance().getCredentials()) {
       return;
     }
-    SongMetadataCache.cache.delete(song.id);
-    SongMetadataCache.cache.set(song.id, song);
+    SongMetadataCache.useAccount(auth);
+    SongMetadataCache.touch(song.id, song);
     SongMetadataCache.evictIfNeeded();
   }
 
@@ -26,6 +27,7 @@ export class SongMetadataCache {
     if (songId.length === 0 || auth === null || cancelToken?.isCancelled) {
       return null;
     }
+    SongMetadataCache.useAccount(auth);
     const cached: Song | undefined = SongMetadataCache.cache.get(songId);
     if (cached !== undefined) {
       SongMetadataCache.touch(songId, cached);
@@ -36,7 +38,7 @@ export class SongMetadataCache {
       if (cancelToken?.isCancelled || auth !== AuthStore.getInstance().getCredentials()) {
         return null;
       }
-      SongMetadataCache.put(song);
+      SongMetadataCache.put(song, auth);
       return song;
     } catch (err) {
       if (!cancelToken?.isCancelled) {
@@ -48,17 +50,20 @@ export class SongMetadataCache {
 
   static async getMany(songIds: string[], cancelToken?: CancelToken): Promise<Song[]> {
     const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
+    if (auth === null || cancelToken?.isCancelled) {
+      return [];
+    }
     const result: Song[] = [];
     for (let start: number = 0; start < songIds.length; start += FETCH_CONCURRENCY) {
-      if (cancelToken?.isCancelled || auth !== AuthStore.getInstance().getCredentials()) {
-        return [];
-      }
       const chunkEnd: number = Math.min(start + FETCH_CONCURRENCY, songIds.length);
       const chunkPromises: Promise<Song | null>[] = [];
       for (let i: number = start; i < chunkEnd; i++) {
         chunkPromises.push(SongMetadataCache.get(songIds[i], cancelToken));
       }
       const chunkResults: (Song | null)[] = await Promise.all(chunkPromises);
+      if (cancelToken?.isCancelled || auth !== AuthStore.getInstance().getCredentials()) {
+        return [];
+      }
       for (let i: number = 0; i < chunkResults.length; i++) {
         const song: Song | null = chunkResults[i];
         if (song !== null) {
@@ -75,6 +80,14 @@ export class SongMetadataCache {
 
   static clear(): void {
     SongMetadataCache.cache.clear();
+    SongMetadataCache.owner = null;
+  }
+
+  private static useAccount(auth: SavedAuth): void {
+    if (SongMetadataCache.owner !== auth) {
+      SongMetadataCache.cache.clear();
+      SongMetadataCache.owner = auth;
+    }
   }
 
   private static touch(songId: string, song: Song): void {

@@ -127,6 +127,23 @@ export class SongCacheSession {
     return { state: 'queued', completion };
   }
 
+  cancelManualDownload(id: string): boolean {
+    const queued: ManualDownload | undefined = this.manualRequests.get(id);
+    if (queued !== undefined) {
+      this.manualRequests.delete(id);
+      this.queue.remove(id);
+      queued.settle('cancelled');
+    } else {
+      const active: SongDownload | null = this.runningDownload(id);
+      if (active === null || active.manual === null || active.committing) {
+        return false;
+      }
+      active.token.cancel();
+    }
+    SongCacheStore.publishSong(id);
+    return true;
+  }
+
   private runningDownload(id: string): SongDownload | null {
     const active: SongDownload | null = this.activeDownload;
     return active?.id === id && !active.token.isCancelled ? active : null;

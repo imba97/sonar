@@ -1,4 +1,5 @@
 import { Song, SongDetailRouteParam } from '../../api/SubsonicTypes';
+import { AuthPhase } from '../../auth/AuthSession';
 import { AuthStore, SavedAuth } from '../../auth/AuthStore';
 import { SongCache } from '../../cache/SongCache';
 import { SongCacheStore } from '../../cache/SongCacheStore';
@@ -59,6 +60,7 @@ export struct BrowseSongRow {
   @Prop showCover: boolean = false;
   @Prop coverArtId: string = '';
   @Prop showRemoveFromRecent: boolean = false;
+  @StorageProp('authPhase') private authPhase: AuthPhase = 'booting';
   @StorageProp('playbackTrackId') private playbackTrackId: string = '';
   @StorageProp('playbackPhase') private playbackPhase: PlaybackPhase = 'idle';
   @State private cacheStatus: SongCacheStatus = 'none';
@@ -118,6 +120,8 @@ export struct BrowseSongRow {
   }
 
   private menuItemsFor(song: Song): TagButtonMenuItem[] {
+    const owner: SavedAuth | null = this.authPhase === 'authenticated' ? AuthStore.getInstance().getCredentials() : null;
+    const canCancel: boolean = this.cacheStatus === 'queued' || this.cacheStatus === 'downloading';
     const items: TagButtonMenuItem[] = [
       {
         value: '下一首播放',
@@ -132,9 +136,20 @@ export struct BrowseSongRow {
         }
       },
       {
-        value: this.cacheStatus === 'none' ? '下载到本地' : this.cacheStatusLabel(),
-        enabled: this.cacheStatus === 'none',
-        action: (): void => { void this.requestDownload(song); }
+        value: canCancel ? '取消下载' : this.cacheStatus === 'cached' ? '可离线' : '下载到本地',
+        enabled: owner !== null && this.cacheStatus !== 'cached',
+        action: (): void => {
+          if (owner === null || owner !== AuthStore.getInstance().getCredentials()) {
+            return;
+          }
+          if (canCancel) {
+            if (SongCache.cancelManualDownload(song.id)) {
+              this.showToast(`已取消下载：${song.title}`);
+            }
+          } else {
+            void this.requestDownload(song, owner);
+          }
+        }
       },
       {
         value: '详情',
@@ -144,7 +159,6 @@ export struct BrowseSongRow {
       }
     ];
     if (this.showRemoveFromRecent) {
-      const owner: SavedAuth | null = AuthStore.getInstance().getCredentials();
       items.push({
         value: '移除',
         action: (): void => {
@@ -193,7 +207,7 @@ export struct BrowseSongRow {
     }
   }
 
-  private async requestDownload(song: Song): Promise<void> {
+  private async requestDownload(song: Song, owner: SavedAuth): Promise<void> {
     const context: UIContext = this.getUIContext();
     const request: SongDownloadRequest = SongCache.requestDownload(song.id);
     switch (request.state) {
@@ -211,6 +225,9 @@ export struct BrowseSongRow {
         break;
     }
     const outcome = await request.completion;
+    if (owner !== AuthStore.getInstance().getCredentials()) {
+      return;
+    }
     if (outcome === 'completed') {
       ToastUtil.showInContext(context, `下载完成：${song.title}`);
     } else if (outcome === 'failed') {

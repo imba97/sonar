@@ -97,6 +97,10 @@ export class SongCache {
     return SongCache.current()?.requestDownload(id) ?? { state: 'unavailable' };
   }
 
+  static cancelManualDownload(id: string): boolean {
+    return SongCache.current()?.cancelManualDownload(id) ?? false;
+  }
+
   static enqueueAutoDownload(id: string): void {
     SongCache.current()?.enqueueAutomatic(id);
   }

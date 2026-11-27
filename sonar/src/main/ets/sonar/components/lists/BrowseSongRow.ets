@@ -1,6 +1,7 @@
 import { Song } from '../../api/SubsonicTypes';
 import { CoverDisplayResolver } from '../../cache/CoverDisplayResolver';
 import { SongCache } from '../../cache/SongCache';
+import { SongDownloadRequest } from '../../cache/SongCacheTypes';
 import { ToastUtil } from '../../common/ToastUtil';
 import { PlaybackService } from '../../playback/PlaybackService';
 import { PlaybackPhase } from '../../playback/PlaybackSnapshot';
@@ -95,14 +96,7 @@ export struct BrowseSongRow {
       },
       {
         value: '下载',
-        action: (): void => {
-          if (SongCache.isComplete(song.id)) {
-            this.showToast(`已在缓存中：${song.title}`);
-          } else {
-            void SongCache.enqueueDownload(song.id);
-            this.showToast(`已加入下载：${song.title}`);
-          }
-        }
+        action: (): void => { void this.requestDownload(song); }
       },
       {
         value: '详情',
@@ -129,6 +123,33 @@ export struct BrowseSongRow {
       this.showToast(`已添加到播放列表：${song.title}`);
     } else {
       this.showToast(`已在播放列表中：${song.title}`);
+    }
+  }
+
+  private async requestDownload(song: Song): Promise<void> {
+    const context: UIContext = this.getUIContext();
+    const request: SongDownloadRequest = SongCache.requestDownload(song.id);
+    switch (request.state) {
+      case 'cached':
+        ToastUtil.showInContext(context, `已在缓存中：${song.title}`);
+        return;
+      case 'inProgress':
+        ToastUtil.showInContext(context, `已在下载队列中：${song.title}`);
+        return;
+      case 'unavailable':
+        ToastUtil.showInContext(context, '暂时无法下载，请稍后重试');
+        return;
+      case 'queued':
+        ToastUtil.showInContext(context, `已加入下载：${song.title}`);
+        break;
+    }
+    const outcome = await request.completion;
+    if (outcome === 'completed') {
+      ToastUtil.showInContext(context, `下载完成：${song.title}`);
+    } else if (outcome === 'failed') {
+      ToastUtil.showInContext(context, `下载失败，可在菜单重试：${song.title}`);
+    } else if (outcome === 'cacheFull') {
+      ToastUtil.showInContext(context, `缓存空间不足：${song.title}`);
     }
   }
 

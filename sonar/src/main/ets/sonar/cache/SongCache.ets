@@ -6,7 +6,7 @@ import { MediaCacheScope } from './MediaCacheScope';
 import { SongCacheSession } from './SongCacheSession';
 import { SongCacheSettingsStore } from './SongCacheSettingsStore';
 import { SongCacheStore } from './SongCacheStore';
-import { MIN_CACHED_AUDIO_BYTES } from './SongCacheTypes';
+import { MIN_CACHED_AUDIO_BYTES, SongDownloadRequest } from './SongCacheTypes';
 
 export class SongCache {
   private static context: common.UIAbilityContext | null = null;
@@ -88,12 +88,12 @@ export class SongCache {
     SongCache.current()?.cancelAutomatic(id);
   }
 
-  static enqueueDownload(id: string): void {
-    SongCache.current()?.enqueue(id, true);
+  static requestDownload(id: string): SongDownloadRequest {
+    return SongCache.current()?.requestDownload(id) ?? { state: 'unavailable' };
   }
 
   static enqueueAutoDownload(id: string): void {
-    SongCache.current()?.enqueue(id, false);
+    SongCache.current()?.enqueueAutomatic(id);
   }
 
   static async removeEntry(id: string): Promise<void> {

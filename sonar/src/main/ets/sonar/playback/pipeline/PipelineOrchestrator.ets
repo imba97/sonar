@@ -13,6 +13,7 @@ export interface PipelineOrchestratorCallbacks {
   onExitBuffering(): void;
   onPhaseChanged(phase: PlaySinkPhase): void;
   onPositionChanged(positionMs: number): void;
+  onSeekCompleted(positionMs: number): void;
   onDurationChanged(durationMs: number): void;
   onCompleted(): void;
   onError(message: string): void;
@@ -192,6 +193,12 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
   onPositionChanged(positionMs: number): void {
     if (!this.recovery.active) {
       this.callbacks?.onPositionChanged(positionMs);
+    }
+  }
+
+  onSeekCompleted(positionMs: number): void {
+    if (!this.recovery.active) {
+      this.callbacks?.onSeekCompleted(positionMs);
     }
   }
 

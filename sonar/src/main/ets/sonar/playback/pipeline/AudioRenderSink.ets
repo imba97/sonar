@@ -111,6 +111,7 @@ export class AudioRenderSink {
         const listener: AudioRenderSinkListener = {
           onPhaseChanged: (phase: PlaySinkPhase): void => this.setPhase(phase),
           onPositionChanged: (position: number): void => this.listener?.onPositionChanged(position),
+          onSeekCompleted: (position: number): void => this.listener?.onSeekCompleted(position),
           onDurationChanged: (duration: number): void => this.listener?.onDurationChanged(duration),
           onCompleted: (): void => this.listener?.onCompleted(),
           onError: (error: Error): void => this.listener?.onError(error)

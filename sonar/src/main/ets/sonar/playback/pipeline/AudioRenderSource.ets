@@ -7,6 +7,7 @@ export type PlaySinkPhase = 'idle' | 'loading' | 'playing' | 'paused' | 'stopped
 export interface AudioRenderSinkListener {
   onPhaseChanged: (phase: PlaySinkPhase) => void;
   onPositionChanged: (positionMs: number) => void;
+  onSeekCompleted: (positionMs: number) => void;
   onDurationChanged: (durationMs: number) => void;
   onCompleted: () => void;
   onError: (error: Error) => void;
@@ -198,7 +199,7 @@ export class AudioRenderSource {
     if (next !== null && next !== position) {
       this.issueSeek(next);
     } else {
-      this.listener.onPositionChanged(position);
+      this.listener.onSeekCompleted(position);
     }
   }
 

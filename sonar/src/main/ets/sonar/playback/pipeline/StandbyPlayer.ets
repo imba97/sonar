@@ -22,6 +22,7 @@ export class StandbyPlayer {
     const listener: AudioRenderSinkListener = {
       onPhaseChanged: (): void => {},
       onPositionChanged: (): void => {},
+      onSeekCompleted: (): void => {},
       onDurationChanged: (): void => {},
       onCompleted: (): void => {},
       onError: (error: Error): void => this.fail(slot, resource, error)

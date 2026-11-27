@@ -157,9 +157,6 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     const duration: number = track.durationMs > 0 ? track.durationMs : this.player.getDurationMs();
     const safe: number = Math.max(0, duration > 0 ? Math.min(positionMs, duration) : positionMs);
     await this.player.seek(safe);
-    this.presentation.updateFrozenPosition(safe);
-    this.presentation.publish();
-    this.evaluatePreload();
   }
 
   async onNetworkPathChanged(event: EndpointChangeEvent): Promise<void> {
@@ -225,6 +222,15 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     if (!this.preparing && !this.presentation.buffering &&
       now - this.lastPositionUpdate >= POSITION_PUBLISH_MS) {
       this.lastPositionUpdate = now;
+      this.presentation.publish();
+      this.evaluatePreload();
+    }
+  }
+
+  onSeekCompleted(positionMs: number): void {
+    if (!this.preparing) {
+      this.lastPositionUpdate = Date.now();
+      this.presentation.updateFrozenPosition(positionMs);
       this.presentation.publish();
       this.evaluatePreload();
     }

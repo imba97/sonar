@@ -77,6 +77,11 @@ export class PlaybackSnapshot {
     return this.phase === 'error' && !this.isBuffering;
   }
 
+  canSeek(): boolean {
+    return this.track !== null && this.track.durationMs > 0 && !this.isBuffering &&
+      (this.phase === 'playing' || this.phase === 'paused');
+  }
+
   isCoverLoading(): boolean {
     return !this.hasFailed() && (this.phase === 'loading' || this.isBuffering || this.coverLoading);
   }

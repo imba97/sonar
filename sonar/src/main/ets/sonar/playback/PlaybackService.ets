@@ -11,6 +11,11 @@ import { PlaylistStore } from './PlaylistStore';
 import { PlaybackSession } from './PlaybackSession';
 import { PlaybackStore } from './PlaybackStore';
 
+export interface PlaybackSeekTarget {
+  readonly isCurrent: () => boolean;
+  readonly seekTo: (positionMs: number) => Promise<void>;
+}
+
 /** 播放域对外入口。账号初始化和关闭串行执行，避免新旧原生资源交叠。 */
 export class PlaybackService {
   private static context: common.UIAbilityContext | null = null;
@@ -120,8 +125,17 @@ export class PlaybackService {
     await PlaybackService.session?.playPrevious();
   }
 
-  static async seekTo(positionMs: number): Promise<void> {
-    await PlaybackService.session?.seekTo(positionMs);
+  static beginSeek(): PlaybackSeekTarget | null {
+    const session: PlaybackSession | null = PlaybackService.session;
+    if (session === null || !PlaybackStore.get().canSeek()) {
+      return null;
+    }
+    const generation: number = session.trackGeneration;
+    const target: PlaybackSeekTarget = {
+      isCurrent: (): boolean => PlaybackService.session === session && session.trackGeneration === generation,
+      seekTo: (positionMs: number): Promise<void> => session.seekTo(positionMs, generation)
+    };
+    return target;
   }
 
   static getSnapshot(): PlaybackSnapshot {

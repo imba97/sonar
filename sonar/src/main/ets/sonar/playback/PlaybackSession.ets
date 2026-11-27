@@ -32,6 +32,7 @@ export class PlaybackSession {
   private readonly lifetime: CancelToken = new CancelToken();
   private readonly albums: PlaybackAlbumRequests;
   private operations: Promise<void> = Promise.resolve();
+  get trackGeneration(): number { return this.engine.trackGeneration; }
 
   constructor(context: common.UIAbilityContext, scope: MediaCacheScope, mediaCenter: MediaCenter) {
     this.context = context;
@@ -190,8 +191,8 @@ export class PlaybackSession {
     return this.runPlayback((): Promise<void> => this.engine.isPlaying() ? this.engine.pause() : this.playAvailable());
   }
 
-  seekTo(positionMs: number): Promise<void> {
-    return this.run((): Promise<void> => this.engine.seek(positionMs));
+  seekTo(positionMs: number, generation?: number): Promise<void> {
+    return this.run((): Promise<void> => this.engine.seek(positionMs, generation));
   }
 
   setPlaybackMode(mode: PlaybackMode): PlaybackMode {

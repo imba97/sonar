@@ -96,12 +96,12 @@ export class PlaybackService {
     return await PlaybackService.session?.appendAlbumToPlaylist(albumId) ?? 0;
   }
 
-  static async playFromPlaylistIndex(index: number): Promise<void> {
-    await PlaybackService.session?.playFromPlaylistIndex(index);
+  static async playPlaylistEntry(entryId: number): Promise<void> {
+    await PlaybackService.session?.playPlaylistEntry(entryId);
   }
 
-  static async removeFromPlaylist(index: number): Promise<void> {
-    await PlaybackService.session?.removeFromPlaylist(index);
+  static async removePlaylistEntry(entryId: number): Promise<void> {
+    await PlaybackService.session?.removePlaylistEntry(entryId);
   }
 
   static setPlaybackMode(mode: PlaybackMode): PlaybackMode {

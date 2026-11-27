@@ -1,18 +1,21 @@
 import { Song } from '../api/SubsonicTypes';
 
+export interface PlaylistEntry {
+  readonly id: number;
+  readonly song: Song;
+}
+
 @Observed
 export class PlaylistSnapshot {
-  readonly items: Song[];
+  readonly entries: PlaylistEntry[];
   readonly currentIndex: number;
-  readonly revision: number;
 
-  constructor(items: Song[], currentIndex: number, revision: number) {
-    this.items = items;
+  constructor(entries: PlaylistEntry[], currentIndex: number) {
+    this.entries = entries;
     this.currentIndex = currentIndex;
-    this.revision = revision;
   }
 
   static empty(): PlaylistSnapshot {
-    return new PlaylistSnapshot([], -1, 0);
+    return new PlaylistSnapshot([], -1);
   }
 }

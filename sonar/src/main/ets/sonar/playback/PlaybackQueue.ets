@@ -2,17 +2,17 @@ import { Song } from '../api/SubsonicTypes';
 import { resolveNextPlayback, resolvePreviousPlayback, PlaybackNavResult } from './PlaybackModeResolver';
 import { PlaybackMode } from './PlaybackSnapshot';
 import { PlaylistPersistence } from './PlaylistPersistence';
-import { PlaylistSnapshot } from './PlaylistSnapshot';
+import { PlaylistEntry, PlaylistSnapshot } from './PlaylistSnapshot';
 import { PlaylistStore } from './PlaylistStore';
 import { ShuffleController } from './ShuffleController';
 
 export class PlaybackQueue {
-  private songs: Song[] = [];
+  private static nextEntryId: number = 0;
+  private entries: PlaylistEntry[] = [];
   private index: number = -1;
   private mode: PlaybackMode = 'listLoop';
   private order: number[] = [];
   private cursor: number = 0;
-  private revision: number = 0;
   private nextPlan: PlaybackNavResult | null = null;
   private albumCoverId: string = '';
   private readonly persistence: PlaylistPersistence;
@@ -21,7 +21,7 @@ export class PlaybackQueue {
     this.persistence = persistence;
   }
 
-  get length(): number { return this.songs.length; }
+  get length(): number { return this.entries.length; }
   get currentIndex(): number { return this.index; }
   get playbackMode(): PlaybackMode { return this.mode; }
   get albumCoverArtId(): string { return this.albumCoverId; }
@@ -31,13 +31,17 @@ export class PlaybackQueue {
   }
 
   at(index: number): Song | null {
-    return this.songs[index] ?? null;
+    return this.entries[index]?.song ?? null;
+  }
+
+  indexOfEntry(entryId: number): number {
+    return this.entries.findIndex((entry: PlaylistEntry): boolean => entry.id === entryId);
   }
 
   async restore(): Promise<void> {
     const saved = await this.persistence.load();
     if (saved !== null) {
-      this.songs = saved.songs;
+      this.entries = saved.songs.map(PlaybackQueue.createEntry);
       this.index = saved.currentIndex;
       this.albumCoverId = saved.albumCoverArtId;
     }
@@ -45,7 +49,7 @@ export class PlaybackQueue {
   }
 
   replace(songs: Song[], index: number, coverArtId: string): void {
-    this.songs = songs.slice();
+    this.entries = songs.map(PlaybackQueue.createEntry);
     this.index = index;
     this.albumCoverId = coverArtId;
     this.resetOrder();
@@ -67,7 +71,7 @@ export class PlaybackQueue {
 
   insertNext(song: Song): void {
     const index: number = Math.max(this.index + 1, 0);
-    this.songs = this.songs.slice(0, index).concat(song, this.songs.slice(index));
+    this.entries = this.entries.slice(0, index).concat(PlaybackQueue.createEntry(song), this.entries.slice(index));
     if (this.order.length > 0) {
       this.order = ShuffleController.remapAfterInsert(this.order, index, this.cursor);
     }
@@ -76,21 +80,21 @@ export class PlaybackQueue {
 
   append(songs: Song[]): number {
     const ids: Set<string> = new Set<string>();
-    this.songs.forEach((song: Song): void => { ids.add(song.id); });
-    const additions: Song[] = [];
+    this.entries.forEach((entry: PlaylistEntry): void => { ids.add(entry.song.id); });
+    const additions: PlaylistEntry[] = [];
     for (const song of songs) {
       if (!ids.has(song.id)) {
-        additions.push(song);
+        additions.push(PlaybackQueue.createEntry(song));
         ids.add(song.id);
       }
     }
     if (additions.length > 0) {
       if (this.order.length > 0) {
         for (let i: number = 0; i < additions.length; i++) {
-          this.order.push(this.songs.length + i);
+          this.order.push(this.entries.length + i);
         }
       }
-      this.songs = this.songs.concat(additions);
+      this.entries = this.entries.concat(additions);
       this.publish();
     }
     return additions.length;
@@ -101,8 +105,8 @@ export class PlaybackQueue {
       return;
     }
     const removingCurrent: boolean = this.index === index;
-    this.songs = this.songs.slice(0, index).concat(this.songs.slice(index + 1));
-    if (this.index > index || this.index >= this.songs.length) {
+    this.entries = this.entries.slice(0, index).concat(this.entries.slice(index + 1));
+    if (this.index > index || this.index >= this.entries.length) {
       this.index--;
     }
     if (removingCurrent || this.index < 0) {
@@ -160,7 +164,7 @@ export class PlaybackQueue {
   }
 
   clearDisplay(): void {
-    this.songs = [];
+    this.entries = [];
     this.index = -1;
     this.mode = 'listLoop';
     this.albumCoverId = '';
@@ -177,10 +181,13 @@ export class PlaybackQueue {
 
   private publish(save: boolean = true): void {
     this.nextPlan = null;
-    this.revision++;
-    PlaylistStore.publish(new PlaylistSnapshot(this.songs, this.index, this.revision));
+    PlaylistStore.publish(new PlaylistSnapshot(this.entries, this.index));
     if (save) {
-      this.persistence.scheduleSave(this.songs, this.index, this.albumCoverId);
+      this.persistence.scheduleSave(this.entries, this.index, this.albumCoverId);
     }
+  }
+
+  private static createEntry(song: Song): PlaylistEntry {
+    return { id: PlaybackQueue.nextEntryId++, song };
   }
 }

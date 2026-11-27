@@ -8,25 +8,14 @@ import { buildSongDivider, EMPTY_SONG, formatTrackDuration, SongListTitle } from
 @Component
 export struct PlaylistSongRow {
   @Prop song: Song = EMPTY_SONG;
-  @Prop index: number = 0;
-  @Prop highlightSongId: string = '';
-  @Prop playingTrackId: string = '';
+  @Prop entryId: number = -1;
+  @Prop highlighted: boolean = false;
   @Prop playbackPhase: PlaybackPhase = 'idle';
   @Prop showArtist: boolean = false;
   @Prop isLast: boolean = false;
 
-  private isHighlighted(): boolean {
-    return this.highlightSongId.length > 0 && this.song.id === this.highlightSongId;
-  }
-
-  private isNowPlaying(): boolean {
-    return this.playingTrackId.length > 0 &&
-      this.song.id === this.playingTrackId &&
-      this.playbackPhase === 'playing';
-  }
-
   private trailingMetaText(): string {
-    if (this.isNowPlaying()) {
+    if (this.highlighted && this.playbackPhase === 'playing') {
       return '正在播放';
     }
     return formatTrackDuration(this.song.duration);
@@ -45,7 +34,7 @@ export struct PlaylistSongRow {
     .alignItems(VerticalAlign.Center)
     .backgroundColor(UiTokens.COLOR_DANGER)
     .onClick(() => {
-      void PlaybackService.removeFromPlaylist(this.index);
+      void PlaybackService.removePlaylistEntry(this.entryId);
     })
   }
 
@@ -56,7 +45,7 @@ export struct PlaylistSongRow {
           SongListTitle({
             title: this.song.title,
             artist: this.showArtist ? (this.song.artist || '未知歌手') : '',
-            highlighted: this.isHighlighted()
+            highlighted: this.highlighted
           })
             .layoutWeight(1)
             .height(UiTokens.MUSIC_LIST_TITLE_HEIGHT)
@@ -73,7 +62,7 @@ export struct PlaylistSongRow {
         .padding({ top: 14, bottom: 14 })
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
-          void PlaybackService.playFromPlaylistIndex(this.index);
+          void PlaybackService.playPlaylistEntry(this.entryId);
         })
 
         if (!this.isLast) {

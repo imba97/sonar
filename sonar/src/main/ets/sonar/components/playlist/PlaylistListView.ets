@@ -1,6 +1,5 @@
-import { Song } from '../../api/SubsonicTypes';
 import { PlaybackPhase } from '../../playback/PlaybackSnapshot';
-import { PlaylistSnapshot } from '../../playback/PlaylistSnapshot';
+import { PlaylistEntry, PlaylistSnapshot } from '../../playback/PlaylistSnapshot';
 import { PlaylistSongRow } from './PlaylistSongRow';
 import { PLAYLIST_SHEET_SCROLL_SEQ_KEY } from './PlaylistSheetController';
 import { ListDataSource } from '../../ui/layout/ListDataSource';
@@ -8,17 +7,21 @@ import { ListDataSource } from '../../ui/layout/ListDataSource';
 @Component
 export struct PlaylistListView {
   @Prop @Watch('onPlaylistChanged') playlist: PlaylistSnapshot = PlaylistSnapshot.empty();
-  @Prop highlightSongId: string = '';
   @Prop playingTrackId: string = '';
   @Prop playbackPhase: PlaybackPhase = 'idle';
   @StorageProp(PLAYLIST_SHEET_SCROLL_SEQ_KEY) @Watch('onScrollRequest') private scrollSeq: number = 0;
 
   private scroller: ListScroller = new ListScroller();
-  private readonly dataSource: ListDataSource<Song> = new ListDataSource<Song>();
+  private readonly dataSource: ListDataSource<PlaylistEntry> = new ListDataSource<PlaylistEntry>();
+  private scrollTimer: number = -1;
 
   aboutToAppear(): void {
     this.syncDataSource();
-    this.scrollToCurrent(this.playlist.currentIndex);
+    this.scrollToCurrent();
+  }
+
+  aboutToDisappear(): void {
+    this.cancelScroll();
   }
 
   private onPlaylistChanged(): void {
@@ -29,44 +32,50 @@ export struct PlaylistListView {
     if (this.scrollSeq <= 0) {
       return;
     }
-    this.scrollToCurrent(this.playlist.currentIndex);
+    this.scrollToCurrent();
   }
 
   private syncDataSource(): void {
-    this.dataSource.update(this.playlist.items);
+    this.dataSource.update(this.playlist.entries);
   }
 
-  private scrollToCurrent(index: number): void {
-    if (index < 0 || index >= this.playlist.items.length) {
+  private activeEntryId(): number {
+    const current: PlaylistEntry | undefined = this.playlist.entries[this.playlist.currentIndex];
+    return current !== undefined && current.song.id === this.playingTrackId ? current.id : -1;
+  }
+
+  private cancelScroll(): void {
+    if (this.scrollTimer >= 0) {
+      clearTimeout(this.scrollTimer);
+      this.scrollTimer = -1;
+    }
+  }
+
+  private scrollToCurrent(): void {
+    this.cancelScroll();
+    if (this.activeEntryId() < 0) {
       return;
     }
-    // 只有当前真正在播放音乐时才滚动到 currentIndex。
-    // 异常退出场景：persisted currentIndex 仍指向上次播放位置，但 playback 已是 idle，
-    // 此时不应滚动，让 List 保持顶部。
-    if (this.playingTrackId.length === 0) {
-      return;
-    }
-    if (this.playlist.items[index].id !== this.playingTrackId) {
-      return;
-    }
-    setTimeout(() => {
-      this.scroller.scrollToIndex(index, true, ScrollAlign.CENTER);
+    this.scrollTimer = setTimeout((): void => {
+      this.scrollTimer = -1;
+      if (this.activeEntryId() >= 0) {
+        this.scroller.scrollToIndex(this.playlist.currentIndex, true, ScrollAlign.CENTER);
+      }
     }, 120);
   }
 
   build() {
     List({ scroller: this.scroller, space: 0 }) {
-      LazyForEach(this.dataSource, (song: Song, index: number) => {
+      LazyForEach(this.dataSource, (entry: PlaylistEntry) => {
         PlaylistSongRow({
-          song: song,
-          index: index,
-          highlightSongId: this.highlightSongId,
-          playingTrackId: this.playingTrackId,
+          song: entry.song,
+          entryId: entry.id,
+          highlighted: entry.id === this.activeEntryId(),
           playbackPhase: this.playbackPhase,
           showArtist: true,
-          isLast: index >= this.playlist.items.length - 1
+          isLast: entry.id === this.playlist.entries[this.playlist.entries.length - 1]?.id
         })
-      }, (song: Song, index: number) => `${index}_${song.id}`)
+      }, (entry: PlaylistEntry) => String(entry.id))
     }
     .width('100%')
     .layoutWeight(1)

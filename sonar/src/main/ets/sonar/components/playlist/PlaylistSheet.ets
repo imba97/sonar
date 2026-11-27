@@ -26,14 +26,10 @@ const PLAYBACK_MODE_ORDER: PlaybackMode[] = ['listLoop', 'singleLoop', 'random']
 
 @Component
 export struct PlaylistSheet {
-  @StorageLink('playlist') @Watch('onPlaylistChanged') playlist: PlaylistSnapshot = PlaylistSnapshot.empty();
+  @StorageLink('playlist') playlist: PlaylistSnapshot = PlaylistSnapshot.empty();
   @StorageLink('playback') playback: PlaybackSnapshot = PlaybackSnapshot.idle();
   @StorageProp('playbackTrackId') playingTrackId: string = '';
   @StorageProp('playbackPhase') playbackPhase: PlaybackPhase = 'idle';
-
-  private onPlaylistChanged(): void {
-    // PlaylistListView 内部通过 @Prop playlist 同步数据源
-  }
 
   private currentModeLabel(): string {
     return labelOfMode(this.playback.mode);
@@ -61,7 +57,7 @@ export struct PlaylistSheet {
             .fontSize(18)
             .fontWeight(FontWeight.Bold)
             .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
-          Text(`${this.playlist.items.length} 首`)
+          Text(`${this.playlist.entries.length} 首`)
             .fontSize(13)
             .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
         }
@@ -80,7 +76,7 @@ export struct PlaylistSheet {
       .alignItems(VerticalAlign.Top)
       .justifyContent(FlexAlign.SpaceBetween)
 
-      if (this.playlist.items.length === 0) {
+      if (this.playlist.entries.length === 0) {
         Column() {
           Text('播放列表为空')
             .fontSize(14)
@@ -99,7 +95,6 @@ export struct PlaylistSheet {
       } else {
         PlaylistListView({
           playlist: this.playlist,
-          highlightSongId: this.playingTrackId,
           playingTrackId: this.playingTrackId,
           playbackPhase: this.playbackPhase
         })

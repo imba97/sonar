@@ -146,12 +146,16 @@ export class PlaybackSession {
     return this.albums.append(albumId, (songs: Song[]): Promise<number> => this.appendToPlaylist(songs));
   }
 
-  playFromPlaylistIndex(index: number): Promise<void> {
-    return this.runPlayback((): Promise<void> => this.selectAndPlay(index));
+  playPlaylistEntry(entryId: number): Promise<void> {
+    return this.runPlayback((): Promise<void> => this.selectAndPlay(this.queue.indexOfEntry(entryId)));
   }
 
-  removeFromPlaylist(index: number): Promise<void> {
+  removePlaylistEntry(entryId: number): Promise<void> {
     return this.run(async (): Promise<void> => {
+      const index: number = this.queue.indexOfEntry(entryId);
+      if (index < 0) {
+        return;
+      }
       if (index !== this.queue.currentIndex || !this.engine.hasStream()) {
         this.queue.remove(index);
         return;

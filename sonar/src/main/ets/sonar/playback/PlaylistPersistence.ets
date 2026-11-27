@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { Song } from '../api/SubsonicTypes';
 import { Logger } from '../common/Logger';
+import { PlaylistEntry } from './PlaylistSnapshot';
 
 const STORE_NAME: string = 'sonar_playlist';
 const SAVE_DELAY_MS: number = 400;
@@ -12,13 +13,19 @@ export interface StoredPlaylist {
   albumCoverArtId: string;
 }
 
+interface PendingPlaylist {
+  entries: PlaylistEntry[];
+  currentIndex: number;
+  albumCoverArtId: string;
+}
+
 export class PlaylistPersistence {
   private readonly context: common.UIAbilityContext;
   private readonly key: string;
   private store: Promise<preferences.Preferences> | null = null;
-  private latest: StoredPlaylist | null = null;
-  private queued: StoredPlaylist | null = null;
-  private saved: StoredPlaylist | null = null;
+  private latest: PendingPlaylist | null = null;
+  private queued: PendingPlaylist | null = null;
+  private saved: PendingPlaylist | null = null;
   private timer: number = -1;
   private writes: Promise<void> = Promise.resolve();
   private closed: boolean = false;
@@ -59,12 +66,12 @@ export class PlaylistPersistence {
     }
   }
 
-  scheduleSave(songs: Song[], currentIndex: number, albumCoverArtId: string): void {
+  scheduleSave(entries: PlaylistEntry[], currentIndex: number, albumCoverArtId: string): void {
     if (this.closed) {
       return;
     }
     // Queue mutations replace the array, so this retains a consistent snapshot for the debounce.
-    this.latest = { songs, currentIndex, albumCoverArtId };
+    this.latest = { entries, currentIndex, albumCoverArtId };
     this.cancelTimer();
     this.timer = setTimeout((): void => {
       void this.flushPending();
@@ -73,7 +80,7 @@ export class PlaylistPersistence {
 
   flushPending(): Promise<void> {
     this.cancelTimer();
-    const snapshot: StoredPlaylist | null = this.latest;
+    const snapshot: PendingPlaylist | null = this.latest;
     return this.closed || snapshot === null || snapshot === this.queued || snapshot === this.saved ?
       this.writes : this.save(snapshot);
   }
@@ -99,10 +106,15 @@ export class PlaylistPersistence {
     });
   }
 
-  private save(snapshot: StoredPlaylist): Promise<void> {
+  private save(snapshot: PendingPlaylist): Promise<void> {
     this.queued = snapshot;
     return this.enqueue(async (store: preferences.Preferences): Promise<void> => {
-      await store.put(this.key, JSON.stringify(snapshot));
+      const stored: StoredPlaylist = {
+        songs: snapshot.entries.map((entry: PlaylistEntry): Song => entry.song),
+        currentIndex: snapshot.currentIndex,
+        albumCoverArtId: snapshot.albumCoverArtId
+      };
+      await store.put(this.key, JSON.stringify(stored));
       await store.flush();
       this.saved = snapshot;
     }).finally((): void => {

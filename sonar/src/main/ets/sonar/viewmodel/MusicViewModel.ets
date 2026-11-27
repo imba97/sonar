@@ -70,20 +70,21 @@ export class MusicViewModel {
     await this.loadFirst(this.searchQuery);
   }
 
-  async reloadRandom(): Promise<void> {
-    if (this.kind === 'random') {
-      this.kindRestored = true;
-      this.randomSongs = null;
-      await this.loadFirst('', !this.isSearchMode);
+  async reloadRandom(): Promise<ViewRequestError | undefined> {
+    if (this.kind !== 'random') {
+      return undefined;
     }
+    this.kindRestored = true;
+    return await this.loadFirst('', true);
   }
 
   async searchSongs(query: string): Promise<void> {
     await this.loadFirst(query.trim());
   }
 
-  private async loadFirst(query: string, keepSongs: boolean = false): Promise<void> {
+  private async loadFirst(query: string, refreshRandom: boolean = false): Promise<ViewRequestError | undefined> {
     const request: ViewRequest = this.requests.begin();
+    const keepSongs: boolean = refreshRandom && !this.isSearchMode;
     if (!keepSongs) {
       this.updateSongs([]);
     }
@@ -96,12 +97,13 @@ export class MusicViewModel {
     this.errorMessage = '';
     this.authExpired = false;
     this.offset = 0;
+    let failureResult: ViewRequestError | undefined;
     try {
       if (!this.kindRestored) {
         const settings: MusicTabSettingsStore = MusicTabSettingsStore.getInstance();
         await settings.ensureReady();
         if (!this.requests.isCurrent(request)) {
-          return;
+          return undefined;
         }
         this.kind = settings.getKind();
         this.kindRestored = true;
@@ -115,7 +117,8 @@ export class MusicViewModel {
           this.updateSongs(response.searchResult3?.song ?? []);
         }
       } else if (this.kind === 'random') {
-        const songs: Song[] = this.randomSongs ?? await SubsonicApi.getRandomSongs(RANDOM_SONGS_SIZE, request.token);
+        const songs: Song[] = refreshRandom || this.randomSongs === null ?
+          await SubsonicApi.getRandomSongs(RANDOM_SONGS_SIZE, request.token) : this.randomSongs;
         if (this.requests.isCurrent(request)) {
           this.randomSongs = songs;
           this.updateSongs(songs);
@@ -125,7 +128,10 @@ export class MusicViewModel {
       }
     } catch (err) {
       await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
-        this.updateSongs([]);
+        if (!keepSongs || failure.expired) {
+          this.updateSongs([]);
+        }
+        failureResult = failure;
         this.errorMessage = failure.message;
         this.authExpired = failure.expired;
       });
@@ -134,6 +140,7 @@ export class MusicViewModel {
         this.isLoading = false;
       }
     }
+    return failureResult;
   }
 
   async loadMore(retry: boolean = false): Promise<void> {

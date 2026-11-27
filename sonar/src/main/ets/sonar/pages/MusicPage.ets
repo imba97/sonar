@@ -11,6 +11,7 @@ import { LoadingState } from '../components/feedback/LoadingState';
 import { EmptyState } from '../components/feedback/EmptyState';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { MusicListView } from '../components/lists/MusicListView';
+import { ToastUtil } from '../common/ToastUtil';
 import { ImmersivePageOffsets } from '../ui/layout/ImmersivePageOffsets';
 import { TabScrollerBridge } from '../ui/layout/TabScrollerBridge';
 import { SonarPageRole } from '../ui/layout/SonarPageLayoutOptions';
@@ -62,9 +63,15 @@ export struct MusicPage {
         return;
       }
       this.randomRefreshing = true;
-      this.triggerRefreshSpin();
-      await this.vm.reloadRandom();
-      this.randomRefreshing = false;
+      try {
+        this.triggerRefreshSpin();
+        const failure = await this.vm.reloadRandom();
+        if (failure !== undefined && !failure.expired && this.vm.songs.length > 0) {
+          ToastUtil.show(this, '刷新失败，已保留当前歌曲');
+        }
+      } finally {
+        this.randomRefreshing = false;
+      }
       return;
     }
     await this.vm.setKind(nextKind);

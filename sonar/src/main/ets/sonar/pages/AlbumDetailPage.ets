@@ -9,18 +9,18 @@ import { SecondaryHdsDestination } from '../components/navigation/SecondaryHdsDe
 import { UiTokens } from '../ui/tokens/UiTokens';
 import { ToastUtil } from '../common/ToastUtil';
 import { PlaybackService } from '../playback/PlaybackService';
-import { PlaybackPhase } from '../playback/PlaybackSnapshot';
+import { ImmersivePageOffsets } from '../ui/layout/ImmersivePageOffsets';
 
 @Component
 export struct AlbumDetailPage {
   @Consume('appPathStack') appPathStack: NavPathStack;
   @State vm: AlbumDetailViewModel = new AlbumDetailViewModel();
-  @StorageLink('playbackTrackId') playbackTrackId: string = '';
-  @StorageLink('playbackPhase') playbackPhase: PlaybackPhase = 'idle';
-  /** 封面落盘后 bump，触发页面重建以切换本地 file URI */
-  @StorageLink('coverCacheRevision') coverCacheRevision: number = 0;
+  @StorageProp('coverCacheRevision') private coverCacheRevision: number = 0;
+  @StorageProp('topRectHeight') private topInset: number = 0;
+  @StorageProp('bottomRectHeight') private bottomInset: number = 0;
   @State private albumId: string = '';
   @State private _playAllLoading: boolean = false;
+  private readonly scroller: Scroller = new Scroller();
 
   private showToast(message: string): void {
     ToastUtil.show(this, message, 1600);
@@ -105,12 +105,16 @@ export struct AlbumDetailPage {
     this.vm.cancelLoad();
   }
 
+  private coverUrl(_revision: number): string | undefined {
+    return this.vm.coverUrl(this.vm.album?.coverArt);
+  }
+
   @LocalBuilder
   buildAlbumHeader() {
     Column() {
       Stack({ alignContent: Alignment.TopEnd }) {
         if (this.vm.album !== null && this.vm.album.coverArt !== undefined && this.vm.album.coverArt.length > 0) {
-          Image(this.vm.coverUrl(this.vm.album.coverArt))
+          Image(this.coverUrl(this.coverCacheRevision))
             .width(180)
             .height(180)
             .borderRadius(18)
@@ -159,21 +163,19 @@ export struct AlbumDetailPage {
   }
 
   @LocalBuilder
-  buildSongList() {
-    MusicListView({
-      songs: this.vm.songs,
-      highlightSongId: this.playbackTrackId,
-      playingTrackId: this.playbackTrackId,
-      playbackPhase: this.playbackPhase,
-      listVariant: 'album',
-      showArtist: false,
-      albumCoverArtId: this.vm.album?.coverArt ?? ''
-    })
-      .padding({ bottom: 16 })
+  buildListHeader() {
+    Column() {
+      if (!this.vm.isLoading && this.vm.album !== null) {
+        this.buildAlbumHeader()
+      }
+    }
+    .width('100%')
+    .padding({ top: ImmersivePageOffsets.secondaryContentTopPadding(this.topInset, 'hero') })
+    .margin({ bottom: this.vm.album === null ? 0 : UiTokens.SECTION_GAP })
   }
 
   @LocalBuilder
-  buildPageContent() {
+  buildStatus() {
     if (this.vm.isLoading) {
       LoadingState({ message: '正在加载专辑详情…' })
     } else if (this.vm.errorMessage.length > 0 || this.vm.album === null) {
@@ -183,21 +185,30 @@ export struct AlbumDetailPage {
           void this.vm.load(this.albumId);
         }
       })
-    } else {
-      this.buildAlbumHeader()
-      this.buildSongList()
     }
   }
 
   @LocalBuilder
   buildDestinationContent() {
-    this.buildPageContent()
+    MusicListView({
+      songs: this.vm.songs,
+      scroller: this.scroller,
+      header: this.buildListHeader,
+      emptyContent: this.buildStatus,
+      albumCoverArtId: this.vm.album?.coverArt ?? '',
+      bottomOffset: ImmersivePageOffsets.secondaryContentEnd(this.bottomInset) + 16
+    })
+      .linearGradient({
+        angle: 160,
+        colors: [[UiTokens.COLOR_BG_GRADIENT_TOP, 0], [UiTokens.COLOR_BG_GRADIENT_BOTTOM, 1]]
+      })
   }
 
   build() {
     SecondaryHdsDestination({
       title: '专辑',
-      contentVariant: 'hero',
+      contentOwnsScroll: true,
+      scroller: this.scroller,
       content: this.buildDestinationContent
     })
   }

@@ -1,12 +1,11 @@
 import { LibraryViewModel } from '../viewmodel/LibraryViewModel';
 import { Album, AlbumDetailRouteParam } from '../api/SubsonicTypes';
-import { CoverDisplayResolver } from '../cache/CoverDisplayResolver';
 import { SuccessButton } from '../components/buttons/SuccessButton';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { EmptyState } from '../components/feedback/EmptyState';
 import { ErrorState } from '../components/feedback/ErrorState';
-import { CardContainer } from '../components/layout/CardContainer';
-import { AutoMarqueeText } from '../components/layout/AutoMarqueeText';
+import { LibraryAlbumCard } from '../components/lists/LibraryAlbumCard';
+import { ListLoadingFooter } from '../components/lists/ListLoadingFooter';
 import { GlassSearchBar } from '../components/forms/GlassSearchBar';
 import { SonarPageLayout } from '../components/layout/SonarPageLayout';
 import { ImmersivePageOffsets } from '../ui/layout/ImmersivePageOffsets';
@@ -27,8 +26,6 @@ export struct LibraryPage {
   @StorageLink('authPhase') @Watch('onAuthSnapshotChanged') authPhase: string = 'booting';
   @StorageLink('isLoggedIn') isLoggedIn: boolean = false;
   @StorageLink('rootTabActive') rootTabActive: boolean = false;
-  /** 封面落盘后 bump，触发页面重建以切换本地 file URI */
-  @StorageLink('coverCacheRevision') coverCacheRevision: number = 0;
   @StorageProp('topRectHeight') topInset: number = 0;
   @StorageProp('bottomRectHeight') bottomInset: number = 0;
   @State vm: LibraryViewModel = new LibraryViewModel();
@@ -105,97 +102,6 @@ export struct LibraryPage {
   }
 
   @Builder
-  private buildAlbumCover(album: Album) {
-    Stack({ alignContent: Alignment.TopEnd }) {
-      if (album.coverArt !== undefined && album.coverArt.length > 0) {
-        Image(this.vm.coverUrl(album.coverArt))
-          .width('100%')
-          .height('100%')
-          .objectFit(ImageFit.Cover)
-          .alt('#E5E5EA')
-          .onVisibleAreaChange([0.0, 1.0], (visible: boolean, ratio: number) => {
-            if (visible && ratio >= 1.0) {
-              CoverDisplayResolver.enqueueWhenVisible(album.coverArt);
-            }
-          })
-      } else {
-        Column() {
-          Text('♪')
-            .fontSize(30)
-            .fontColor(UiTokens.COLOR_TEXT_TERTIARY)
-        }
-        .width('100%')
-        .height('100%')
-        .backgroundColor(UiTokens.COLOR_PLACEHOLDER_BG)
-        .justifyContent(FlexAlign.Center)
-        .alignItems(HorizontalAlign.Center)
-      }
-
-      Button({ type: ButtonType.Circle, stateEffect: true }) {
-        Image($r('app.media.ic_more_vert'))
-          .width(20)
-          .height(20)
-          .objectFit(ImageFit.Contain)
-      }
-      .width(32)
-      .height(32)
-      .backgroundColor('#66000000')
-      .margin(6)
-      .hitTestBehavior(HitTestMode.Block)
-      .accessibilityText('更多操作')
-      .responseRegion({ width: 40, height: 40 })
-      .bindMenu([
-        {
-          value: '播放全部',
-          action: (): void => {
-            void this.playAllAlbum(album);
-          }
-        },
-        {
-          value: '添加到播放列表',
-          action: (): void => {
-            void this.appendAlbumToPlaylist(album);
-          }
-        }
-      ])
-    }
-    .width('100%')
-    .aspectRatio(1)
-    .borderRadius(10)
-    .clip(true)
-  }
-
-  @Builder
-  private buildAlbumCard(album: Album) {
-    CardContainer() {
-      Column({ space: 10 }) {
-        this.buildAlbumCover(album)
-
-        Column({ space: 4 }) {
-          AutoMarqueeText({
-            text: album.title ?? album.name ?? '未知专辑',
-            fontSize: 15,
-            fontWeight: FontWeight.Medium,
-            fontColor: UiTokens.COLOR_TEXT_PRIMARY
-          })
-            .width('100%')
-            .height(UiTokens.LIBRARY_CARD_TITLE_HEIGHT)
-
-          Text(album.artist.length > 0 ? album.artist : '未知歌手')
-            .fontSize(13)
-            .fontColor(UiTokens.COLOR_MUSIC_ARTIST)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-        }
-        .alignItems(HorizontalAlign.Start)
-        .width('100%')
-      }
-      .alignItems(HorizontalAlign.Start)
-      .width('100%')
-    }
-  }
-
-  @Builder
   private buildLibrarySearchHeader() {
     Column() {
       GlassSearchBar({
@@ -218,72 +124,74 @@ export struct LibraryPage {
   }
 
   @Builder
+  private buildLoadingFooter() {
+    ListLoadingFooter()
+  }
+
+  @Builder
   private buildAlbumsList() {
     List({ scroller: this.tabScrollerBridge.scrollerForTab(1) }) {
       ListItemGroup({ header: this.buildLibrarySearchHeader }) {
-      if (this.vm.isLoading && this.vm.albums.length === 0) {
-        ListItem() {
-          LoadingState({ message: this.vm.isSearchMode ? '正在搜索专辑…' : '正在获取专辑…' })
-        }
-      } else if (this.vm.errorMessage.length > 0 && this.vm.albums.length === 0) {
-        ListItem() {
-          Column() {
-            ErrorState({
-              message: this.vm.errorMessage,
-              onRetryPress: () => {
-                this.retryLoad();
-              }
-            })
-            if (this.vm.authExpired) {
-              SuccessButton({
-                text: '重新登录',
-                onPressed: () => {
-                  this.appPathStack.replacePathByName('LoginPage', null);
+        if (this.vm.isLoading && this.vm.albums.length === 0) {
+          ListItem() {
+            LoadingState({ message: this.vm.isSearchMode ? '正在搜索专辑…' : '正在获取专辑…' })
+          }
+        } else if (this.vm.errorMessage.length > 0 && this.vm.albums.length === 0) {
+          ListItem() {
+            Column() {
+              ErrorState({
+                message: this.vm.errorMessage,
+                onRetryPress: () => {
+                  this.retryLoad();
                 }
               })
-              .margin({ top: 10 })
+              if (this.vm.authExpired) {
+                SuccessButton({
+                  text: '重新登录',
+                  onPressed: () => {
+                    this.appPathStack.replacePathByName('LoginPage', null);
+                  }
+                })
+                .margin({ top: 10 })
+              }
             }
+            .width('100%')
+            .padding({ left: 6, right: 6 })
           }
-          .width('100%')
-          .padding({ left: 6, right: 6 })
-        }
-      } else if (this.vm.albums.length === 0) {
-        ListItem() {
-          EmptyState({
-            title: this.vm.isSearchMode ? '未找到结果' : '暂无数据',
-            subtitle: this.vm.isSearchMode ? '试试更换关键词后再回车搜索' : '还没有专辑'
-          })
-        }
-      } else {
-        ForEach(this.vm.albums, (album: Album) => {
+        } else if (this.vm.albums.length === 0) {
           ListItem() {
-            this.buildAlbumCard(album)
+            EmptyState({
+              title: this.vm.isSearchMode ? '未找到结果' : '暂无数据',
+              subtitle: this.vm.isSearchMode ? '试试更换关键词后再回车搜索' : '还没有专辑'
+            })
           }
-          .margin({ bottom: LibraryGridLayout.mainAxisItemGap() })
-          .onClick(() => {
-            const routeParam: AlbumDetailRouteParam = { albumId: album.id };
-            this.appPathStack.pushPathByName('AlbumDetailPage', routeParam);
-          })
-        }, (album: Album) => album.id)
+        } else {
+          Repeat<Album>(this.vm.albums)
+            .each((entry: RepeatItem<Album>) => {
+              ListItem() {
+                LibraryAlbumCard({
+                  album: entry.item,
+                  onPlayAll: (album: Album): void => {
+                    void this.playAllAlbum(album);
+                  },
+                  onAppend: (album: Album): void => {
+                    void this.appendAlbumToPlaylist(album);
+                  }
+                })
+              }
+              .margin({ bottom: LibraryGridLayout.mainAxisItemGap() })
+              .onClick(() => {
+                const routeParam: AlbumDetailRouteParam = { albumId: entry.item.id };
+                this.appPathStack.pushPathByName('AlbumDetailPage', routeParam);
+              })
+            })
+            .key((album: Album, index: number) => `${album.id}_${index}`)
+            .virtualScroll()
+        }
       }
 
       if (this.vm.isLoadingMore) {
-        ListItem() {
-          Row() {
-            LoadingProgress()
-              .width(22)
-              .height(22)
-              .color(UiTokens.COLOR_TEXT_SECONDARY)
-            Text('加载中…')
-              .fontSize(13)
-              .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
-              .margin({ left: 8 })
-          }
-          .width('100%')
-          .justifyContent(FlexAlign.Center)
-          .padding({ top: 8, bottom: 8 })
-        }
-      }
+        ListItemGroup({ footer: this.buildLoadingFooter })
       }
     }
     .width('100%')
@@ -296,6 +204,7 @@ export struct LibraryPage {
     .contentEndOffset(ImmersivePageOffsets.tabContentEnd(this.bottomInset, this.rootTabActive))
     .lanes(this.vm.albums.length > 0 ? this._gridColumns : 1, LibraryGridLayout.lanesGap())
     .listDirection(Axis.Vertical)
+    .cachedCount(2)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
     .onAreaChange((_oldValue, newValue) => {
@@ -332,44 +241,26 @@ export struct LibraryPage {
   }
 
   @LocalBuilder
-  buildBootingBody() {
+  buildUnauthenticatedBody() {
     Column() {
-      LoadingState({ message: '正在恢复会话…' })
+      if (this.authPhase === 'booting') {
+        LoadingState({ message: '正在恢复会话…' })
+      }
     }
     .width('100%')
     .height('100%')
     .justifyContent(FlexAlign.Center)
   }
 
-  @LocalBuilder
-  buildAnonymousBody() {
-    Column() {
-    }
-    .width('100%')
-    .height('100%')
-  }
-
   @Builder
-  private buildBootingScaffold() {
+  private buildUnauthenticatedScaffold() {
     SonarPageLayout({
       options: {
         role: SonarPageRole.TAB_ROOT,
         barToneTabIndex: 1,
         scrollMode: SonarScrollMode.SCROLL
       },
-      content: this.buildBootingBody
-    })
-  }
-
-  @Builder
-  private buildAnonymousScaffold() {
-    SonarPageLayout({
-      options: {
-        role: SonarPageRole.TAB_ROOT,
-        barToneTabIndex: 1,
-        scrollMode: SonarScrollMode.SCROLL
-      },
-      content: this.buildAnonymousBody
+      content: this.buildUnauthenticatedBody
     })
   }
 
@@ -391,10 +282,8 @@ export struct LibraryPage {
   build() {
     if (this.authPhase === 'authenticated' && this.isLoggedIn) {
       this.buildAuthenticatedScaffold()
-    } else if (this.authPhase === 'booting') {
-      this.buildBootingScaffold()
     } else {
-      this.buildAnonymousScaffold()
+      this.buildUnauthenticatedScaffold()
     }
   }
 }

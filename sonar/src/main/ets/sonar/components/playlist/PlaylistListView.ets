@@ -1,7 +1,7 @@
 import { Song } from '../../api/SubsonicTypes';
 import { PlaybackPhase } from '../../playback/PlaybackSnapshot';
 import { PlaylistSnapshot } from '../../playback/PlaylistSnapshot';
-import { MusicListRow } from '../lists/MusicListView';
+import { PlaylistSongRow } from './PlaylistSongRow';
 import { PLAYLIST_SHEET_SCROLL_SEQ_KEY } from './PlaylistSheetController';
 import { PlaylistDataSource } from './PlaylistDataSource';
 
@@ -57,7 +57,7 @@ export struct PlaylistListView {
   build() {
     List({ scroller: this.scroller, space: 0 }) {
       LazyForEach(this.dataSource, (song: Song, index: number) => {
-        MusicListRow({
+        PlaylistSongRow({
           song: song,
           index: index,
           highlightSongId: this.highlightSongId,

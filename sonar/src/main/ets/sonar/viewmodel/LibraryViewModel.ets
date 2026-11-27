@@ -1,5 +1,4 @@
 import { Album } from '../api/SubsonicTypes';
-import { CoverDisplayResolver } from '../cache/CoverDisplayResolver';
 import { SubsonicApi } from '../network/api/SubsonicApi';
 import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
 
@@ -109,9 +108,5 @@ export class LibraryViewModel {
         this.isLoadingMore = false;
       }
     }
-  }
-
-  coverUrl(coverArt: string | undefined): string | undefined {
-    return CoverDisplayResolver.resolve(coverArt, 300);
   }
 }

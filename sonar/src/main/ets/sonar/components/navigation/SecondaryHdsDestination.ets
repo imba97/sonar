@@ -16,8 +16,9 @@ function emptySecondaryFloatingLayer() {
 export struct SecondaryHdsDestination {
   @Prop title: string = '';
   @Prop contentVariant: SonarContentVariant = 'form';
+  @Prop contentOwnsScroll: boolean = false;
   @StorageLink('currentColorMode') currentColorMode: number = 0;
-  private scroller: Scroller = new Scroller();
+  scroller: Scroller = new Scroller();
   @BuilderParam content: () => void = emptySecondaryContent;
   @BuilderParam floatingLayer: () => void = emptySecondaryFloatingLayer;
 
@@ -38,13 +39,17 @@ export struct SecondaryHdsDestination {
   build() {
     HdsNavDestination() {
       Stack({ alignContent: Alignment.Top }) {
-        Scroll(this.scroller) {
-          this.buildScrollContent();
+        if (this.contentOwnsScroll) {
+          this.content();
+        } else {
+          Scroll(this.scroller) {
+            this.buildScrollContent();
+          }
+          .width('100%')
+          .height('100%')
+          .scrollBar(BarState.Off)
+          .edgeEffect(EdgeEffect.Spring)
         }
-        .width('100%')
-        .height('100%')
-        .scrollBar(BarState.Off)
-        .edgeEffect(EdgeEffect.Spring)
 
         this.floatingLayer();
       }

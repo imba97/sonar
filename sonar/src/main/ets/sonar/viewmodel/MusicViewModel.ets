@@ -1,6 +1,5 @@
 import { MusicListKind, Song } from '../api/SubsonicTypes';
 import { AuthStore, SavedAuth } from '../auth/AuthStore';
-import { CoverDisplayResolver } from '../cache/CoverDisplayResolver';
 import { SubsonicApi } from '../network/api/SubsonicApi';
 import { MusicTabSettingsStore } from '../settings/MusicTabSettingsStore';
 import { RecentPlayHistoryStore } from '../settings/RecentPlayHistoryStore';
@@ -168,9 +167,5 @@ export class MusicViewModel {
     if (removed && auth === AuthStore.getInstance().getCredentials() && this.kind === 'recent' && !this.isSearchMode) {
       await this.loadFirst('');
     }
-  }
-
-  coverUrl(coverArt: string | undefined): string | undefined {
-    return CoverDisplayResolver.resolve(coverArt, 120);
   }
 }

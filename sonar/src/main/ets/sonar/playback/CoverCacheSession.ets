@@ -1,5 +1,5 @@
 import { image } from '@kit.ImageKit';
-import { SavedAuth, EndpointType } from '../auth/AuthStore';
+import { CacheAutoModeUtil } from '../cache/CacheAutoModeUtil';
 import { CacheDownloadQueue } from '../cache/CacheDownloadQueue';
 import { CoverCacheSettingsStore } from '../cache/CoverCacheSettingsStore';
 import { CoverCacheStore } from '../cache/CoverCacheStore';
@@ -7,18 +7,17 @@ import { MediaCacheDisk } from '../cache/MediaCacheDisk';
 import { MediaCacheScope } from '../cache/MediaCacheScope';
 import { CacheFileUtil } from '../common/CacheFileUtil';
 import { Logger } from '../common/Logger';
-import { AuthContext } from '../network/auth/AuthContext';
+import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { CancelToken } from '../network/transport/CancelToken';
-import { HttpTransport } from '../network/transport/HttpTransport';
 import { CoverDecodePriority, CoverDecodeScheduler } from './CoverDecodeScheduler';
+import { downloadCoverImage, hasCoverImageSize } from './CoverImageDownload';
 
-const DISK_IMAGE_SIZE: number = 480;
 const MAX_MEMORY_ENTRIES: number = 32;
 const COVER_DOWNLOAD_CONCURRENCY: number = 3;
 
 interface CoverFetch {
   token: CancelToken;
-  completion: Promise<void>;
+  completion: Promise<ArrayBuffer | null>;
 }
 
 export class CoverCacheSession {
@@ -61,12 +60,12 @@ export class CoverCacheSession {
   }
 
   enqueue(id: string): boolean {
-    if (this.disk.resolve(id, false) !== null) {
+    if (!this.allowsDiskCache() || this.disk.resolve(id, false) !== null) {
       return false;
     }
     const active: CoverFetch | undefined = this.downloads.get(id);
     if ((active === undefined || active.token.isCancelled) && this.queue.enqueue(id)) {
-      void this.queue.process((next: string): Promise<void> => this.ensureDownloaded(next, true));
+      void this.queue.process(async (next: string): Promise<void> => { await this.fetchImage(next, true); });
     }
     return true;
   }
@@ -145,20 +144,13 @@ export class CoverCacheSession {
   }
 
   private async loadPixel(id: string): Promise<image.PixelMap | null> {
-    let path: string | null = this.resolve(id);
-    if (path === null) {
-      await this.ensureDownloaded(id);
-      if (!this.isReady()) {
-        return null;
-      }
-      path = this.resolve(id);
-      if (path === null) {
-        return null;
-      }
+    const input: string | ArrayBuffer | null = this.resolve(id) ?? await this.fetchImage(id) ?? this.resolve(id);
+    if (input === null || !this.isReady()) {
+      return null;
     }
     const priority: CoverDecodePriority = id === this.pinnedId ? CoverDecodePriority.PINNED :
       CoverDecodePriority.PLAYBACK;
-    const pixel: image.PixelMap | null = await CoverDecodeScheduler.schedule(path, priority);
+    const pixel: image.PixelMap | null = await CoverDecodeScheduler.schedule(input, priority);
     if (!this.isReady()) {
       if (pixel !== null) {
         await CoverCacheSession.releasePixel(pixel);
@@ -166,9 +158,11 @@ export class CoverCacheSession {
       return null;
     }
     if (pixel === null) {
-      this.disk.remove(id);
-      await this.disk.flush();
-      this.publishUsage([id]);
+      if (this.disk.hasEntry(id)) {
+        this.disk.remove(id);
+        await this.disk.flush();
+        this.publishUsage([id]);
+      }
       return null;
     }
     this.pixels.set(id, pixel);
@@ -184,25 +178,29 @@ export class CoverCacheSession {
     return pixel;
   }
 
-  private async ensureDownloaded(id: string, displayOnly: boolean = false): Promise<void> {
+  private async fetchImage(id: string, displayOnly: boolean = false): Promise<ArrayBuffer | null> {
     let existing: CoverFetch | undefined = this.downloads.get(id);
     while (existing?.token.isCancelled) {
       await existing.completion;
       existing = this.downloads.get(id);
     }
     if (existing !== undefined) {
-      await existing.completion;
-      return;
+      return await existing.completion;
     }
     if (!this.isReady() || (displayOnly && !CoverCacheStore.hasCoverObservers(id)) ||
       this.disk.resolve(id, false) !== null) {
-      return;
+      return null;
+    }
+    if (displayOnly && !this.allowsDiskCache()) {
+      CoverCacheStore.publishCover(id);
+      return null;
     }
     const token: CancelToken = new CancelToken();
-    const completion: Promise<void> = this.download(id, token).catch((err: Error): void => {
+    const completion: Promise<ArrayBuffer | null> = this.download(id, token).catch((err: Error): null => {
       if (!token.isCancelled && this.isReady()) {
         Logger.warn('CoverCache', `download failed ${id}: ${err.message}`);
       }
+      return null;
     }).finally((): void => {
       this.downloads.delete(id);
       if (!token.isCancelled && this.isReady()) {
@@ -210,38 +208,37 @@ export class CoverCacheSession {
       }
     });
     this.downloads.set(id, { token, completion });
-    await completion;
+    return await completion;
   }
 
-  private async download(id: string, token: CancelToken): Promise<void> {
-    const auth: SavedAuth = this.scope.auth;
-    const name: string = this.disk.fileName(id);
-    const content: ArrayBuffer = await HttpTransport.requestBufferWithFallback({
-      buildUrl: (endpoint: EndpointType): string =>
-        AuthContext.buildMediaUrl('getCoverArt', ['id', id, 'size', String(DISK_IMAGE_SIZE)], auth, endpoint),
-      profile: 'binarySmall',
-      cancelToken: token
-    });
+  private async download(id: string, token: CancelToken): Promise<ArrayBuffer | null> {
+    const content: ArrayBuffer = await downloadCoverImage(id, this.scope.auth, token);
     if (token.isCancelled || !this.isReady() || content.byteLength === 0) {
-      return;
+      return null;
     }
-    const source: image.ImageSource = image.createImageSource(content);
     try {
-      const info: image.ImageInfo = await source.getImageInfo();
-      if (info.size.width <= 0 || info.size.height <= 0) {
-        return;
+      if (this.allowsDiskCache() && await hasCoverImageSize(content) &&
+        !token.isCancelled && this.isReady() && this.allowsDiskCache()) {
+        await this.saveImage(id, content);
       }
-    } finally {
-      await source.release();
+    } catch (err) {
+      Logger.warn('CoverCache', `save failed ${id}: ${(err as Error).message}`);
     }
-    if (token.isCancelled || !this.isReady()) {
-      return;
-    }
+    return !token.isCancelled && this.isReady() ? content : null;
+  }
+
+  private async saveImage(id: string, content: ArrayBuffer): Promise<void> {
+    const name: string = this.disk.fileName(id);
     CacheFileUtil.writeBufferAtomic(this.disk.path(name), content);
     this.disk.record(id, name, content.byteLength);
     const removed: string[] = this.evict();
     await this.disk.flush();
     this.publishUsage(removed.filter((removedId: string): boolean => removedId !== id));
+  }
+
+  private allowsDiskCache(): boolean {
+    return CacheAutoModeUtil.shouldAutoCacheNow(CoverCacheSettingsStore.getInstance().getAutoCacheMode(),
+      EndpointRouter.getNetworkType());
   }
 
   private evict(): string[] {

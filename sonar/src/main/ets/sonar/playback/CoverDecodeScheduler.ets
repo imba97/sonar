@@ -7,7 +7,7 @@ export enum CoverDecodePriority {
 }
 
 interface DecodeJob {
-  path: string;
+  input: string | ArrayBuffer;
   priority: CoverDecodePriority;
   resolve: (pixelMap: image.PixelMap | null) => void;
 }
@@ -17,20 +17,13 @@ const MAX_CONCURRENT: number = 2;
 
 export class CoverDecodeScheduler {
   private static readonly jobs: DecodeJob[] = [];
-  private static readonly inFlight: Map<string, Promise<image.PixelMap | null>> =
-    new Map<string, Promise<image.PixelMap | null>>();
   private static running: number = 0;
 
-  static schedule(path: string, priority: CoverDecodePriority): Promise<image.PixelMap | null> {
-    const existing: Promise<image.PixelMap | null> | undefined = CoverDecodeScheduler.inFlight.get(path);
-    if (existing !== undefined) {
-      return existing;
-    }
+  static schedule(input: string | ArrayBuffer, priority: CoverDecodePriority): Promise<image.PixelMap | null> {
     const promise: Promise<image.PixelMap | null> = new Promise((resolve) => {
-      CoverDecodeScheduler.jobs.push({ path: path, priority: priority, resolve: resolve });
+      CoverDecodeScheduler.jobs.push({ input, priority, resolve });
       CoverDecodeScheduler.jobs.sort((left: DecodeJob, right: DecodeJob) => left.priority - right.priority);
     });
-    CoverDecodeScheduler.inFlight.set(path, promise);
     void CoverDecodeScheduler.pump();
     return promise;
   }
@@ -42,16 +35,16 @@ export class CoverDecodeScheduler {
         return;
       }
       CoverDecodeScheduler.running++;
-      const pixel: image.PixelMap | null = await CoverDecodeScheduler.decode(job.path);
+      const pixel: image.PixelMap | null = await CoverDecodeScheduler.decode(job.input);
       CoverDecodeScheduler.running--;
-      CoverDecodeScheduler.inFlight.delete(job.path);
       job.resolve(pixel);
     }
   }
 
-  private static async decode(path: string): Promise<image.PixelMap | null> {
+  private static async decode(input: string | ArrayBuffer): Promise<image.PixelMap | null> {
     try {
-      const source: image.ImageSource = image.createImageSource(path);
+      const source: image.ImageSource = typeof input === 'string' ?
+        image.createImageSource(input) : image.createImageSource(input);
       try {
         return await source.createPixelMap({ desiredSize: { width: PIXEL_SIZE, height: PIXEL_SIZE } });
       } finally {

@@ -2,7 +2,6 @@ import { common } from '@kit.AbilityKit';
 import { image } from '@kit.ImageKit';
 import { AuthContext } from '../network/auth/AuthContext';
 import { MediaResourceService } from '../network/media/MediaResourceService';
-import { CacheAutoModeUtil } from '../cache/CacheAutoModeUtil';
 import { CoverCacheSettingsStore } from '../cache/CoverCacheSettingsStore';
 import { CoverCacheStore } from '../cache/CoverCacheStore';
 import { MediaCacheScope } from '../cache/MediaCacheScope';
@@ -90,11 +89,7 @@ export class CoverCache {
   }
 
   static maybeEnqueue(id: string): boolean {
-    const mode = CoverCacheSettingsStore.getInstance().getAutoCacheMode();
-    if (id.length > 0 && CacheAutoModeUtil.shouldAutoCacheNow(mode)) {
-      return CoverCache.current()?.enqueue(id) ?? false;
-    }
-    return false;
+    return id.length > 0 && (CoverCache.current()?.enqueue(id) ?? false);
   }
 
   static discardUnobservedCover(id: string): void {

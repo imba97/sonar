@@ -110,9 +110,9 @@ export class EndpointRouter {
     }
   }
 
-  static async validateRemoteReachable(auth: SavedAuth): Promise<void> {
+  static async validateRemoteReachable(auth: SavedAuth, cancelToken?: CancelToken): Promise<void> {
     const url: string = AuthContext.buildRestUrl('ping.view', [], auth, 'remote');
-    await HttpTransport.probeRest(url);
+    await HttpTransport.probeRest(url, cancelToken);
   }
 
   static handBackToRemote(reason: SwitchReason): void {

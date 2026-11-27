@@ -6,6 +6,7 @@ export struct AppTextInput {
   @Prop text: string = '';
   @Prop placeholder: string = '';
   @Prop isPassword: boolean = false;
+  @Prop isEnabled: boolean = true;
   @BuilderParam onValueChange: (value: string) => void;
 
   build() {
@@ -19,9 +20,10 @@ export struct AppTextInput {
         .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
         .placeholderColor(UiTokens.COLOR_TEXT_SECONDARY)
         .type(this.isPassword ? InputType.Password : InputType.Normal)
+        .enabled(this.isEnabled)
         .caretColor(UiTokens.COLOR_PRIMARY)
         .onChange((value: string) => {
-          if (this.onValueChange !== undefined) {
+          if (this.isEnabled && this.onValueChange !== undefined) {
             this.onValueChange(value);
           }
         })

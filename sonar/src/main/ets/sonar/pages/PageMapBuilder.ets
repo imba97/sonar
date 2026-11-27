@@ -67,10 +67,7 @@ function buildUnknownPage(name: string) {
 @Builder
 export function PageMap(name: string) {
   if (name === 'LoginPage') {
-    NavDestination() {
-      LoginPage()
-    }
-    .hideTitleBar(true)
+    LoginPage()
   } else if (name === 'AlbumDetailPage') {
     AlbumDetailPage()
   } else if (name === 'SongDetailPage') {

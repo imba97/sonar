@@ -11,6 +11,7 @@ import { PlaybackService } from '../playback/PlaybackService';
 import { PlaybackPipeline } from '../playback/pipeline/PlaybackPipeline';
 import { RecentPlayHistoryStore } from '../settings/RecentPlayHistoryStore';
 import { SubsonicApi } from '../network/api/SubsonicApi';
+import { CancelToken } from '../network/transport/CancelToken';
 
 export type AuthPhase = 'booting' | 'anonymous' | 'authenticated';
 
@@ -51,8 +52,11 @@ export class AuthSession {
     });
   }
 
-  static async signIn(auth: SavedAuth, password: string): Promise<void> {
+  static async signIn(auth: SavedAuth, password: string, cancelToken?: CancelToken): Promise<void> {
     return AuthSession.enqueueTransition(async (): Promise<void> => {
+      if (cancelToken?.isCancelled) {
+        return;
+      }
       const store: AuthStore = AuthStore.getInstance();
       const previous: SavedAuth | null = store.getCredentials();
       await store.save(auth, password);

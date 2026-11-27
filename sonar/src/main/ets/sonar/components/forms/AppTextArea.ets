@@ -10,6 +10,7 @@ export struct AppTextArea {
   @Prop placeholder: string = '';
   @Prop areaHeight: number = 120;
   @Prop readOnly: boolean = false;
+  @Prop isEnabled: boolean = true;
   @BuilderParam onValueChange: (value: string) => void;
 
   build() {
@@ -24,13 +25,14 @@ export struct AppTextArea {
         .fontColor(this.readOnly ? UiTokens.COLOR_TEXT_SECONDARY : UiTokens.COLOR_TEXT_PRIMARY)
         .placeholderColor(UiTokens.COLOR_TEXT_SECONDARY)
         .caretColor(UiTokens.COLOR_PRIMARY)
+        .enabled(this.isEnabled)
         .focusable(!this.readOnly)
         .enableKeyboardOnFocus(!this.readOnly)
         .selectionMenuHidden(this.readOnly)
         .copyOption(this.readOnly ? CopyOptions.None : CopyOptions.LocalDevice)
         .barState(this.readOnly ? BarState.Auto : BarState.Off)
         .onChange((value: string) => {
-          if (!this.readOnly && this.onValueChange !== undefined) {
+          if (this.isEnabled && !this.readOnly && this.onValueChange !== undefined) {
             this.onValueChange(value);
           }
         })

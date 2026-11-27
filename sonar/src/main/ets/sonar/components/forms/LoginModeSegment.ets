@@ -4,6 +4,7 @@ import { GlassSurfaceHelper } from '../../ui/material/GlassSurfaceHelper';
 @Component
 export struct LoginModeSegment {
   @Prop selectedIndex: number = 0;
+  @Prop isEnabled: boolean = true;
   @BuilderParam onSelect: (index: number) => void;
 
   @Builder
@@ -17,8 +18,9 @@ export struct LoginModeSegment {
       .padding({ top: 8, bottom: 8 })
       .borderRadius(10)
       .backgroundColor(this.selectedIndex === index ? UiTokens.COLOR_PRIMARY_SOFT_BG : Color.Transparent)
+      .enabled(this.isEnabled)
       .onClick(() => {
-        if (this.onSelect !== undefined) {
+        if (this.isEnabled && this.onSelect !== undefined) {
           this.onSelect(index);
         }
       })

@@ -2,9 +2,12 @@ import { SubsonicApiError } from '../api/SubsonicTypes';
 import { SubsonicApi } from '../network/api/SubsonicApi';
 import { SubsonicUrlUtil } from '../network/api/SubsonicUrlUtil';
 import { EndpointRouter } from '../network/routing/EndpointRouter';
+import { CancelToken } from '../network/transport/CancelToken';
 import { AuthStore, SavedAuth } from '../auth/AuthStore';
 import { AuthSession } from '../auth/AuthSession';
 import { ConfigCodecError, SonarConfigCodec } from '../settings/SonarConfigCodec';
+
+type LoginPhase = 'idle' | 'validating' | 'saving';
 
 @Observed
 export class LoginViewModel {
@@ -14,9 +17,21 @@ export class LoginViewModel {
   password: string = '';
   importBase64: string = '';
   importPassword: string = '';
-  isLoading: boolean = false;
+  phase: LoginPhase = 'idle';
   errorMessage: string = '';
   private rememberedLoaded: boolean = false;
+  private activeAttempt: CancelToken | null = null;
+
+  get isLoading(): boolean {
+    return this.phase !== 'idle';
+  }
+
+  cancelAttempt(): void {
+    const attempt: CancelToken | null = this.activeAttempt;
+    this.activeAttempt = null;
+    this.phase = 'idle';
+    attempt?.cancel();
+  }
 
   private static describeError(err: SubsonicApiError): string {
     switch (err.code) {
@@ -41,7 +56,11 @@ export class LoginViewModel {
     if (this.rememberedLoaded) {
       return;
     }
+    this.rememberedLoaded = true;
     const info = await AuthStore.getInstance().getRememberedLoginInfo();
+    if (this.isLoading) {
+      return;
+    }
     if (this.serverUrl.length === 0) {
       this.serverUrl = info.remoteServerUrl;
     }
@@ -54,13 +73,13 @@ export class LoginViewModel {
     if (this.password.length === 0) {
       this.password = info.password;
     }
-    this.rememberedLoaded = true;
   }
 
-  async submit(onSuccess: () => void): Promise<void> {
-    if (this.isLoading) {
-      return;
-    }
+  submit(onSuccess: () => void): Promise<void> {
+    return this.runAttempt((attempt: CancelToken): Promise<void> => this.validateAndSignIn(attempt, onSuccess));
+  }
+
+  private async validateAndSignIn(attempt: CancelToken, onSuccess: () => void): Promise<void> {
     const serverUrlInput: string = this.serverUrl.trim();
     const localServerUrlInput: string = this.localServerUrl.trim();
     const username: string = this.username.trim();
@@ -79,59 +98,65 @@ export class LoginViewModel {
       return;
     }
 
-    this.isLoading = true;
-    this.errorMessage = '';
-    try {
-      const serverUrl: string = SubsonicUrlUtil.normalizeServerUrl(serverUrlInput);
-      const localServerUrl: string | undefined = localServerUrlInput.length > 0 ?
-        SubsonicUrlUtil.normalizeServerUrl(localServerUrlInput) : undefined;
-      const loginAuth: SavedAuth =
-        await SubsonicApi.buildLoginAuth(serverUrl, localServerUrl, username, password);
-      await EndpointRouter.validateRemoteReachable(loginAuth);
-      loginAuth.activeEndpoint = 'remote';
-      await AuthSession.signIn(loginAuth, password);
+    const serverUrl: string = SubsonicUrlUtil.normalizeServerUrl(serverUrlInput);
+    const localServerUrl: string | undefined = localServerUrlInput.length > 0 ?
+      SubsonicUrlUtil.normalizeServerUrl(localServerUrlInput) : undefined;
+    const loginAuth: SavedAuth = await SubsonicApi.buildLoginAuth(serverUrl, localServerUrl, username, password);
+    if (attempt.isCancelled) {
+      return;
+    }
+    await EndpointRouter.validateRemoteReachable(loginAuth, attempt);
+    if (attempt.isCancelled) {
+      return;
+    }
+    this.phase = 'saving';
+    await AuthSession.signIn(loginAuth, password, attempt);
+    if (!attempt.isCancelled) {
       onSuccess();
-    } catch (err) {
-      if (err instanceof SubsonicApiError) {
-        this.errorMessage = LoginViewModel.describeError(err);
-      } else {
-        this.errorMessage = `登录失败: ${(err as Error).message}`;
-      }
-    } finally {
-      this.isLoading = false;
     }
   }
 
-  async importAndLogin(onTabSwitch: () => void, onSuccess: () => void): Promise<void> {
-    if (this.isLoading) {
-      return;
-    }
-    const base64Input: string = this.importBase64.trim();
-    if (base64Input.length === 0) {
-      this.errorMessage = '请输入配置内容';
-      return;
-    }
-    this.isLoading = true;
-    this.errorMessage = '';
-    try {
-      const payload = await SonarConfigCodec.importConfig(base64Input, this.importPassword);
+  importAndLogin(onDecoded: () => void, onSuccess: () => void): Promise<void> {
+    return this.runAttempt(async (attempt: CancelToken): Promise<void> => {
+      const payload = await SonarConfigCodec.importConfig(this.importBase64, this.importPassword);
+      if (attempt.isCancelled) {
+        return;
+      }
       this.serverUrl = payload.remoteServerUrl;
       this.localServerUrl = payload.localServerUrl;
       this.username = payload.username;
       this.password = payload.password;
-      onTabSwitch();
-      this.isLoading = false;
-      await this.submit(onSuccess);
+      onDecoded();
+      await this.validateAndSignIn(attempt, onSuccess);
+    });
+  }
+
+  private async runAttempt(work: (attempt: CancelToken) => Promise<void>): Promise<void> {
+    if (this.isLoading) {
+      return;
+    }
+    const attempt: CancelToken = new CancelToken();
+    this.activeAttempt = attempt;
+    this.phase = 'validating';
+    this.errorMessage = '';
+    try {
+      await work(attempt);
     } catch (err) {
+      if (attempt.isCancelled) {
+        return;
+      }
       if (err instanceof ConfigCodecError) {
         this.errorMessage = err.message;
       } else if (err instanceof SubsonicApiError) {
         this.errorMessage = LoginViewModel.describeError(err);
       } else {
-        this.errorMessage = `导入失败: ${(err as Error).message}`;
+        this.errorMessage = `登录失败: ${(err as Error).message}`;
       }
     } finally {
-      this.isLoading = false;
+      if (this.activeAttempt === attempt) {
+        this.activeAttempt = null;
+        this.phase = 'idle';
+      }
     }
   }
 }

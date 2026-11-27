@@ -1,9 +1,9 @@
 import { LoginViewModel } from '../viewmodel/LoginViewModel';
-import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppTextInput } from '../components/forms/AppTextInput';
 import { AppTextArea } from '../components/forms/AppTextArea';
 import { LoginModeSegment } from '../components/forms/LoginModeSegment';
 import { PrimaryButton } from '../components/buttons/PrimaryButton';
+import { SecondaryButton } from '../components/buttons/SecondaryButton';
 import { CardContainer } from '../components/layout/CardContainer';
 import { SonarPageLayout } from '../components/layout/SonarPageLayout';
 import { ImmersiveMaterialHelper } from '../ui/material/ImmersiveMaterialHelper';
@@ -14,8 +14,6 @@ import {
 } from '../ui/layout/SonarPageLayoutOptions';
 import { UiTokens } from '../ui/tokens/UiTokens';
 
-const DOMAIN = 0x0000;
-const TAG = 'Sonar.LoginPage';
 /** 服务器 Tab 四行输入 + 按钮高度，两 Tab 共用固定槽位避免切换抖动 */
 const LOGIN_FORM_BODY_MIN_HEIGHT: number = 292;
 
@@ -35,24 +33,40 @@ export struct LoginPage {
 
   aboutToAppear(): void {
     ImmersiveMaterialHelper.probeAndCache();
-    hilog.info(DOMAIN, TAG, 'LoginPage aboutToAppear');
     void this.vm.restoreRememberedInputs();
-    try {
-      hilog.info(DOMAIN, TAG, 'vm constructor returned ok, vm=%{public}o', typeof this.vm);
-    } catch (err) {
-      hilog.error(DOMAIN, TAG, 'vm access failed: %{public}s', (err as Error).message);
-    }
+  }
+
+  aboutToDisappear(): void {
+    this.vm.cancelAttempt();
   }
 
   private selectLoginTab(index: number): void {
+    if (this.loginTabIndex === index || this.vm.phase === 'saving') {
+      return;
+    }
+    this.vm.cancelAttempt();
     this.loginTabIndex = index;
     this.vm.errorMessage = '';
+  }
+
+  private finishLogin(): void {
+    AppStorage.setOrCreate<number>('rootTabIndex', 1);
+    this.appPathStack.clear();
+  }
+
+  private handleBack(): boolean {
+    if (this.vm.phase === 'saving') {
+      return true;
+    }
+    this.vm.cancelAttempt();
+    return false;
   }
 
   @LocalBuilder
   serverTabContent() {
     AppTextInput({
       text: this.vm.serverUrl,
+      isEnabled: !this.vm.isLoading,
       placeholder: '服务器地址 (例: https://navidrome.example.com)',
       onValueChange: (v: string) => {
         this.vm.serverUrl = v;
@@ -62,6 +76,7 @@ export struct LoginPage {
 
     AppTextInput({
       text: this.vm.localServerUrl,
+      isEnabled: !this.vm.isLoading,
       placeholder: '本地 URL (可选，例: http://192.168.1.10:4533)',
       onValueChange: (v: string) => {
         this.vm.localServerUrl = v;
@@ -71,6 +86,7 @@ export struct LoginPage {
 
     AppTextInput({
       text: this.vm.username,
+      isEnabled: !this.vm.isLoading,
       placeholder: '用户名',
       onValueChange: (v: string) => {
         this.vm.username = v;
@@ -80,6 +96,7 @@ export struct LoginPage {
 
     AppTextInput({
       text: this.vm.password,
+      isEnabled: !this.vm.isLoading,
       placeholder: '密码',
       isPassword: true,
       onValueChange: (v: string) => {
@@ -93,10 +110,7 @@ export struct LoginPage {
       loading: this.vm.isLoading,
       isEnabled: !this.vm.isLoading,
       onPressed: () => {
-        this.vm.submit(() => {
-          AppStorage.setOrCreate<number>('rootTabIndex', 1);
-          this.appPathStack.clear();
-        });
+        void this.vm.submit(() => this.finishLogin());
       }
     })
   }
@@ -111,6 +125,7 @@ export struct LoginPage {
 
     AppTextArea({
       text: this.vm.importBase64,
+      isEnabled: !this.vm.isLoading,
       placeholder: 'Base64 配置内容',
       areaHeight: 120,
       onValueChange: (v: string) => {
@@ -121,6 +136,7 @@ export struct LoginPage {
 
     AppTextInput({
       text: this.vm.importPassword,
+      isEnabled: !this.vm.isLoading,
       placeholder: '输入配置密码',
       isPassword: true,
       onValueChange: (v: string) => {
@@ -135,14 +151,9 @@ export struct LoginPage {
       isEnabled: this.vm.importBase64.trim().length > 0 && this.vm.importPassword.trim().length > 0 &&
         !this.vm.isLoading,
       onPressed: () => {
-        this.vm.importAndLogin(
-          () => {
-            this.selectLoginTab(0);
-          },
-          () => {
-            AppStorage.setOrCreate<number>('rootTabIndex', 1);
-            this.appPathStack.clear();
-          }
+        void this.vm.importAndLogin(
+          () => { this.loginTabIndex = 0; },
+          () => this.finishLogin()
         );
       }
     })
@@ -152,6 +163,7 @@ export struct LoginPage {
   buildLoginFormCard() {
     LoginModeSegment({
       selectedIndex: this.loginTabIndex,
+      isEnabled: this.vm.phase !== 'saving',
       onSelect: (index: number) => {
         this.selectLoginTab(index);
       }
@@ -170,7 +182,13 @@ export struct LoginPage {
     .alignItems(HorizontalAlign.Start)
     .justifyContent(FlexAlign.Start)
 
-    if (this.vm.errorMessage.length > 0) {
+    if (this.vm.phase === 'validating') {
+      SecondaryButton({
+        text: this.loginTabIndex === 0 ? '取消登录' : '取消导入',
+        onPressed: () => this.vm.cancelAttempt()
+      })
+        .margin({ top: 14 })
+    } else if (this.vm.errorMessage.length > 0) {
       Text(this.vm.errorMessage)
         .fontSize(13)
         .fontColor(UiTokens.COLOR_ERROR)
@@ -206,9 +224,13 @@ export struct LoginPage {
   }
 
   build() {
-    SonarPageLayout({
-      options: this.layoutOptions(),
-      content: this.buildLoginBody
-    })
+    NavDestination() {
+      SonarPageLayout({
+        options: this.layoutOptions(),
+        content: this.buildLoginBody
+      })
+    }
+    .hideTitleBar(true)
+    .onBackPressed((): boolean => this.handleBack())
   }
 }

@@ -62,11 +62,13 @@ export class PlaybackReporting {
     }
   }
 
-  onPositionChanged(positionMs: number): void {
+  onPositionChanged(positionMs: number): boolean {
     if (this.lastPositionMs !== undefined && positionMs > this.lastPositionMs) {
       this.listenedMs += positionMs - this.lastPositionMs;
       this.lastPositionMs = positionMs;
+      return true;
     }
+    return false;
   }
 
   onSeekCompleted(positionMs: number): void {

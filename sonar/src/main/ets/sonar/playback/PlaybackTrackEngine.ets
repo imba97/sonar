@@ -28,6 +28,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
   private lastPositionUpdate: number = 0;
   private generation: number = 0;
   private preparing: boolean = false;
+  private cachePending: boolean = false;
 
   constructor(queue: PlaybackQueue, player: PipelineOrchestrator, presentation: PlaybackPresentation,
     auth: SavedAuth, completed: (generation: number) => void) {
@@ -94,17 +95,17 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     this.presentation.publish();
     this.lastPositionUpdate = 0;
     PlaybackPipeline.onTrackStarted(song.id);
+    // The same song may already be downloading as the next track.
+    SongCache.cancelAutomaticDownload(song.id);
     SongCache.pin(song.id);
     this.reporting.bindSong(song);
+    this.cachePending = true;
     try {
       const isLocal: boolean = SongCache.resolveLocalPath(song.id) !== null;
       const startMs: number = this.queue.resumePositionMs;
       const promoted: boolean = !isLocal && startMs === 0 && await this.player.promoteStandbyToActive(song.id, autoPlay);
       if (!promoted) {
         await this.player.startTrack(new StreamResource(song.id, this.auth), track.durationMs, autoPlay, startMs);
-      }
-      if (this.player.getPhase() !== 'error') {
-        SongCache.enqueueAutoDownload(song.id);
       }
     } catch (err) {
       this.onError(`play failed: ${(err as Error).message}`);
@@ -231,7 +232,10 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     if (this.preparing || this.presentation.buffering) {
       return;
     }
-    this.reporting.onPositionChanged(positionMs);
+    if (this.reporting.onPositionChanged(positionMs) && this.cachePending) {
+      this.cachePending = false;
+      SongCache.enqueueAutoDownload(this.player.getActiveStreamResource()?.songId ?? '');
+    }
     const now: number = Date.now();
     if (now - this.lastPositionUpdate >= POSITION_PUBLISH_MS) {
       this.lastPositionUpdate = now;

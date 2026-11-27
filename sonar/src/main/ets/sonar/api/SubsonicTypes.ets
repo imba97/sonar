@@ -108,6 +108,8 @@ export interface RandomSongsResponse extends SubsonicEnvelope {
 
 export interface AlbumDetailRouteParam {
   albumId: string;
+  ownerServer: string;
+  ownerUsername: string;
 }
 
 export interface SongDetailRouteParam {

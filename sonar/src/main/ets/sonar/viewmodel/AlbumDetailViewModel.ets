@@ -10,17 +10,12 @@ export class AlbumDetailViewModel {
   readonly songRows: ListDataSource<Song> = new ListDataSource<Song>();
   isLoading: boolean = false;
   errorMessage: string = '';
-  authExpired: boolean = false;
   private readonly requests: ViewRequestGate = new ViewRequestGate();
 
   async load(albumId: string): Promise<void> {
     const request: ViewRequest = this.requests.begin();
     this.isLoading = true;
-    this.errorMessage = '';
-    this.authExpired = false;
-    this.album = null;
-    this.songs = [];
-    this.songRows.update(this.songs);
+    this.clearResult();
     try {
       const resp = await SubsonicApi.getAlbum(albumId, request.token);
       if (this.requests.isCurrent(request)) {
@@ -30,7 +25,6 @@ export class AlbumDetailViewModel {
       }
     } catch (err) {
       await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
-        this.authExpired = failure.expired;
         this.errorMessage = failure.message;
       });
     } finally {
@@ -40,8 +34,20 @@ export class AlbumDetailViewModel {
     }
   }
 
+  reset(): void {
+    this.cancelLoad();
+    this.clearResult();
+  }
+
   cancelLoad(): void {
     this.requests.cancel();
     this.isLoading = false;
+  }
+
+  private clearResult(): void {
+    this.errorMessage = '';
+    this.album = null;
+    this.songs = [];
+    this.songRows.update(this.songs);
   }
 }

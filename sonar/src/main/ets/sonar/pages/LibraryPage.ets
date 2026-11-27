@@ -1,6 +1,7 @@
 import { LibraryViewModel } from '../viewmodel/LibraryViewModel';
 import { Album, AlbumDetailRouteParam } from '../api/SubsonicTypes';
 import { AuthPhase } from '../auth/AuthSession';
+import { AuthStore, SavedAuth } from '../auth/AuthStore';
 import { SuccessButton } from '../components/buttons/SuccessButton';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { EmptyState } from '../components/feedback/EmptyState';
@@ -63,6 +64,19 @@ export struct LibraryPage {
 
   private showToast(message: string): void {
     ToastUtil.show(this, message, 1600);
+  }
+
+  private openAlbumDetails(albumId: string): void {
+    const owner: SavedAuth | null = AuthStore.getInstance().getCredentials();
+    if (this.authPhase !== 'authenticated' || owner === null || albumId.trim().length === 0) {
+      return;
+    }
+    const route: AlbumDetailRouteParam = {
+      albumId,
+      ownerServer: owner.remoteServerUrl,
+      ownerUsername: owner.username
+    };
+    this.appPathStack.pushPathByName('AlbumDetailPage', route);
   }
 
   private async playAllAlbum(album: Album): Promise<void> {
@@ -172,10 +186,7 @@ export struct LibraryPage {
               })
             }
             .margin({ bottom: LibraryGridLayout.mainAxisItemGap() })
-            .onClick(() => {
-              const routeParam: AlbumDetailRouteParam = { albumId: album.id };
-              this.appPathStack.pushPathByName('AlbumDetailPage', routeParam);
-            })
+            .onClick(() => this.openAlbumDetails(album.id))
           }, (album: Album, index: number) => `${album.id}_${index}`)
         }
       }

@@ -1,7 +1,10 @@
 import { AlbumDetailRouteParam } from '../api/SubsonicTypes';
+import { AuthPhase } from '../auth/AuthSession';
+import { AuthStore, SavedAuth } from '../auth/AuthStore';
 import { AlbumDetailViewModel } from '../viewmodel/AlbumDetailViewModel';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { ErrorState } from '../components/feedback/ErrorState';
+import { EmptyState } from '../components/feedback/EmptyState';
 import { MoreMenuIconButton } from '../components/buttons/MoreMenuIconButton';
 import { CachedCoverImage } from '../components/lists/CachedCoverImage';
 import { MusicListView } from '../components/lists/MusicListView';
@@ -13,11 +16,11 @@ import { ImmersivePageOffsets } from '../ui/layout/ImmersivePageOffsets';
 
 @Component
 export struct AlbumDetailPage {
-  @Consume('appPathStack') appPathStack: NavPathStack;
   @State vm: AlbumDetailViewModel = new AlbumDetailViewModel();
+  @StorageProp('authPhase') @Watch('onAuthSnapshotChanged') private authPhase: AuthPhase = 'booting';
   @StorageProp('topRectHeight') private topInset: number = 0;
   @StorageProp('bottomRectHeight') private bottomInset: number = 0;
-  @State private albumId: string = '';
+  @State private route: AlbumDetailRouteParam | null = null;
   @State private _playAllLoading: boolean = false;
   private readonly scroller: Scroller = new Scroller();
 
@@ -48,7 +51,7 @@ export struct AlbumDetailPage {
   }
 
   private async appendAlbumToPlaylist(): Promise<void> {
-    if (this.vm.album === null) {
+    if (!this.belongsToActiveAccount(this.route) || this.vm.album === null || this.vm.songs.length === 0) {
       return;
     }
     const title: string = this.vm.album.title ?? this.vm.album.name ?? '专辑';
@@ -66,38 +69,53 @@ export struct AlbumDetailPage {
   }
 
   private async playAllAlbum(): Promise<void> {
-    if (this.vm.album === null || this._playAllLoading) {
+    if (!this.belongsToActiveAccount(this.route) || this.vm.album === null || this.vm.songs.length === 0 ||
+      this._playAllLoading) {
       return;
     }
     this._playAllLoading = true;
     try {
       const coverArt: string = this.vm.album.coverArt ?? '';
       await PlaybackService.playQueue(this.vm.songs, 0, coverArt);
-      PlaybackService.setPlaybackMode('listLoop');
+      if (this.belongsToActiveAccount(this.route)) {
+        PlaybackService.setPlaybackMode('listLoop');
+      }
     } catch (err) {
       const message: string = (err as Error).message;
-      if (message === 'EMPTY_ALBUM') {
-        this.showToast('暂无曲目');
-      } else {
-        this.showToast(message.length > 0 ? message : '加载专辑失败');
-      }
+      this.showToast(message.length > 0 ? message : '播放专辑失败');
     } finally {
       this._playAllLoading = false;
     }
   }
 
-  async aboutToAppear(): Promise<void> {
-    const currentIndex: number = this.appPathStack.size() - 1;
-    const rawParam: Object | undefined =
-      currentIndex >= 0 ? this.appPathStack.getParamByIndex(currentIndex) as Object : undefined;
-    const routeParam: AlbumDetailRouteParam | undefined =
-      rawParam as AlbumDetailRouteParam | undefined;
-    if (routeParam === undefined || routeParam.albumId === undefined || routeParam.albumId.length === 0) {
-      this.vm.errorMessage = '缺少专辑参数，无法加载详情';
+  private belongsToActiveAccount(route: AlbumDetailRouteParam | null): boolean {
+    const owner: SavedAuth | null = AuthStore.getInstance().getCredentials();
+    return this.authPhase === 'authenticated' && route !== null && owner !== null &&
+      route.ownerServer === owner.remoteServerUrl && route.ownerUsername === owner.username;
+  }
+
+  private onAuthSnapshotChanged(): void {
+    if (this.route !== null && !this.belongsToActiveAccount(this.route)) {
+      this.route = null;
+      this.vm.reset();
+    }
+  }
+
+  private openDestination(context: NavDestinationContext): void {
+    const route: AlbumDetailRouteParam | null = (context.pathInfo.param as AlbumDetailRouteParam | undefined) ?? null;
+    if (route === null || typeof route.albumId !== 'string' || route.albumId.trim().length === 0 ||
+      !this.belongsToActiveAccount(route)) {
       return;
     }
-    this.albumId = routeParam.albumId;
-    await this.vm.load(this.albumId);
+    this.route = route;
+    this.loadAlbum();
+  }
+
+  private loadAlbum(): void {
+    const route: AlbumDetailRouteParam | null = this.route;
+    if (route !== null && this.belongsToActiveAccount(route) && !this.vm.isLoading) {
+      void this.vm.load(route.albumId);
+    }
   }
 
   aboutToDisappear(): void {
@@ -123,7 +141,9 @@ export struct AlbumDetailPage {
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
         }
-        this.buildAlbumCoverMenu()
+        if (this.vm.songs.length > 0) {
+          this.buildAlbumCoverMenu()
+        }
       }
       .width(180)
       .height(180)
@@ -150,44 +170,65 @@ export struct AlbumDetailPage {
   @LocalBuilder
   buildListHeader() {
     Column() {
-      if (!this.vm.isLoading && this.vm.album !== null) {
-        this.buildAlbumHeader()
-      }
+      this.buildAlbumHeader()
     }
     .width('100%')
     .padding({ top: ImmersivePageOffsets.secondaryContentTopPadding(this.topInset, 'hero') })
-    .margin({ bottom: this.vm.album === null ? 0 : UiTokens.SECTION_GAP })
+    .margin({ bottom: UiTokens.SECTION_GAP })
+  }
+
+  @LocalBuilder
+  buildEmptyAlbum() {
+    EmptyState({ icon: '', title: '暂无曲目' })
   }
 
   @LocalBuilder
   buildStatus() {
-    if (this.vm.isLoading) {
+    if (this.route === null) {
+      EmptyState({ icon: '', title: '专辑详情不可用' })
+    } else if (this.vm.isLoading) {
       LoadingState({ message: '正在加载专辑详情…' })
-    } else if (this.vm.errorMessage.length > 0 || this.vm.album === null) {
+    } else {
       ErrorState({
         message: this.vm.errorMessage.length > 0 ? this.vm.errorMessage : '专辑详情加载失败',
-        onRetryPress: () => {
-          void this.vm.load(this.albumId);
-        }
+        onRetryPress: () => this.loadAlbum()
       })
     }
   }
 
   @LocalBuilder
   buildDestinationContent() {
-    MusicListView({
-      songs: this.vm.songs,
-      dataSource: this.vm.songRows,
-      scroller: this.scroller,
-      header: this.buildListHeader,
-      emptyContent: this.buildStatus,
-      albumCoverArtId: this.vm.album?.coverArt ?? '',
-      bottomOffset: ImmersivePageOffsets.secondaryContentEnd(this.bottomInset) + 16
+    Column() {
+      if (this.route !== null && this.vm.album !== null) {
+        MusicListView({
+          songs: this.vm.songs,
+          dataSource: this.vm.songRows,
+          scroller: this.scroller,
+          header: this.buildListHeader,
+          emptyContent: this.buildEmptyAlbum,
+          albumCoverArtId: this.vm.album?.coverArt ?? '',
+          bottomOffset: ImmersivePageOffsets.secondaryContentEnd(this.bottomInset) + 16
+        })
+      } else {
+        Column() {
+          this.buildStatus()
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .padding({
+          top: ImmersivePageOffsets.secondaryContentTopPadding(this.topInset, 'hero'),
+          bottom: ImmersivePageOffsets.secondaryContentEnd(this.bottomInset),
+          left: UiTokens.PAGE_HORIZONTAL_PADDING,
+          right: UiTokens.PAGE_HORIZONTAL_PADDING
+        })
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .linearGradient({
+      angle: 160,
+      colors: [[UiTokens.COLOR_BG_GRADIENT_TOP, 0], [UiTokens.COLOR_BG_GRADIENT_BOTTOM, 1]]
     })
-      .linearGradient({
-        angle: 160,
-        colors: [[UiTokens.COLOR_BG_GRADIENT_TOP, 0], [UiTokens.COLOR_BG_GRADIENT_BOTTOM, 1]]
-      })
   }
 
   build() {
@@ -195,7 +236,8 @@ export struct AlbumDetailPage {
       title: '专辑',
       contentOwnsScroll: true,
       scroller: this.scroller,
-      content: this.buildDestinationContent
+      content: this.buildDestinationContent,
+      onDestinationReady: (context: NavDestinationContext): void => this.openDestination(context)
     })
   }
 }

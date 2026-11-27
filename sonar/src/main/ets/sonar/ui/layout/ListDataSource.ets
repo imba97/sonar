@@ -26,11 +26,25 @@ export class ListDataSource<T> implements IDataSource {
     const count: number = items.length - firstAdded;
     this.items = items;
     if (!appendOnly || count > 0) {
-      const operation: DataOperation = appendOnly ?
-        { type: DataOperationType.ADD, index: firstAdded, count: count } : { type: DataOperationType.RELOAD };
-      for (const listener of this.listeners) {
-        listener.onDatasetChange([operation]);
-      }
+      this.notify(appendOnly ? { type: DataOperationType.ADD, index: firstAdded, count: count } :
+        { type: DataOperationType.RELOAD });
+    }
+  }
+
+  removeAt(index: number): T[] {
+    if (index < 0 || index >= this.items.length) {
+      return this.items;
+    }
+    const items: T[] = this.items.slice();
+    items.splice(index, 1);
+    this.items = items;
+    this.notify({ type: DataOperationType.DELETE, index: index });
+    return items;
+  }
+
+  private notify(operation: DataOperation): void {
+    for (const listener of this.listeners) {
+      listener.onDatasetChange([operation]);
     }
   }
 }

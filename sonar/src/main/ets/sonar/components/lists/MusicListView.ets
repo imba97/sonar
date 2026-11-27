@@ -41,8 +41,14 @@ export struct MusicListView {
     return this.albumCoverArtId;
   }
 
-  private playAt(index: number): void {
-    void PlaybackService.playQueue(this.dataSource.items, index, this.albumCoverArtId).catch((): void => {
+  private playSong(song: Song, index: number): void {
+    const songs: Song[] = this.dataSource.items;
+    const currentIndex: number = songs[index]?.id === song.id ? index :
+      songs.findIndex((item: Song): boolean => item.id === song.id);
+    if (currentIndex < 0) {
+      return;
+    }
+    void PlaybackService.playQueue(songs, currentIndex, this.albumCoverArtId).catch((): void => {
       ToastUtil.show(this, '播放失败，请重试');
     });
   }
@@ -70,18 +76,19 @@ export struct MusicListView {
                   coverArtId: this.coverArtFor(song),
                   showRemoveFromRecent: this.showRemoveFromRecent,
                   onPlay: () => {
-                    this.playAt(index);
+                    this.playSong(song, index);
                   },
                   onRemoveFromRecent: this.onRemoveFromRecent
                 })
 
-                if (index < this.songs.length - 1) {
+                if (this.showRemoveFromRecent ? song.id !== this.songs[this.songs.length - 1]?.id :
+                  index < this.songs.length - 1) {
                   buildSongDivider()
                 }
               }
               .width('100%')
             }
-          }, (song: Song, index: number) => `${song.id}_${index}`)
+          }, (song: Song, index: number) => this.showRemoveFromRecent ? song.id : `${song.id}_${index}`)
         }
       }
 
@@ -96,6 +103,7 @@ export struct MusicListView {
     .padding({ left: UiTokens.PAGE_HORIZONTAL_PADDING, right: UiTokens.PAGE_HORIZONTAL_PADDING })
     .contentEndOffset(this.bottomOffset)
     .cachedCount(6)
+    .maintainVisibleContentPosition(this.showRemoveFromRecent)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
     .onDidScroll(() => {

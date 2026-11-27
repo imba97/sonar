@@ -172,7 +172,7 @@ export class MusicViewModel {
           this.errorMessage = failure.message;
           this.hasMore = false;
         } else {
-          this.loadMoreFailed = true;
+          this.loadMoreFailed = this.hasMore;
         }
       });
     } finally {
@@ -183,10 +183,14 @@ export class MusicViewModel {
   }
 
   private async loadPage(request: ViewRequest, kind: MusicListKind, offset: number): Promise<void> {
-    const page: MusicListPage = kind === 'recent' ?
-      await MusicListSource.recentPage(this.recentPlays, offset, request) :
+    const recentPlays: RecentPlayEntry[] = this.recentPlays;
+    let page: MusicListPage = kind === 'recent' ?
+      await MusicListSource.recentPage(recentPlays, offset, request) :
       await MusicListSource.albumPage(kind, offset, request);
     if (this.requests.isCurrent(request)) {
+      if (kind === 'recent' && recentPlays !== this.recentPlays) {
+        page = this.adjustRecentPage(page, recentPlays);
+      }
       const replacePartial: boolean = this.songs.length > this.confirmedSongCount;
       const previous: Song[] = replacePartial ? this.songs.slice(0, this.confirmedSongCount) : this.songs;
       const songs: Song[] = offset === 0 ? page.songs : MusicListSource.merge(previous, page.songs);
@@ -198,6 +202,20 @@ export class MusicViewModel {
         this.confirmedSongCount = songs.length;
       }
     }
+  }
+
+  private adjustRecentPage(page: MusicListPage, snapshot: RecentPlayEntry[]): MusicListPage {
+    // 读取期间可能有移除操作，按仍存在的记录计算已经扫描过的范围。
+    const retainedIds: Set<string> = new Set(this.recentPlays.map((entry: RecentPlayEntry): string => entry.songId));
+    const nextOffset: number = snapshot.slice(0, page.nextOffset)
+      .filter((entry: RecentPlayEntry): boolean => retainedIds.has(entry.songId)).length;
+    const hasMore: boolean = nextOffset < this.recentPlays.length;
+    return {
+      songs: page.songs.filter((song: Song): boolean => retainedIds.has(song.id)),
+      nextOffset: nextOffset,
+      hasMore: hasMore,
+      retryRequired: hasMore && page.retryRequired === true
+    };
   }
 
   private updateSongs(songs: Song[], appendOnly: boolean = false): void {
@@ -212,8 +230,29 @@ export class MusicViewModel {
       return 'skipped';
     }
     if (result === 'removed' && this.kind === 'recent' && !this.isSearchMode) {
-      await this.loadFirst('');
+      this.removeRecentRow(songId);
     }
-    return auth === AuthStore.getInstance().getCredentials() ? result : 'skipped';
+    return result;
+  }
+
+  private removeRecentRow(songId: string): void {
+    const historyIndex: number = this.recentPlays.findIndex((entry: RecentPlayEntry): boolean => entry.songId === songId);
+    if (historyIndex >= 0) {
+      this.recentPlays = this.recentPlays.filter((entry: RecentPlayEntry): boolean => entry.songId !== songId);
+      if (historyIndex < this.offset) {
+        this.offset--;
+      }
+      if (this.offset >= this.recentPlays.length) {
+        this.hasMore = false;
+        this.loadMoreFailed = false;
+      }
+    }
+    const rowIndex: number = this.songs.findIndex((song: Song): boolean => song.id === songId);
+    if (rowIndex >= 0) {
+      if (rowIndex < this.confirmedSongCount) {
+        this.confirmedSongCount--;
+      }
+      this.songs = this.songRows.removeAt(rowIndex);
+    }
   }
 }

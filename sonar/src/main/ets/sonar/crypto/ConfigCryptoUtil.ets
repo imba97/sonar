@@ -1,5 +1,5 @@
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
-import { buffer } from '@kit.ArkTS';
+import { buffer, util } from '@kit.ArkTS';
 
 const PBKDF2_ITERATIONS: number = 10000;
 const KEY_SIZE_BYTES: number = 16;
@@ -11,11 +11,6 @@ export interface ConfigEncryptedBlob {
   iv: Uint8Array;
   tag: Uint8Array;
   cipher: Uint8Array;
-}
-
-function stringToUtf8Bytes(str: string): Uint8Array {
-  const encoded: buffer.Buffer = buffer.from(str, 'utf-8');
-  return new Uint8Array(encoded.buffer, encoded.byteOffset, encoded.length);
 }
 
 function generateRandomBytes(len: number): Uint8Array {
@@ -158,7 +153,7 @@ export class ConfigCryptoUtil {
   }
 
   static utf8ToBytes(str: string): Uint8Array {
-    return stringToUtf8Bytes(str);
+    return str.length === 0 ? new Uint8Array(0) : new util.TextEncoder().encodeInto(str);
   }
 
   static bytesToUtf8(bytes: Uint8Array): string {

@@ -1,4 +1,4 @@
-import { buffer } from '@kit.ArkTS';
+import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 
 export class CacheFileUtil {
@@ -48,9 +48,9 @@ export class CacheFileUtil {
   }
 
   static writeTextAtomic(path: string, text: string): void {
-    const encoded: buffer.Buffer = buffer.from(text, 'utf-8');
-    CacheFileUtil.writeAtomic(path, path + '.tmp',
-      encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.length));
+    const encoded: ArrayBuffer = text.length === 0 ? new ArrayBuffer(0) :
+      new util.TextEncoder().encodeInto(text).buffer as ArrayBuffer;
+    CacheFileUtil.writeAtomic(path, path + '.tmp', encoded);
   }
 
   static writeBufferAtomic(path: string, content: ArrayBuffer): void {

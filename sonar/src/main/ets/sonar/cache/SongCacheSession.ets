@@ -20,6 +20,7 @@ interface SongDownload {
   id: string;
   token: CancelToken;
   manual: ManualDownload | null;
+  committing: boolean;
 }
 
 interface ManualDownload {
@@ -104,7 +105,8 @@ export class SongCacheSession {
       active.manual = request;
     } else {
       this.manualRequests.set(id, request);
-      this.schedule(id);
+      this.schedule(id, true);
+      this.yieldAutomaticDownload();
     }
     return { state: 'queued', completion };
   }
@@ -114,9 +116,19 @@ export class SongCacheSession {
     return active?.id === id && !active.token.isCancelled ? active : null;
   }
 
-  private schedule(id: string): void {
-    if (this.queue.enqueue(id)) {
+  private schedule(id: string, prioritize: boolean = false): void {
+    if (this.queue.enqueue(id, prioritize)) {
       void this.queue.process((next: string): Promise<void> => this.process(next));
+    }
+  }
+
+  private yieldAutomaticDownload(): void {
+    const active: SongDownload | null = this.activeDownload;
+    if (active !== null && active.manual === null && !active.token.isCancelled && !active.committing) {
+      active.token.cancel();
+      if (this.canAutoDownload()) {
+        this.schedule(active.id);
+      }
     }
   }
 
@@ -128,7 +140,7 @@ export class SongCacheSession {
     } else if (this.resolve(id, false) !== null) {
       manual?.settle('completed');
     } else if (manual !== null || this.canAutoDownload()) {
-      const download: SongDownload = { id, token: new CancelToken(), manual };
+      const download: SongDownload = { id, token: new CancelToken(), manual, committing: false };
       this.activeDownload = download;
       let outcome: SongDownloadOutcome = 'failed';
       try {
@@ -226,6 +238,7 @@ export class SongCacheSession {
         CacheFileUtil.removeIfExists(path);
         return 'cacheFull';
       }
+      download.committing = true;
       this.disk.record(id, name, size);
       const evicted: string[] = this.disk.evict(limit, this.pinnedId);
       await this.disk.flush();

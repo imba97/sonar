@@ -6,8 +6,9 @@ interface DownloadDrain {
   finish: () => void;
 }
 
-/** 按入队顺序分配空闲下载名额，默认串行。 */
+/** 优先任务先出队，同一优先级按入队顺序分配名额。 */
 export class CacheDownloadQueue {
+  private readonly prioritized: Set<string> = new Set();
   private readonly pending: Set<string> = new Set();
   private readonly concurrency: number;
   private activeDrain: DownloadDrain | null = null;
@@ -18,8 +19,16 @@ export class CacheDownloadQueue {
     this.concurrency = concurrency > 1 ? Math.floor(concurrency) : 1;
   }
 
-  enqueue(id: string): boolean {
-    if (id.length === 0 || this.pending.has(id)) {
+  enqueue(id: string, prioritize: boolean = false): boolean {
+    if (id.length === 0 || this.prioritized.has(id)) {
+      return false;
+    }
+    if (prioritize) {
+      this.pending.delete(id);
+      this.prioritized.add(id);
+      return true;
+    }
+    if (this.pending.has(id)) {
       return false;
     }
     this.pending.add(id);
@@ -27,10 +36,12 @@ export class CacheDownloadQueue {
   }
 
   remove(id: string): void {
+    this.prioritized.delete(id);
     this.pending.delete(id);
   }
 
   async clear(): Promise<void> {
+    this.prioritized.clear();
     this.pending.clear();
     await this.activeDrain?.completion;
   }
@@ -61,12 +72,13 @@ export class CacheDownloadQueue {
       return;
     }
     while (this.running < this.concurrency) {
-      const next: IteratorResult<string> = this.pending.values().next();
+      const prioritized: IteratorResult<string> = this.prioritized.values().next();
+      const next: IteratorResult<string> = prioritized.done ? this.pending.values().next() : prioritized;
       if (next.done) {
         break;
       }
       const id: string = next.value;
-      this.pending.delete(id);
+      this.remove(id);
       this.running++;
       void this.run(id, drain);
     }

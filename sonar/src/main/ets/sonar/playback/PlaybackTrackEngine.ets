@@ -42,6 +42,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
       orchestrator: player,
       openStream: (id: string) => new StreamResource(id, auth),
       enqueueDownload: (id: string): void => SongCache.enqueueAutoDownload(id),
+      cancelDownload: (id: string): void => SongCache.cancelAutomaticDownload(id),
       isComplete: (id: string): boolean => SongCache.isComplete(id),
       shouldAutoCacheNow: (): boolean => SongCache.shouldAutoCacheNow(),
       isStandbyCapable: (): boolean => PreloadDeviceCapability.isStandbyCapable()
@@ -60,13 +61,14 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
   async prepare(track: NowPlayingTrack | null): Promise<void> {
     this.generation++;
     this.preparing = true;
+    this.preload.retainForSelection(track?.id ?? '');
     this.finishTrack();
     this.reporting.stopPlaying();
     if (track !== null) {
       this.presentation.showPreview(track);
     }
     const activeId: string = this.player.getActiveStreamResource()?.songId ?? '';
-    if (activeId.length > 0) {
+    if (activeId.length > 0 && activeId !== track?.id) {
       SongCache.cancelAutomaticDownload(activeId);
     }
     SongCache.unpin();
@@ -117,7 +119,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     } catch (err) {
       this.onError(`play failed: ${(err as Error).message}`);
     } finally {
-      this.preload.reset();
+      this.preload.finishSelection(song.id);
     }
   }
 
@@ -231,7 +233,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     if (now - this.lastPositionUpdate >= POSITION_PUBLISH_MS) {
       this.lastPositionUpdate = now;
       this.presentation.publish();
-      this.evaluatePreload();
+      this.refreshPreload();
     }
   }
 
@@ -241,14 +243,14 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
       this.lastPositionUpdate = Date.now();
       this.presentation.updateFrozenPosition(positionMs);
       this.presentation.publish();
-      this.evaluatePreload();
+      this.refreshPreload();
     }
   }
 
   onDurationChanged(_durationMs: number): void {
     if (!this.preparing) {
       this.presentation.publish();
-      this.evaluatePreload();
+      this.refreshPreload();
     }
   }
 
@@ -278,19 +280,18 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     void this.reporting.complete(this.player.getDurationMs());
   }
 
-  private evaluatePreload(): void {
-    const song: Song | null = this.queue.current();
-    const next: Song | null = this.queue.at(this.queue.next(false).index);
+  refreshPreload(): void {
+    const song: Song | null = this.preparing || !this.hasStream() ? null : this.queue.current();
+    const next: Song | null = song === null ? null : this.queue.at(this.queue.next(false).index);
     if (song === null || next === null) {
       return;
     }
-    const timing = resolvePreloadRemainingMs(this.presentation.positionMs(), this.player.getDurationMs(),
+    const remainingMs: number = resolvePreloadRemainingMs(this.presentation.positionMs(), this.player.getDurationMs(),
       this.presentation.snapshot.track?.durationMs ?? 0, song.duration);
     this.preload.onProgressTick({
       currentSongId: song.id,
       nextSong: next,
-      remainingMs: timing.remainingMs,
-      durationMs: timing.durationMs,
+      remainingMs,
       phase: this.presentation.phase,
       endpoint: EndpointRouter.getActiveEndpoint()
     });

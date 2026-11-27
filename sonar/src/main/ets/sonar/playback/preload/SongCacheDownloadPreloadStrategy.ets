@@ -5,7 +5,7 @@ export class SongCacheDownloadPreloadStrategy implements NextTrackPreloadStrateg
   readonly name: string = 'download';
 
   canApply(ctx: PreloadContext, deps: PreloadDeps): boolean {
-    if (deps.isComplete(ctx.nextSong.id)) {
+    if (ctx.nextSong.id === ctx.currentSongId || deps.isComplete(ctx.nextSong.id)) {
       return false;
     }
     return deps.shouldAutoCacheNow();
@@ -16,6 +16,7 @@ export class SongCacheDownloadPreloadStrategy implements NextTrackPreloadStrateg
     return { kind: 'download', songId: ctx.nextSong.id };
   }
 
-  cancel(_handle: PreloadHandle, _deps: PreloadDeps): void {
+  cancel(handle: PreloadHandle, deps: PreloadDeps): void {
+    deps.cancelDownload(handle.songId);
   }
 }

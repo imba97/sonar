@@ -11,7 +11,6 @@ export interface PreloadContext {
   currentSongId: string;
   nextSong: Song;
   remainingMs: number;
-  durationMs: number;
   phase: PlaybackPhase;
   endpoint: EndpointType;
 }
@@ -25,18 +24,13 @@ export interface PreloadHandle {
   streamResource?: StreamResource;
 }
 
-export interface PreloadTiming {
-  durationMs: number;
-  remainingMs: number;
-}
-
 /** 从当前曲 metadata / sink / 队列 duration 推算 remainingMs */
 export function resolvePreloadRemainingMs(
   positionMs: number,
   orchestratorDurationMs: number,
   snapshotTrackDurationMs: number,
   queueSongDurationSec: number
-): PreloadTiming {
+): number {
   let durationMs: number = orchestratorDurationMs;
   if (durationMs <= 0 && snapshotTrackDurationMs > 0) {
     durationMs = snapshotTrackDurationMs;
@@ -44,14 +38,5 @@ export function resolvePreloadRemainingMs(
   if (durationMs <= 0 && queueSongDurationSec > 0) {
     durationMs = queueSongDurationSec * 1000;
   }
-  if (durationMs <= 0) {
-    const empty: PreloadTiming = { durationMs: 0, remainingMs: 0 };
-    return empty;
-  }
-  let remainingMs: number = durationMs - positionMs;
-  if (remainingMs < 0) {
-    remainingMs = 0;
-  }
-  const timing: PreloadTiming = { durationMs: durationMs, remainingMs: remainingMs };
-  return timing;
+  return durationMs > 0 ? Math.max(0, durationMs - positionMs) : 0;
 }

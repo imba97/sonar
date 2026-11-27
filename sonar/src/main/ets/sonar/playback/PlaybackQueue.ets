@@ -19,9 +19,11 @@ export class PlaybackQueue {
   private nextPlan: PlaybackNavResult | null = null;
   private albumCoverId: string = '';
   private readonly persistence: PlaylistPersistence;
+  private readonly onChanged?: () => void;
 
-  constructor(persistence: PlaylistPersistence) {
+  constructor(persistence: PlaylistPersistence, onChanged?: () => void) {
     this.persistence = persistence;
+    this.onChanged = onChanged;
   }
 
   get length(): number { return this.entries.length; }
@@ -142,6 +144,7 @@ export class PlaybackQueue {
     if (this.mode !== mode) {
       this.mode = mode;
       this.resetOrder();
+      this.onChanged?.();
     }
     return this.mode;
   }
@@ -249,6 +252,7 @@ export class PlaybackQueue {
     if (save) {
       this.persistence.scheduleSave(this.entries, this.index, this.albumCoverId);
     }
+    this.onChanged?.();
   }
 
   private static createEntry(song: Song): PlaylistEntry {

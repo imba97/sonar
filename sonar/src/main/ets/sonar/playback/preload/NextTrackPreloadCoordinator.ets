@@ -22,16 +22,16 @@ export class NextTrackPreloadCoordinator {
   }
 
   onProgressTick(context: PreloadContext): void {
+    const next: string = context.nextSong.id;
+    if (next !== this.nextSongId) {
+      this.reset(context.currentSongId);
+      this.nextSongId = next;
+    }
     if (context.phase !== 'playing') {
       return;
     }
-    const next: string = context.nextSong.id;
-    if (next !== this.nextSongId) {
-      this.reset();
-      this.nextSongId = next;
-    }
     if (context.remainingMs > NEXT_PRELOAD_REMAINING_MS || this.deps.isComplete(next)) {
-      this.cancelStreaming();
+      this.cancelHandles(false);
       this.standbyFailed = false;
       return;
     }
@@ -47,15 +47,27 @@ export class NextTrackPreloadCoordinator {
     }
   }
 
-  reset(): void {
-    this.cancelStreaming();
+  retainForSelection(songId: string): void {
+    if (this.nextSongId !== songId) {
+      this.reset();
+    }
+  }
+
+  finishSelection(songId: string): void {
+    if (this.nextSongId === songId) {
+      this.reset(songId);
+    }
+  }
+
+  reset(keepDownloadFor: string = ''): void {
+    this.cancelHandles(true, keepDownloadFor);
     this.handles.clear();
     this.nextSongId = '';
     this.standbyFailed = false;
   }
 
   onEndpointChanged(): void {
-    this.cancelStreaming();
+    this.cancelHandles(false);
     this.standbyFailed = false;
   }
 
@@ -66,10 +78,10 @@ export class NextTrackPreloadCoordinator {
     }
   }
 
-  private cancelStreaming(): void {
+  private cancelHandles(includeDownloads: boolean, keepDownloadFor: string = ''): void {
     for (const strategy of this.strategies) {
       const handle: PreloadHandle | undefined = this.handles.get(strategy.name);
-      if (handle !== undefined && handle.kind !== 'download') {
+      if (handle !== undefined && (handle.kind !== 'download' || (includeDownloads && handle.songId !== keepDownloadFor))) {
         strategy.cancel(handle, this.deps);
         this.handles.delete(strategy.name);
       }

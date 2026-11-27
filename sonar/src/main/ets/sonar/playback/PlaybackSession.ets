@@ -39,7 +39,7 @@ export class PlaybackSession {
     this.albums = new PlaybackAlbumRequests(this.lifetime, (): boolean => scope.isCurrent());
     this.mediaCenter = mediaCenter;
     this.persistence = new PlaylistPersistence(context, scope.key);
-    this.queue = new PlaybackQueue(this.persistence);
+    this.queue = new PlaybackQueue(this.persistence, (): void => this.engine.refreshPreload());
     const player: PipelineOrchestrator = new PipelineOrchestrator();
     this.presentation = new PlaybackPresentation(this.queue, player);
     this.engine = new PlaybackTrackEngine(this.queue, player, this.presentation, scope.auth,

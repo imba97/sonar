@@ -6,6 +6,7 @@ export interface PreloadDeps {
   orchestrator: PipelineOrchestrator;
   openStream: (songId: string) => StreamResource;
   enqueueDownload: (songId: string) => void;
+  cancelDownload: (songId: string) => void;
   isComplete: (songId: string) => boolean;
   shouldAutoCacheNow: () => boolean;
   isStandbyCapable: () => boolean;

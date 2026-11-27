@@ -160,8 +160,7 @@ export class PlaybackSession {
         this.queue.remove(index);
         return;
       }
-      const nextIndex: number = Math.min(index + 1, this.queue.length - 1);
-      const next: Song | null = nextIndex === index ? this.queue.at(index - 1) : this.queue.at(nextIndex);
+      const next: Song | null = this.queue.at(this.queue.replacementIndex());
       const preview: NowPlayingTrack | null = next === null ? null : this.preview(next);
       await this.engine.prepare(preview);
       if (this.isUsable()) {

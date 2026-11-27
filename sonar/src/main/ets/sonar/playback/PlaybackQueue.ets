@@ -9,6 +9,7 @@ import { ShuffleController } from './ShuffleController';
 export class PlaybackQueue {
   private static nextEntryId: number = 0;
   private entries: PlaylistEntry[] = [];
+  private playNextIds: number[] = [];
   private index: number = -1;
   private mode: PlaybackMode = 'listLoop';
   private order: number[] = [];
@@ -50,16 +51,18 @@ export class PlaybackQueue {
 
   replace(songs: Song[], index: number, coverArtId: string): void {
     this.entries = songs.map(PlaybackQueue.createEntry);
+    this.playNextIds = [];
     this.index = index;
     this.albumCoverId = coverArtId;
     this.resetOrder();
     this.publish();
   }
 
-  select(index: number): void {
+  select(index: number, cursorHint: number = -1): void {
     this.index = index;
+    this.consumePlayNext(this.entries[index]?.id);
     if (this.mode === 'random') {
-      const cursor: number = this.order.indexOf(index);
+      const cursor: number = this.order[cursorHint] === index ? cursorHint : this.order.indexOf(index);
       if (cursor >= 0) {
         this.cursor = cursor;
       } else {
@@ -71,7 +74,9 @@ export class PlaybackQueue {
 
   insertNext(song: Song): void {
     const index: number = Math.max(this.index + 1, 0);
-    this.entries = this.entries.slice(0, index).concat(PlaybackQueue.createEntry(song), this.entries.slice(index));
+    const entry: PlaylistEntry = PlaybackQueue.createEntry(song);
+    this.entries = this.entries.slice(0, index).concat(entry, this.entries.slice(index));
+    this.playNextIds.push(entry.id);
     if (this.order.length > 0) {
       this.order = ShuffleController.remapAfterInsert(this.order, index, this.cursor);
     }
@@ -101,21 +106,31 @@ export class PlaybackQueue {
   }
 
   remove(index: number): void {
-    if (this.at(index) === null) {
+    const entry: PlaylistEntry | undefined = this.entries[index];
+    if (entry === undefined) {
       return;
     }
     const removingCurrent: boolean = this.index === index;
+    const selected: number = removingCurrent ? this.replacementIndex() : this.index;
     this.entries = this.entries.slice(0, index).concat(this.entries.slice(index + 1));
-    if (this.index > index || this.index >= this.entries.length) {
-      this.index--;
-    }
+    this.index = selected > index ? selected - 1 : selected;
+    this.consumePlayNext(entry.id);
     if (removingCurrent || this.index < 0) {
+      this.consumePlayNext(this.entries[this.index]?.id);
       this.resetOrder();
     } else if (this.order.length > 0) {
       this.order = ShuffleController.remapAfterRemove(this.order, index);
       this.cursor = this.order.indexOf(this.index);
     }
     this.publish();
+  }
+
+  replacementIndex(): number {
+    const next: number = this.playNextIndex();
+    if (next >= 0) {
+      return next;
+    }
+    return this.index + 1 < this.length ? this.index + 1 : this.index - 1;
   }
 
   setMode(mode: PlaybackMode): PlaybackMode {
@@ -139,7 +154,8 @@ export class PlaybackQueue {
     if (!manual && this.nextPlan !== null) {
       return this.nextPlan;
     }
-    const plan: PlaybackNavResult =
+    const next: number = this.playNextIndex();
+    const plan: PlaybackNavResult = next >= 0 ? this.planPlayNext(next) :
       resolveNextPlayback(this.length, this.index, this.mode, manual, this.order, this.cursor);
     if (!manual) {
       this.nextPlan = plan;
@@ -155,21 +171,50 @@ export class PlaybackQueue {
   }
 
   advance(plan: PlaybackNavResult): void {
-    this.index = plan.index;
-    if (plan.reshuffleOrder !== null) {
+    if (this.mode === 'random' && plan.reshuffleOrder !== null) {
       this.order = plan.reshuffleOrder;
     }
-    this.cursor = plan.shuffleCursor;
-    this.publish();
+    this.select(plan.index, plan.shuffleCursor);
   }
 
   clearDisplay(): void {
     this.entries = [];
+    this.playNextIds = [];
     this.index = -1;
     this.mode = 'listLoop';
     this.albumCoverId = '';
     this.resetOrder();
     this.publish(false);
+  }
+
+  private playNextIndex(): number {
+    const id: number | undefined = this.playNextIds[this.playNextIds.length - 1];
+    return id === undefined ? -1 : this.indexOfEntry(id);
+  }
+
+  private consumePlayNext(id: number | undefined): void {
+    if (id === undefined) {
+      return;
+    }
+    const position: number = this.playNextIds.indexOf(id);
+    if (position >= 0) {
+      this.playNextIds.splice(position, 1);
+    }
+  }
+
+  private planPlayNext(index: number): PlaybackNavResult {
+    if (this.mode !== 'random') {
+      return { index, shuffleCursor: 0, reshuffleOrder: null };
+    }
+    if (this.order[this.cursor + 1] === index) {
+      return { index, shuffleCursor: this.cursor + 1, reshuffleOrder: null };
+    }
+    const order: number[] = this.order.length > 0 ? this.order.slice() :
+      ShuffleController.buildShuffleOrder(this.length, this.index);
+    order.splice(order.indexOf(index), 1);
+    const cursor: number = order.indexOf(this.index) + 1;
+    order.splice(cursor, 0, index);
+    return { index, shuffleCursor: cursor, reshuffleOrder: order };
   }
 
   private resetOrder(): void {

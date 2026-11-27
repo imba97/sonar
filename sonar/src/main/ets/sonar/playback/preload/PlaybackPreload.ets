@@ -2,7 +2,6 @@ import { Song } from '../../api/SubsonicTypes';
 import { SavedAuth } from '../../auth/AuthStore';
 import { SongCache } from '../../cache/SongCache';
 import { StreamResource } from '../../network/media/StreamResource';
-import { EndpointRouter } from '../../network/routing/EndpointRouter';
 import { PlaybackPresentation } from '../PlaybackPresentation';
 import { PlaybackQueue } from '../PlaybackQueue';
 import { PipelineOrchestrator } from '../pipeline/PipelineOrchestrator';
@@ -12,8 +11,11 @@ import { PreloadDeviceCapability } from './PreloadDeviceCapability';
 
 export function createPlaybackPreload(player: PipelineOrchestrator, auth: SavedAuth): NextTrackPreloadCoordinator {
   return new NextTrackPreloadCoordinator({
-    orchestrator: player,
     openStream: (id: string) => new StreamResource(id, auth),
+    prepareStandby: (resource: StreamResource, durationMs: number): void => {
+      void player.prepareStandby(resource, durationMs);
+    },
+    cancelStandby: (resource: StreamResource): void => { void player.cancelStandby(resource); },
     enqueueDownload: (id: string): void => SongCache.enqueueAutoDownload(id),
     cancelDownload: (id: string): void => SongCache.cancelAutomaticDownload(id),
     isComplete: (id: string): boolean => SongCache.isComplete(id),
@@ -27,6 +29,7 @@ export function refreshPlaybackPreload(preload: NextTrackPreloadCoordinator, que
   const song: Song | null = queue.current();
   const next: Song | null = song === null ? null : queue.at(queue.next(false).index);
   if (song === null || next === null) {
+    preload.reset(song?.id ?? '');
     return;
   }
   const remainingMs: number = resolvePreloadRemainingMs(presentation.positionMs(), player.getDurationMs(),
@@ -35,7 +38,6 @@ export function refreshPlaybackPreload(preload: NextTrackPreloadCoordinator, que
     currentSongId: song.id,
     nextSong: next,
     remainingMs,
-    phase: presentation.phase,
-    endpoint: EndpointRouter.getActiveEndpoint()
+    phase: presentation.phase
   });
 }

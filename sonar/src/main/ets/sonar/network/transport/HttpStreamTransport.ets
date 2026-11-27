@@ -71,7 +71,7 @@ export async function streamHttp(opts: StreamRequest): Promise<Record<string, st
       }
     }
   });
-  // Warmup can cancel from inside onDataReceive. Let the callback return before cancelling the request.
+  // A chunk handler can cancel the request. Wait for the native callback to return.
   const cancel = (): void => {
     setTimeout((): void => {
       if (!finished) {

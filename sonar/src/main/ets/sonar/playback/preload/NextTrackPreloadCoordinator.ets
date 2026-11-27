@@ -1,19 +1,30 @@
 import { Logger } from '../../common/Logger';
 import { StreamResource } from '../../network/media/StreamResource';
-import { NextTrackPreloadStrategy, PreloadDeps } from './NextTrackPreloadStrategy';
-import { NEXT_PRELOAD_REMAINING_MS, PreloadContext, PreloadHandle } from './NextTrackPreloadTypes';
-import { PlayerStandbyPreloadStrategy } from './PlayerStandbyPreloadStrategy';
-import { SongCacheDownloadPreloadStrategy } from './SongCacheDownloadPreloadStrategy';
-import { StreamWarmupPreloadStrategy } from './StreamWarmupPreloadStrategy';
+import { NEXT_PRELOAD_REMAINING_MS, PreloadContext } from './NextTrackPreloadTypes';
+
+export interface PreloadDeps {
+  openStream: (songId: string) => StreamResource;
+  prepareStandby: (resource: StreamResource, durationMs: number) => void;
+  cancelStandby: (resource: StreamResource) => void;
+  enqueueDownload: (songId: string) => void;
+  cancelDownload: (songId: string) => void;
+  isComplete: (songId: string) => boolean;
+  shouldAutoCacheNow: () => boolean;
+  isStandbyCapable: () => boolean;
+}
+
+interface StandbyPreload {
+  kind: 'standby';
+  resource: StreamResource;
+}
+
+interface DownloadPreload {
+  kind: 'download';
+}
 
 export class NextTrackPreloadCoordinator {
   private readonly deps: PreloadDeps;
-  private readonly strategies: NextTrackPreloadStrategy[] = [
-    new SongCacheDownloadPreloadStrategy(),
-    new PlayerStandbyPreloadStrategy(),
-    new StreamWarmupPreloadStrategy()
-  ];
-  private readonly handles: Map<string, PreloadHandle> = new Map<string, PreloadHandle>();
+  private active: StandbyPreload | DownloadPreload | null = null;
   private nextSongId: string = '';
   private standbyFailed: boolean = false;
 
@@ -27,23 +38,28 @@ export class NextTrackPreloadCoordinator {
       this.reset(context.currentSongId);
       this.nextSongId = next;
     }
-    if (context.phase !== 'playing') {
-      return;
+    if (this.active?.kind === 'download' && !this.deps.shouldAutoCacheNow()) {
+      this.cancelActive();
     }
     if (context.remainingMs > NEXT_PRELOAD_REMAINING_MS || this.deps.isComplete(next)) {
-      this.cancelHandles(false);
+      this.cancelActive();
       this.standbyFailed = false;
       return;
     }
-    if (context.remainingMs <= 0) {
+    if (context.phase !== 'playing' || context.remainingMs <= 0 || this.active !== null) {
       return;
     }
-    for (const strategy of this.strategies) {
-      if (!this.handles.has(strategy.name) && !(strategy.name === 'standby' && this.standbyFailed) &&
-        strategy.canApply(context, this.deps)) {
-        this.handles.set(strategy.name, strategy.start(context, this.deps));
-        Logger.debug('NextTrackPreloadCoordinator', `started strategy=${strategy.name} songId=${next}`);
-      }
+    if (!this.standbyFailed && this.deps.isStandbyCapable()) {
+      const resource: StreamResource = this.deps.openStream(next);
+      const durationMs: number = context.nextSong.duration > 0 ? context.nextSong.duration * 1000 : 0;
+      this.active = { kind: 'standby', resource };
+      this.deps.prepareStandby(resource, durationMs);
+    } else if (next !== context.currentSongId && this.deps.shouldAutoCacheNow()) {
+      this.active = { kind: 'download' };
+      this.deps.enqueueDownload(next);
+    }
+    if (this.active !== null) {
+      Logger.debug('NextTrackPreload', `started strategy=${this.active.kind} songId=${next}`);
     }
   }
 
@@ -60,31 +76,32 @@ export class NextTrackPreloadCoordinator {
   }
 
   reset(keepDownloadFor: string = ''): void {
-    this.cancelHandles(true, keepDownloadFor);
-    this.handles.clear();
+    this.cancelActive(keepDownloadFor);
     this.nextSongId = '';
     this.standbyFailed = false;
   }
 
   onEndpointChanged(): void {
-    this.cancelHandles(false);
+    if (this.active?.kind === 'standby' || !this.deps.shouldAutoCacheNow()) {
+      this.cancelActive();
+    }
     this.standbyFailed = false;
   }
 
   handleStandbyPrepareFailed(resource: StreamResource): void {
-    if (this.handles.get('standby')?.streamResource === resource) {
-      this.handles.delete('standby');
+    if (this.active?.kind === 'standby' && this.active.resource === resource) {
+      this.active = null;
       this.standbyFailed = true;
     }
   }
 
-  private cancelHandles(includeDownloads: boolean, keepDownloadFor: string = ''): void {
-    for (const strategy of this.strategies) {
-      const handle: PreloadHandle | undefined = this.handles.get(strategy.name);
-      if (handle !== undefined && (handle.kind !== 'download' || (includeDownloads && handle.songId !== keepDownloadFor))) {
-        strategy.cancel(handle, this.deps);
-        this.handles.delete(strategy.name);
-      }
+  private cancelActive(keepDownloadFor: string = ''): void {
+    const active: StandbyPreload | DownloadPreload | null = this.active;
+    this.active = null;
+    if (active?.kind === 'standby') {
+      this.deps.cancelStandby(active.resource);
+    } else if (active?.kind === 'download' && this.nextSongId !== keepDownloadFor) {
+      this.deps.cancelDownload(this.nextSongId);
     }
   }
 }

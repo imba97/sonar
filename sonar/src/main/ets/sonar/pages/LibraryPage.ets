@@ -32,7 +32,6 @@ export struct LibraryPage {
   @State vm: LibraryViewModel = new LibraryViewModel();
   @State private _searchKeyword: string = '';
   @State private _gridColumns: number = UiTokens.LIBRARY_GRID_MIN_COLUMNS;
-  @State private _playAllLoading: boolean = false;
 
   private updateGridColumnsByWidth(widthVp: number): void {
     const nextColumns: number = LibraryGridLayout.resolveColumns(widthVp);
@@ -67,13 +66,8 @@ export struct LibraryPage {
   }
 
   private async playAllAlbum(album: Album): Promise<void> {
-    if (this._playAllLoading) {
-      return;
-    }
-    this._playAllLoading = true;
     try {
       await PlaybackService.playAlbumAll(album);
-      PlaybackService.setPlaybackMode('listLoop');
     } catch (err) {
       const message: string = (err as Error).message;
       if (message === 'EMPTY_ALBUM') {
@@ -81,8 +75,6 @@ export struct LibraryPage {
       } else {
         this.showToast(message.length > 0 ? message : '加载专辑失败');
       }
-    } finally {
-      this._playAllLoading = false;
     }
   }
 

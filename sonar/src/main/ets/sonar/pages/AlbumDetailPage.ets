@@ -51,9 +51,9 @@ export struct AlbumDetailPage {
     if (this.vm.album === null) {
       return;
     }
+    const title: string = this.vm.album.title ?? this.vm.album.name ?? '专辑';
     try {
-      const added: number = await PlaybackService.appendAlbumToPlaylist(this.vm.album.id);
-      const title: string = this.vm.album.title ?? this.vm.album.name ?? '专辑';
+      const added: number = await PlaybackService.appendToPlaylist(this.vm.songs);
       if (added > 0) {
         this.showToast(`已添加 ${added} 首到播放列表：${title}`);
       } else {

@@ -1,15 +1,15 @@
 import { common } from '@kit.AbilityKit';
-import { Album, Song } from '../api/SubsonicTypes';
+import { Album, AlbumDetailContainer, Song } from '../api/SubsonicTypes';
 import { CoverCacheStore } from '../cache/CoverCacheStore';
 import { SongCache } from '../cache/SongCache';
 import { SongCacheStore } from '../cache/SongCacheStore';
 import { MediaCacheScope } from '../cache/MediaCacheScope';
 import { Logger } from '../common/Logger';
-import { SubsonicApi } from '../network/api/SubsonicApi';
 import { CancelToken } from '../network/transport/CancelToken';
 import { BackgroundPlayback } from './BackgroundPlayback';
 import { CoverCache } from './CoverCache';
 import { MediaCenter } from './MediaCenter';
+import { PlaybackAlbumRequests } from './PlaybackAlbumRequests';
 import { PlaybackNavResult } from './PlaybackModeResolver';
 import { PlaybackPresentation } from './PlaybackPresentation';
 import { PlaybackQueue } from './PlaybackQueue';
@@ -30,11 +30,13 @@ export class PlaybackSession {
   private readonly engine: PlaybackTrackEngine;
   private readonly mediaCenter: MediaCenter;
   private readonly lifetime: CancelToken = new CancelToken();
+  private readonly albums: PlaybackAlbumRequests;
   private operations: Promise<void> = Promise.resolve();
 
   constructor(context: common.UIAbilityContext, scope: MediaCacheScope, mediaCenter: MediaCenter) {
     this.context = context;
     this.scope = scope;
+    this.albums = new PlaybackAlbumRequests(this.lifetime, (): boolean => scope.isCurrent());
     this.mediaCenter = mediaCenter;
     this.persistence = new PlaylistPersistence(context, scope.key);
     this.queue = new PlaybackQueue(this.persistence);
@@ -110,18 +112,20 @@ export class PlaybackSession {
   }
 
   playQueue(songs: Song[], index: number, coverArtId: string): Promise<void> {
-    return this.run((): Promise<void> => this.replaceAndPlay(songs, index, coverArtId));
+    return this.runPlayback((): Promise<void> => this.replaceAndPlay(songs, index, coverArtId));
   }
 
   playAlbumAll(album: Album): Promise<void> {
-    return this.run(async (): Promise<void> => {
-      const response = await SubsonicApi.getAlbum(album.id, this.lifetime);
-      const songs: Song[] = response.album.song ?? [];
-      if (songs.length === 0) {
-        throw new Error('EMPTY_ALBUM');
-      }
-      await this.replaceAndPlay(songs, 0, album.coverArt ?? response.album.coverArt ?? '');
-    });
+    return this.albums.play(album.id, (loaded: AlbumDetailContainer, token: CancelToken): Promise<void> =>
+      this.run(async (): Promise<void> => {
+        if (token.isCancelled) {
+          return;
+        }
+        if (loaded.song.length === 0) {
+          throw new Error('EMPTY_ALBUM');
+        }
+        await this.replaceAndPlay(loaded.song, 0, album.coverArt ?? loaded.coverArt ?? '', 'listLoop');
+      }));
   }
 
   enqueueNext(song: Song): Promise<void> {
@@ -139,14 +143,11 @@ export class PlaybackSession {
   }
 
   appendAlbumToPlaylist(albumId: string): Promise<number> {
-    return this.runCommand(async (): Promise<number> => {
-      const response = await SubsonicApi.getAlbum(albumId, this.lifetime);
-      return this.isUsable() ? this.queue.append(response.album.song ?? []) : 0;
-    }, 0);
+    return this.albums.append(albumId, (songs: Song[]): Promise<number> => this.appendToPlaylist(songs));
   }
 
   playFromPlaylistIndex(index: number): Promise<void> {
-    return this.run((): Promise<void> => this.selectAndPlay(index));
+    return this.runPlayback((): Promise<void> => this.selectAndPlay(index));
   }
 
   removeFromPlaylist(index: number): Promise<void> {
@@ -167,15 +168,15 @@ export class PlaybackSession {
   }
 
   playNext(manual: boolean): Promise<void> {
-    return this.run((): Promise<void> => this.advance(this.queue.next(manual)));
+    return this.runPlayback((): Promise<void> => this.advance(this.queue.next(manual)));
   }
 
   playPrevious(): Promise<void> {
-    return this.run((): Promise<void> => this.advance(this.queue.previous()));
+    return this.runPlayback((): Promise<void> => this.advance(this.queue.previous()));
   }
 
   toggle(): Promise<void> {
-    return this.run((): Promise<void> => this.engine.isPlaying() ? this.engine.pause() : this.playAvailable());
+    return this.runPlayback((): Promise<void> => this.engine.isPlaying() ? this.engine.pause() : this.playAvailable());
   }
 
   seekTo(positionMs: number): Promise<void> {
@@ -195,11 +196,11 @@ export class PlaybackSession {
   }
 
   private play(): Promise<void> {
-    return this.run((): Promise<void> => this.playAvailable());
+    return this.runPlayback((): Promise<void> => this.playAvailable());
   }
 
   private pause(): Promise<void> {
-    return this.run((): Promise<void> => this.engine.isPlaying() ? this.engine.pause() : Promise.resolve());
+    return this.runPlayback((): Promise<void> => this.engine.isPlaying() ? this.engine.pause() : Promise.resolve());
   }
 
   private async playAvailable(): Promise<void> {
@@ -210,13 +211,16 @@ export class PlaybackSession {
     }
   }
 
-  private async replaceAndPlay(songs: Song[], index: number, coverArtId: string): Promise<void> {
+  private async replaceAndPlay(songs: Song[], index: number, coverArtId: string, mode?: PlaybackMode): Promise<void> {
     if (songs.length === 0 || !this.isUsable()) {
       return;
     }
     const safe: number = Number.isInteger(index) && index >= 0 && index < songs.length ? index : 0;
     await this.engine.prepare(buildNowPlayingTrack(songs[safe], coverArtId));
     if (this.isUsable()) {
+      if (mode !== undefined) {
+        this.queue.setMode(mode);
+      }
       this.queue.replace(songs, safe, coverArtId);
       await this.engine.startSelected();
     }
@@ -264,6 +268,11 @@ export class PlaybackSession {
 
   private run(work: () => Promise<void>): Promise<void> {
     return this.runCommand(work, undefined);
+  }
+
+  private runPlayback(work: () => Promise<void>): Promise<void> {
+    this.albums.cancelPlay();
+    return this.run(work);
   }
 
   private runCommand<T>(work: () => Promise<T>, fallback: T): Promise<T> {

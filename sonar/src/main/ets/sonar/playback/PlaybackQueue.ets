@@ -49,6 +49,16 @@ export class PlaybackQueue {
       this.entries = saved.songs.map(PlaybackQueue.createEntry);
       this.index = saved.currentIndex;
       this.albumCoverId = saved.albumCoverArtId;
+      this.mode = saved.mode;
+      this.playNextIds = saved.playNextIndices.map((index: number): number => this.entries[index].id);
+      const savedCursor: number = saved.shuffleOrder.indexOf(this.index);
+      if (savedCursor >= 0) {
+        this.clearAdjacentRounds();
+        this.order = saved.shuffleOrder;
+        this.cursor = savedCursor;
+      } else {
+        this.resetOrder();
+      }
     }
     this.publish(false);
   }
@@ -80,7 +90,7 @@ export class PlaybackQueue {
     const index: number = Math.max(this.index + 1, 0);
     const entry: PlaylistEntry = PlaybackQueue.createEntry(song);
     this.entries = this.entries.slice(0, index).concat(entry, this.entries.slice(index));
-    this.playNextIds.push(entry.id);
+    this.playNextIds = this.playNextIds.concat(entry.id);
     if (this.order.length > 0) {
       this.order = ShuffleController.remapAfterInsert(this.order, index, this.cursor);
     }
@@ -100,9 +110,8 @@ export class PlaybackQueue {
     }
     if (additions.length > 0) {
       if (this.order.length > 0) {
-        for (let i: number = 0; i < additions.length; i++) {
-          this.order.push(this.entries.length + i);
-        }
+        this.order = this.order.concat(additions.map((_entry: PlaylistEntry, index: number): number =>
+          this.entries.length + index));
       }
       this.entries = this.entries.concat(additions);
       this.clearAdjacentRounds();
@@ -144,6 +153,7 @@ export class PlaybackQueue {
     if (this.mode !== mode) {
       this.mode = mode;
       this.resetOrder();
+      this.scheduleSave();
       this.onChanged?.();
     }
     return this.mode;
@@ -214,7 +224,7 @@ export class PlaybackQueue {
     }
     const position: number = this.playNextIds.indexOf(id);
     if (position >= 0) {
-      this.playNextIds.splice(position, 1);
+      this.playNextIds = this.playNextIds.slice(0, position).concat(this.playNextIds.slice(position + 1));
     }
   }
 
@@ -250,9 +260,16 @@ export class PlaybackQueue {
     this.nextPlan = null;
     PlaylistStore.publish(new PlaylistSnapshot(this.entries, this.index));
     if (save) {
-      this.persistence.scheduleSave(this.entries, this.index, this.albumCoverId);
+      this.scheduleSave();
     }
     this.onChanged?.();
+  }
+
+  private scheduleSave(): void {
+    this.persistence.scheduleSave({
+      entries: this.entries, currentIndex: this.index, albumCoverArtId: this.albumCoverId,
+      mode: this.mode, shuffleOrder: this.order, playNextIds: this.playNextIds
+    });
   }
 
   private static createEntry(song: Song): PlaylistEntry {

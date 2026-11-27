@@ -3,20 +3,26 @@ import { preferences } from '@kit.ArkData';
 import { Song } from '../api/SubsonicTypes';
 import { Logger } from '../common/Logger';
 import { PlaylistEntry } from './PlaylistSnapshot';
+import { PlaybackMode } from './PlaybackSnapshot';
 
 const STORE_NAME: string = 'sonar_playlist';
 const SAVE_DELAY_MS: number = 400;
 
-export interface StoredPlaylist {
-  songs: Song[];
+interface StoredPlaylistNavigation {
   currentIndex: number;
   albumCoverArtId: string;
+  mode: PlaybackMode;
+  shuffleOrder: number[];
 }
 
-interface PendingPlaylist {
+export interface StoredPlaylist extends StoredPlaylistNavigation {
+  songs: Song[];
+  playNextIndices: number[];
+}
+
+interface PendingPlaylist extends StoredPlaylistNavigation {
   entries: PlaylistEntry[];
-  currentIndex: number;
-  albumCoverArtId: string;
+  playNextIds: number[];
 }
 
 export class PlaylistPersistence {
@@ -47,31 +53,36 @@ export class PlaylistPersistence {
         return null;
       }
       const songs: Song[] = [];
-      let currentIndex: number = -1;
+      const indexMap: Map<number, number> = new Map<number, number>();
       for (let index: number = 0; index < stored.songs.length; index++) {
         const song: Song = stored.songs[index];
         if (!song || typeof song.id !== 'string' || song.id.length === 0 || typeof song.title !== 'string') {
           continue;
         }
-        if (index === stored.currentIndex) {
-          currentIndex = songs.length;
-        }
+        indexMap.set(index, songs.length);
         songs.push(song);
       }
+      const currentIndex: number = indexMap.get(stored.currentIndex) ?? -1;
       const albumCoverArtId: string = typeof stored.albumCoverArtId === 'string' ? stored.albumCoverArtId : '';
-      return { songs, currentIndex, albumCoverArtId };
+      const mode: PlaybackMode = stored.mode === 'random' || stored.mode === 'singleLoop' ? stored.mode : 'listLoop';
+      const shuffleOrder: number[] = mode === 'random' ? this.remapIndices(stored.shuffleOrder, indexMap) : [];
+      const playNextIndices: number[] = this.remapIndices(stored.playNextIndices, indexMap, currentIndex);
+      return {
+        songs, currentIndex, albumCoverArtId, mode, playNextIndices,
+        shuffleOrder: shuffleOrder.length === songs.length ? shuffleOrder : []
+      };
     } catch (err) {
       Logger.warn('PlaylistPersistence', `load failed: ${(err as Error).message}`);
       return null;
     }
   }
 
-  scheduleSave(entries: PlaylistEntry[], currentIndex: number, albumCoverArtId: string): void {
+  scheduleSave(snapshot: PendingPlaylist): void {
     if (this.closed) {
       return;
     }
-    // Queue mutations replace the array, so this retains a consistent snapshot for the debounce.
-    this.latest = { entries, currentIndex, albumCoverArtId };
+    // Queue mutations replace the arrays, so the debounce retains a consistent snapshot.
+    this.latest = snapshot;
     this.cancelTimer();
     this.timer = setTimeout((): void => {
       void this.flushPending();
@@ -112,7 +123,10 @@ export class PlaylistPersistence {
       const stored: StoredPlaylist = {
         songs: snapshot.entries.map((entry: PlaylistEntry): Song => entry.song),
         currentIndex: snapshot.currentIndex,
-        albumCoverArtId: snapshot.albumCoverArtId
+        albumCoverArtId: snapshot.albumCoverArtId,
+        mode: snapshot.mode,
+        shuffleOrder: snapshot.shuffleOrder,
+        playNextIndices: this.resolvePlayNextIndices(snapshot)
       };
       await store.put(this.key, JSON.stringify(stored));
       await store.flush();
@@ -122,6 +136,29 @@ export class PlaylistPersistence {
         this.queued = null;
       }
     });
+  }
+
+  private resolvePlayNextIndices(snapshot: PendingPlaylist): number[] {
+    if (snapshot.playNextIds.length === 0) {
+      return [];
+    }
+    const indexMap: Map<number, number> = new Map<number, number>();
+    snapshot.entries.forEach((entry: PlaylistEntry, index: number): void => { indexMap.set(entry.id, index); });
+    return this.remapIndices(snapshot.playNextIds, indexMap);
+  }
+
+  private remapIndices(indices: number[], indexMap: Map<number, number>, skip: number = -1): number[] {
+    if (!Array.isArray(indices)) {
+      return [];
+    }
+    const seen: Set<number> = new Set<number>();
+    for (const value of indices) {
+      const index: number | undefined = indexMap.get(value);
+      if (index !== undefined && index !== skip) {
+        seen.add(index);
+      }
+    }
+    return Array.from(seen);
   }
 
   private open(): Promise<preferences.Preferences> {

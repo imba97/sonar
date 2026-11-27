@@ -71,6 +71,7 @@ export class PlaybackSession {
     if (player.status === 'rejected') {
       throw player.reason as Error;
     }
+    this.presentation.publish();
     PlaybackPipeline.setNetworkPathChangedHandler((): Promise<void> =>
       this.run((): Promise<void> => this.engine.onNetworkPathChanged()));
   }

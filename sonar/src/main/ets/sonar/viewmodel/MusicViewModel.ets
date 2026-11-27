@@ -3,6 +3,7 @@ import { AuthStore, SavedAuth } from '../auth/AuthStore';
 import { SubsonicApi } from '../network/api/SubsonicApi';
 import { MusicTabSettingsStore } from '../settings/MusicTabSettingsStore';
 import { RecentPlayHistoryStore } from '../settings/RecentPlayHistoryStore';
+import { ListDataSource } from '../ui/layout/ListDataSource';
 import { MusicListPage, MusicListSource } from './MusicListSource';
 import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
 
@@ -15,6 +16,7 @@ export class MusicViewModel {
 
   kind: MusicListKind = 'random';
   songs: Song[] = [];
+  readonly songRows: ListDataSource<Song> = new ListDataSource<Song>();
   searchQuery: string = '';
   isSearchMode: boolean = false;
   isLoading: boolean = false;
@@ -34,7 +36,7 @@ export class MusicViewModel {
 
   reset(): void {
     this.requests.cancel();
-    this.songs = [];
+    this.updateSongs([]);
     this.searchQuery = '';
     this.isSearchMode = false;
     this.isLoading = false;
@@ -83,7 +85,7 @@ export class MusicViewModel {
   private async loadFirst(query: string, keepSongs: boolean = false): Promise<void> {
     const request: ViewRequest = this.requests.begin();
     if (!keepSongs) {
-      this.songs = [];
+      this.updateSongs([]);
     }
     this.searchQuery = query;
     this.isSearchMode = query.length > 0;
@@ -108,20 +110,20 @@ export class MusicViewModel {
       if (query.length > 0) {
         const response = await SubsonicApi.search3(query, 0, 0, SEARCH_SONGS_SIZE, request.token);
         if (this.requests.isCurrent(request)) {
-          this.songs = response.searchResult3?.song ?? [];
+          this.updateSongs(response.searchResult3?.song ?? []);
         }
       } else if (this.kind === 'random') {
         const songs: Song[] = this.randomSongs ?? await SubsonicApi.getRandomSongs(RANDOM_SONGS_SIZE, request.token);
         if (this.requests.isCurrent(request)) {
           this.randomSongs = songs;
-          this.songs = songs;
+          this.updateSongs(songs);
         }
       } else {
         await this.loadPage(request, this.kind, 0);
       }
     } catch (err) {
       await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
-        this.songs = [];
+        this.updateSongs([]);
         this.errorMessage = failure.message;
         this.authExpired = failure.expired;
       });
@@ -161,10 +163,15 @@ export class MusicViewModel {
   private async loadPage(request: ViewRequest, kind: MusicListKind, offset: number): Promise<void> {
     const page: MusicListPage = await MusicListSource.page(kind, offset, request);
     if (this.requests.isCurrent(request)) {
-      this.songs = offset === 0 ? page.songs : MusicListSource.merge(this.songs, page.songs);
+      this.updateSongs(offset === 0 ? page.songs : MusicListSource.merge(this.songs, page.songs), offset > 0);
       this.offset = page.nextOffset;
       this.hasMore = page.hasMore;
     }
+  }
+
+  private updateSongs(songs: Song[], appendOnly: boolean = false): void {
+    this.songs = songs;
+    this.songRows.update(songs, appendOnly);
   }
 
   async removeFromRecent(songId: string): Promise<void> {

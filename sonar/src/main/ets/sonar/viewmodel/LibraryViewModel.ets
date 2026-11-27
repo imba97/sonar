@@ -1,5 +1,6 @@
 import { Album } from '../api/SubsonicTypes';
 import { SubsonicApi } from '../network/api/SubsonicApi';
+import { ListDataSource } from '../ui/layout/ListDataSource';
 import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
 
 const PAGE_SIZE: number = 60;
@@ -7,6 +8,7 @@ const PAGE_SIZE: number = 60;
 @Observed
 export class LibraryViewModel {
   albums: Album[] = [];
+  readonly albumRows: ListDataSource<Album> = new ListDataSource<Album>();
   searchQuery: string = '';
   isSearchMode: boolean = false;
   isLoading: boolean = false;
@@ -20,7 +22,7 @@ export class LibraryViewModel {
 
   reset(): void {
     this.requests.cancel();
-    this.albums = [];
+    this.updateAlbums([]);
     this.searchQuery = '';
     this.isSearchMode = false;
     this.isLoading = false;
@@ -46,7 +48,7 @@ export class LibraryViewModel {
 
   private async loadFirst(query: string, type: string): Promise<void> {
     const request: ViewRequest = this.requests.begin();
-    this.albums = [];
+    this.updateAlbums([]);
     this.searchQuery = query;
     this.isSearchMode = query.length > 0;
     this.isLoading = true;
@@ -67,7 +69,7 @@ export class LibraryViewModel {
         albums = response.albumList2.album ?? [];
       }
       if (this.requests.isCurrent(request)) {
-        this.albums = albums;
+        this.updateAlbums(albums);
         this.offset = albums.length;
         this.hasMore = query.length === 0 && type === 'newest' && albums.length >= PAGE_SIZE;
       }
@@ -95,7 +97,7 @@ export class LibraryViewModel {
       const response = await SubsonicApi.getAlbumList2('newest', PAGE_SIZE, offset, request.token);
       if (this.requests.isCurrent(request)) {
         const albums: Album[] = response.albumList2.album ?? [];
-        this.albums = this.albums.concat(albums);
+        this.updateAlbums(this.albums.concat(albums), true);
         this.offset = offset + albums.length;
         this.hasMore = albums.length >= PAGE_SIZE;
       }
@@ -114,5 +116,10 @@ export class LibraryViewModel {
         this.isLoadingMore = false;
       }
     }
+  }
+
+  private updateAlbums(albums: Album[], appendOnly: boolean = false): void {
+    this.albums = albums;
+    this.albumRows.update(albums, appendOnly);
   }
 }

@@ -177,6 +177,7 @@ export struct AlbumDetailPage {
   buildDestinationContent() {
     MusicListView({
       songs: this.vm.songs,
+      dataSource: this.vm.songRows,
       scroller: this.scroller,
       header: this.buildListHeader,
       emptyContent: this.buildStatus,

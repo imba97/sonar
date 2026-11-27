@@ -3,7 +3,7 @@ import { PlaybackPhase } from '../../playback/PlaybackSnapshot';
 import { PlaylistSnapshot } from '../../playback/PlaylistSnapshot';
 import { PlaylistSongRow } from './PlaylistSongRow';
 import { PLAYLIST_SHEET_SCROLL_SEQ_KEY } from './PlaylistSheetController';
-import { PlaylistDataSource } from './PlaylistDataSource';
+import { ListDataSource } from '../../ui/layout/ListDataSource';
 
 @Component
 export struct PlaylistListView {
@@ -14,7 +14,7 @@ export struct PlaylistListView {
   @StorageProp(PLAYLIST_SHEET_SCROLL_SEQ_KEY) @Watch('onScrollRequest') private scrollSeq: number = 0;
 
   private scroller: ListScroller = new ListScroller();
-  private dataSource: PlaylistDataSource = new PlaylistDataSource();
+  private readonly dataSource: ListDataSource<Song> = new ListDataSource<Song>();
 
   aboutToAppear(): void {
     this.syncDataSource();
@@ -33,7 +33,7 @@ export struct PlaylistListView {
   }
 
   private syncDataSource(): void {
-    this.dataSource.setSongs(this.playlist.items);
+    this.dataSource.update(this.playlist.items);
   }
 
   private scrollToCurrent(index: number): void {

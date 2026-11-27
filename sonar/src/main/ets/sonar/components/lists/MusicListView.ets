@@ -2,6 +2,7 @@ import { Song } from '../../api/SubsonicTypes';
 import { PlaybackService } from '../../playback/PlaybackService';
 import { BarToneSampler } from '../../ui/color/BarToneSampler';
 import { UiTokens } from '../../ui/tokens/UiTokens';
+import { ListDataSource } from '../../ui/layout/ListDataSource';
 import { BrowseSongRow } from './BrowseSongRow';
 import { ListPaginationFooter } from './ListPaginationFooter';
 import { buildSongDivider } from './SongListText';
@@ -22,6 +23,7 @@ export struct MusicListView {
   @Prop bottomOffset: number = 0;
   @BuilderParam header: () => void = emptyListContent;
   @BuilderParam emptyContent: () => void = emptyListContent;
+  dataSource: ListDataSource<Song> = new ListDataSource<Song>();
   scroller: Scroller = new Scroller();
   onReachEnd: () => void = () => {};
   onRetryLoadMore: () => void = () => {};
@@ -39,7 +41,7 @@ export struct MusicListView {
   }
 
   private playAt(index: number, song: Song): void {
-    void PlaybackService.playQueue(this.songs, index, this.coverArtFor(song)).then(() => {
+    void PlaybackService.playQueue(this.dataSource.items, index, this.coverArtFor(song)).then(() => {
       PlaybackService.setPlaybackMode('listLoop');
     });
   }
@@ -57,33 +59,30 @@ export struct MusicListView {
             this.emptyContent()
           }
         } else {
-          Repeat<Song>(this.songs)
-            .each((entry: RepeatItem<Song>) => {
-              ListItem() {
-                Column() {
-                  BrowseSongRow({
-                    song: entry.item,
-                    showArtist: this.variant === 'browse',
-                    showCover: this.variant === 'browse',
-                    coverArtId: this.coverArtFor(entry.item),
-                    showRemoveFromRecent: this.showRemoveFromRecent,
-                    onPlay: () => {
-                      this.playAt(entry.index, entry.item);
-                    },
-                    onRemoveFromRecent: (songId: string) => {
-                      this.onRemoveFromRecent(songId);
-                    }
-                  })
-
-                  if (entry.index < this.songs.length - 1) {
-                    buildSongDivider()
+          LazyForEach(this.dataSource, (song: Song, index: number) => {
+            ListItem() {
+              Column() {
+                BrowseSongRow({
+                  song: song,
+                  showArtist: this.variant === 'browse',
+                  showCover: this.variant === 'browse',
+                  coverArtId: this.coverArtFor(song),
+                  showRemoveFromRecent: this.showRemoveFromRecent,
+                  onPlay: () => {
+                    this.playAt(index, song);
+                  },
+                  onRemoveFromRecent: (songId: string) => {
+                    this.onRemoveFromRecent(songId);
                   }
+                })
+
+                if (index < this.songs.length - 1) {
+                  buildSongDivider()
                 }
-                .width('100%')
               }
-            })
-            .key((song: Song, index: number) => `${song.id}_${index}`)
-            .virtualScroll()
+              .width('100%')
+            }
+          }, (song: Song, index: number) => `${song.id}_${index}`)
         }
       }
 

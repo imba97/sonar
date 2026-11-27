@@ -1,11 +1,13 @@
 import { AlbumDetailContainer, Song } from '../api/SubsonicTypes';
 import { SubsonicApi } from '../network/api/SubsonicApi';
+import { ListDataSource } from '../ui/layout/ListDataSource';
 import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
 
 @Observed
 export class AlbumDetailViewModel {
   album: AlbumDetailContainer | null = null;
   songs: Song[] = [];
+  readonly songRows: ListDataSource<Song> = new ListDataSource<Song>();
   isLoading: boolean = false;
   errorMessage: string = '';
   authExpired: boolean = false;
@@ -18,11 +20,13 @@ export class AlbumDetailViewModel {
     this.authExpired = false;
     this.album = null;
     this.songs = [];
+    this.songRows.update(this.songs);
     try {
       const resp = await SubsonicApi.getAlbum(albumId, request.token);
       if (this.requests.isCurrent(request)) {
         this.album = resp.album;
         this.songs = resp.album.song ?? [];
+        this.songRows.update(this.songs);
       }
     } catch (err) {
       await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {

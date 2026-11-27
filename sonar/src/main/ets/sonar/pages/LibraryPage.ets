@@ -172,27 +172,24 @@ export struct LibraryPage {
             })
           }
         } else {
-          Repeat<Album>(this.vm.albums)
-            .each((entry: RepeatItem<Album>) => {
-              ListItem() {
-                LibraryAlbumCard({
-                  album: entry.item,
-                  onPlayAll: (album: Album): void => {
-                    void this.playAllAlbum(album);
-                  },
-                  onAppend: (album: Album): void => {
-                    void this.appendAlbumToPlaylist(album);
-                  }
-                })
-              }
-              .margin({ bottom: LibraryGridLayout.mainAxisItemGap() })
-              .onClick(() => {
-                const routeParam: AlbumDetailRouteParam = { albumId: entry.item.id };
-                this.appPathStack.pushPathByName('AlbumDetailPage', routeParam);
+          LazyForEach(this.vm.albumRows, (album: Album) => {
+            ListItem() {
+              LibraryAlbumCard({
+                album: album,
+                onPlayAll: (selected: Album): void => {
+                  void this.playAllAlbum(selected);
+                },
+                onAppend: (selected: Album): void => {
+                  void this.appendAlbumToPlaylist(selected);
+                }
               })
+            }
+            .margin({ bottom: LibraryGridLayout.mainAxisItemGap() })
+            .onClick(() => {
+              const routeParam: AlbumDetailRouteParam = { albumId: album.id };
+              this.appPathStack.pushPathByName('AlbumDetailPage', routeParam);
             })
-            .key((album: Album, index: number) => `${album.id}_${index}`)
-            .virtualScroll()
+          }, (album: Album, index: number) => `${album.id}_${index}`)
         }
       }
 

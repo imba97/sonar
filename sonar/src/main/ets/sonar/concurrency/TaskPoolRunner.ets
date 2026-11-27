@@ -6,7 +6,6 @@ import {
   CacheIndexResult,
   reconcileCacheIndex
 } from './CacheIndexReconcileTask';
-import { parseSubsonicEnvelopeConcurrent } from './SubsonicParseTask';
 
 export class TaskPoolRunner {
   private static wrapTaskError(err: Object): Error {
@@ -18,17 +17,7 @@ export class TaskPoolRunner {
 
   static async parseJsonText<T>(text: string): Promise<T> {
     try {
-      const serialized: Object = await taskpool.execute(parseJsonTextConcurrent, text);
-      return JSON.parse(serialized as string) as T;
-    } catch (err) {
-      throw TaskPoolRunner.wrapTaskError(err as Object);
-    }
-  }
-
-  static async parseSubsonicEnvelopeJson<T>(text: string): Promise<T> {
-    try {
-      const serialized: Object = await taskpool.execute(parseSubsonicEnvelopeConcurrent, text);
-      return JSON.parse(serialized as string) as T;
+      return await taskpool.execute(parseJsonTextConcurrent, text) as T;
     } catch (err) {
       throw TaskPoolRunner.wrapTaskError(err as Object);
     }

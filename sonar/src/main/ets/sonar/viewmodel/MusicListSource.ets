@@ -3,7 +3,6 @@ import { AuthStore } from '../auth/AuthStore';
 import { SongMetadataCache } from '../cache/SongMetadataCache';
 import { SubsonicApi } from '../network/api/SubsonicApi';
 import { SubsonicResponseParser } from '../network/api/SubsonicResponseParser';
-import { RecentPlayHistoryStore } from '../settings/RecentPlayHistoryStore';
 import { ViewRequest } from './ViewRequestGate';
 
 const RECENT_PAGE_SIZE: number = 60;
@@ -17,11 +16,7 @@ export interface MusicListPage {
 }
 
 export class MusicListSource {
-  static async page(kind: MusicListKind, offset: number, request: ViewRequest): Promise<MusicListPage> {
-    if (kind === 'recent') {
-      return await MusicListSource.loadRecent(offset, request);
-    }
-
+  static async albumPage(kind: MusicListKind, offset: number, request: ViewRequest): Promise<MusicListPage> {
     const type: string = kind === 'frequent' ? 'frequent' : 'newest';
     const seen: Set<string> = new Set<string>();
     let nextOffset: number = offset;
@@ -47,18 +42,15 @@ export class MusicListSource {
     }
   }
 
-  private static async loadRecent(offset: number, request: ViewRequest): Promise<MusicListPage> {
-    const history: RecentPlayHistoryStore = RecentPlayHistoryStore.getInstance();
-    await history.ensureReady();
+  static async recentPage(songIds: string[], offset: number, request: ViewRequest): Promise<MusicListPage> {
     let nextOffset: number = offset;
     while (true) {
       MusicListSource.requireCurrent(request);
-      const ids: string[] = history.listSongIds(nextOffset, RECENT_PAGE_SIZE);
-      const total: number = history.totalCount();
+      const ids: string[] = songIds.slice(nextOffset, nextOffset + RECENT_PAGE_SIZE);
       const songs: Song[] = await SongMetadataCache.getMany(ids, request.token);
       MusicListSource.requireCurrent(request);
       nextOffset += ids.length;
-      const hasMore: boolean = ids.length > 0 && nextOffset < total;
+      const hasMore: boolean = nextOffset < songIds.length;
       if (songs.length > 0 || !hasMore) {
         return { songs: songs, nextOffset: nextOffset, hasMore: hasMore };
       }

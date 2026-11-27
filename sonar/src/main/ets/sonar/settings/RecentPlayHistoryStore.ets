@@ -90,24 +90,18 @@ export class RecentPlayHistoryStore {
     return true;
   }
 
-  listSongIds(offset: number, limit: number): string[] {
+  async snapshotSongIds(): Promise<string[]> {
+    const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
+    await this.ensureReady();
+    if (auth === null || auth !== AuthStore.getInstance().getCredentials()) {
+      return [];
+    }
     const before: number = this.entries.length;
     this.entries = RecentPlayHistoryStore.trimEntries(this.entries, Date.now());
     if (this.entries.length !== before && this.loadedAccountKey.length > 0) {
       this.schedulePersist();
     }
-    const safeOffset: number = offset < 0 ? 0 : offset;
-    const safeLimit: number = limit < 0 ? 0 : limit;
-    const end: number = Math.min(safeOffset + safeLimit, this.entries.length);
-    const result: string[] = [];
-    for (let i: number = safeOffset; i < end; i++) {
-      result.push(this.entries[i].songId);
-    }
-    return result;
-  }
-
-  totalCount(): number {
-    return this.entries.length;
+    return this.entries.map((entry: RecentPlayEntry): string => entry.songId);
   }
 
   clearMemory(): void {

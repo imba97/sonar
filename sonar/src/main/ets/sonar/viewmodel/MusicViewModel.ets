@@ -26,6 +26,7 @@ export class MusicViewModel {
   errorMessage: string = '';
   authExpired: boolean = false;
   private offset: number = 0;
+  private recentSongIds: string[] = [];
   private randomSongs: Song[] | null = null;
   private kindRestored: boolean = false;
   private readonly requests: ViewRequestGate = new ViewRequestGate();
@@ -46,6 +47,7 @@ export class MusicViewModel {
     this.errorMessage = '';
     this.authExpired = false;
     this.offset = 0;
+    this.recentSongIds = [];
     this.randomSongs = null;
     this.kindRestored = false;
   }
@@ -97,6 +99,7 @@ export class MusicViewModel {
     this.errorMessage = '';
     this.authExpired = false;
     this.offset = 0;
+    this.recentSongIds = [];
     let failureResult: ViewRequestError | undefined;
     try {
       if (!this.kindRestored) {
@@ -170,7 +173,16 @@ export class MusicViewModel {
   }
 
   private async loadPage(request: ViewRequest, kind: MusicListKind, offset: number): Promise<void> {
-    const page: MusicListPage = await MusicListSource.page(kind, offset, request);
+    if (kind === 'recent' && offset === 0) {
+      const ids: string[] = await RecentPlayHistoryStore.getInstance().snapshotSongIds();
+      if (!this.requests.isCurrent(request)) {
+        return;
+      }
+      this.recentSongIds = ids;
+    }
+    const page: MusicListPage = kind === 'recent' ?
+      await MusicListSource.recentPage(this.recentSongIds, offset, request) :
+      await MusicListSource.albumPage(kind, offset, request);
     if (this.requests.isCurrent(request)) {
       this.updateSongs(offset === 0 ? page.songs : MusicListSource.merge(this.songs, page.songs), offset > 0);
       this.offset = page.nextOffset;

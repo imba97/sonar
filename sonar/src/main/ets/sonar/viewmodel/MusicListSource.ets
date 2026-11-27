@@ -1,8 +1,9 @@
-import { Album, MusicListKind, Song } from '../api/SubsonicTypes';
+import { Album, MusicListKind, Song, SubsonicApiError } from '../api/SubsonicTypes';
 import { AuthStore } from '../auth/AuthStore';
 import { SongMetadataCache } from '../cache/SongMetadataCache';
 import { SubsonicApi } from '../network/api/SubsonicApi';
 import { SubsonicResponseParser } from '../network/api/SubsonicResponseParser';
+import { RecentPlayEntry } from '../settings/RecentPlayHistoryStore';
 import { ViewRequest } from './ViewRequestGate';
 
 const RECENT_PAGE_SIZE: number = 60;
@@ -13,6 +14,7 @@ export interface MusicListPage {
   songs: Song[];
   nextOffset: number;
   hasMore: boolean;
+  retryRequired?: boolean;
 }
 
 export class MusicListSource {
@@ -42,19 +44,50 @@ export class MusicListSource {
     }
   }
 
-  static async recentPage(songIds: string[], offset: number, request: ViewRequest): Promise<MusicListPage> {
+  static async recentPage(entries: RecentPlayEntry[], offset: number, request: ViewRequest): Promise<MusicListPage> {
     let nextOffset: number = offset;
     while (true) {
       MusicListSource.requireCurrent(request);
-      const ids: string[] = songIds.slice(nextOffset, nextOffset + RECENT_PAGE_SIZE);
-      const songs: Song[] = await SongMetadataCache.getMany(ids, request.token);
+      const page: RecentPlayEntry[] = entries.slice(nextOffset, nextOffset + RECENT_PAGE_SIZE);
+      const missingIds: string[] = page.filter((entry: RecentPlayEntry): boolean => entry.song === undefined)
+        .map((entry: RecentPlayEntry): string => entry.songId);
+      let fetched: Song[];
+      try {
+        fetched = await SongMetadataCache.getMany(missingIds, request.token);
+      } catch (err) {
+        if (request.auth !== AuthStore.getInstance().getCredentials() || !(err instanceof SubsonicApiError) ||
+          !SubsonicResponseParser.isRetryableError(err)) {
+          throw err as Error;
+        }
+        const saved: Song[] = MusicListSource.resolveRecentEntries(entries.slice(offset), []);
+        if (saved.length === 0) {
+          throw err as Error;
+        }
+        return { songs: saved, nextOffset: offset, hasMore: true, retryRequired: true };
+      }
       MusicListSource.requireCurrent(request);
-      nextOffset += ids.length;
-      const hasMore: boolean = nextOffset < songIds.length;
+      const songs: Song[] = MusicListSource.resolveRecentEntries(page, fetched);
+      nextOffset += page.length;
+      const hasMore: boolean = nextOffset < entries.length;
       if (songs.length > 0 || !hasMore) {
         return { songs: songs, nextOffset: nextOffset, hasMore: hasMore };
       }
     }
+  }
+
+  private static resolveRecentEntries(entries: RecentPlayEntry[], fetched: Song[]): Song[] {
+    const songById: Map<string, Song> = new Map<string, Song>();
+    for (const song of fetched) {
+      songById.set(song.id, song);
+    }
+    const songs: Song[] = [];
+    for (const entry of entries) {
+      const song: Song | undefined = entry.song ?? songById.get(entry.songId);
+      if (song !== undefined) {
+        songs.push(song);
+      }
+    }
+    return songs;
   }
 
   private static async loadAlbums(albums: Album[], request: ViewRequest): Promise<Song[]> {

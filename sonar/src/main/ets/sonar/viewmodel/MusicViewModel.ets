@@ -2,7 +2,7 @@ import { MusicListKind, Song } from '../api/SubsonicTypes';
 import { AuthStore, SavedAuth } from '../auth/AuthStore';
 import { SubsonicApi } from '../network/api/SubsonicApi';
 import { MusicTabSettingsStore } from '../settings/MusicTabSettingsStore';
-import { RecentPlayHistoryStore } from '../settings/RecentPlayHistoryStore';
+import { RecentPlayEntry, RecentPlayHistoryStore } from '../settings/RecentPlayHistoryStore';
 import { ListDataSource } from '../ui/layout/ListDataSource';
 import { MusicListPage, MusicListSource } from './MusicListSource';
 import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
@@ -26,7 +26,8 @@ export class MusicViewModel {
   errorMessage: string = '';
   authExpired: boolean = false;
   private offset: number = 0;
-  private recentSongIds: string[] = [];
+  private recentPlays: RecentPlayEntry[] = [];
+  private confirmedSongCount: number = 0;
   private randomSongs: Song[] | null = null;
   private kindRestored: boolean = false;
   private readonly requests: ViewRequestGate = new ViewRequestGate();
@@ -47,7 +48,8 @@ export class MusicViewModel {
     this.errorMessage = '';
     this.authExpired = false;
     this.offset = 0;
-    this.recentSongIds = [];
+    this.recentPlays = [];
+    this.confirmedSongCount = 0;
     this.randomSongs = null;
     this.kindRestored = false;
   }
@@ -99,7 +101,8 @@ export class MusicViewModel {
     this.errorMessage = '';
     this.authExpired = false;
     this.offset = 0;
-    this.recentSongIds = [];
+    this.recentPlays = [];
+    this.confirmedSongCount = 0;
     let failureResult: ViewRequestError | undefined;
     try {
       if (!this.kindRestored) {
@@ -127,6 +130,13 @@ export class MusicViewModel {
           this.updateSongs(songs);
         }
       } else {
+        if (this.kind === 'recent') {
+          const entries: RecentPlayEntry[] = await RecentPlayHistoryStore.getInstance().snapshot();
+          if (!this.requests.isCurrent(request)) {
+            return undefined;
+          }
+          this.recentPlays = entries;
+        }
         await this.loadPage(request, this.kind, 0);
       }
     } catch (err) {
@@ -173,20 +183,20 @@ export class MusicViewModel {
   }
 
   private async loadPage(request: ViewRequest, kind: MusicListKind, offset: number): Promise<void> {
-    if (kind === 'recent' && offset === 0) {
-      const ids: string[] = await RecentPlayHistoryStore.getInstance().snapshotSongIds();
-      if (!this.requests.isCurrent(request)) {
-        return;
-      }
-      this.recentSongIds = ids;
-    }
     const page: MusicListPage = kind === 'recent' ?
-      await MusicListSource.recentPage(this.recentSongIds, offset, request) :
+      await MusicListSource.recentPage(this.recentPlays, offset, request) :
       await MusicListSource.albumPage(kind, offset, request);
     if (this.requests.isCurrent(request)) {
-      this.updateSongs(offset === 0 ? page.songs : MusicListSource.merge(this.songs, page.songs), offset > 0);
+      const replacePartial: boolean = this.songs.length > this.confirmedSongCount;
+      const previous: Song[] = replacePartial ? this.songs.slice(0, this.confirmedSongCount) : this.songs;
+      const songs: Song[] = offset === 0 ? page.songs : MusicListSource.merge(previous, page.songs);
+      this.updateSongs(songs, offset > 0 && !replacePartial);
       this.offset = page.nextOffset;
       this.hasMore = page.hasMore;
+      this.loadMoreFailed = page.retryRequired === true;
+      if (!this.loadMoreFailed) {
+        this.confirmedSongCount = songs.length;
+      }
     }
   }
 

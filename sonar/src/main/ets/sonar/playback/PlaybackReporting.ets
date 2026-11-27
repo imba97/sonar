@@ -106,7 +106,7 @@ export class PlaybackReporting {
   private async recordHistory(song: Song, playedAtMs: number): Promise<void> {
     try {
       SongMetadataCache.put(song, this.auth);
-      await RecentPlayHistoryStore.getInstance().recordPlay(song.id, playedAtMs);
+      await RecentPlayHistoryStore.getInstance().recordPlay(song, playedAtMs);
     } catch (err) {
       Logger.warn('PlaybackReporting', `save recent play failed: ${(err as Error).message}`);
     }

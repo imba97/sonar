@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
+import { Song } from '../api/SubsonicTypes';
 import { AuthStore, SavedAuth } from '../auth/AuthStore';
 import { Logger } from '../common/Logger';
 import { SubsonicUrlUtil } from '../network/api/SubsonicUrlUtil';
@@ -10,12 +11,13 @@ const MAX_ENTRIES: number = 300;
 const PERSIST_DEBOUNCE_MS: number = 400;
 const RETENTION_MS: number = 30 * 24 * 60 * 60 * 1000;
 
-interface RecentPlayEntry {
-  songId: string;
-  playedAt: number;
+export interface RecentPlayEntry {
+  readonly songId: string;
+  readonly playedAt: number;
+  readonly song?: Song;
 }
 
-/** 最近播放索引：仅存 songId + playedAt，元数据由 SongMetadataCache 解析。 */
+/** 按账号保存最近播放及已知的歌曲信息。 */
 export class RecentPlayHistoryStore {
   private static instance: RecentPlayHistoryStore | null = null;
   private store: preferences.Preferences | null = null;
@@ -62,15 +64,15 @@ export class RecentPlayHistoryStore {
     await this.init(this.context);
   }
 
-  async recordPlay(songId: string, playedAtMs: number): Promise<void> {
+  async recordPlay(song: Song, playedAtMs: number): Promise<void> {
     const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
     await this.ensureReady();
-    if (songId.length === 0 || this.loadedAccountKey.length === 0 ||
+    if (song.id.length === 0 || this.loadedAccountKey.length === 0 ||
       auth !== AuthStore.getInstance().getCredentials()) {
       return;
     }
-    const rest: RecentPlayEntry[] = this.entries.filter((entry: RecentPlayEntry) => entry.songId !== songId);
-    const next: RecentPlayEntry[] = [{ songId: songId, playedAt: playedAtMs }, ...rest];
+    const rest: RecentPlayEntry[] = this.entries.filter((entry: RecentPlayEntry) => entry.songId !== song.id);
+    const next: RecentPlayEntry[] = [{ songId: song.id, playedAt: playedAtMs, song: song }, ...rest];
     this.entries = RecentPlayHistoryStore.trimEntries(next, playedAtMs);
     this.schedulePersist();
   }
@@ -91,7 +93,7 @@ export class RecentPlayHistoryStore {
     return true;
   }
 
-  async snapshotSongIds(): Promise<string[]> {
+  async snapshot(): Promise<RecentPlayEntry[]> {
     const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
     await this.ensureReady();
     if (auth === null || auth !== AuthStore.getInstance().getCredentials()) {
@@ -102,7 +104,7 @@ export class RecentPlayHistoryStore {
     if (this.entries.length !== before && this.loadedAccountKey.length > 0) {
       this.schedulePersist();
     }
-    return this.entries.map((entry: RecentPlayEntry): string => entry.songId);
+    return this.entries.slice();
   }
 
   clearMemory(): void {
@@ -174,8 +176,10 @@ export class RecentPlayHistoryStore {
       const normalized: RecentPlayEntry[] = [];
       for (let i: number = 0; i < parsed.length; i++) {
         const item: RecentPlayEntry = parsed[i];
-        if (item.songId !== undefined && item.songId.length > 0 && item.playedAt > 0) {
-          normalized.push({ songId: item.songId, playedAt: item.playedAt });
+        if (item !== null && typeof item.songId === 'string' && item.songId.length > 0 && item.playedAt > 0) {
+          const song: Song | undefined = item.song?.id === item.songId && typeof item.song.title === 'string' ?
+            item.song : undefined;
+          normalized.push({ songId: item.songId, playedAt: item.playedAt, song: song });
         }
       }
       this.entries = RecentPlayHistoryStore.trimEntries(normalized, Date.now());

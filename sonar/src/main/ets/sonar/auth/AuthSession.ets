@@ -5,6 +5,9 @@ import { NetworkStatus } from '../common/NetworkStatus';
 import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { NetworkCoordinator } from '../network/coordinator/NetworkCoordinator';
 import { SongMetadataCache } from '../cache/SongMetadataCache';
+import { MediaCacheScope } from '../cache/MediaCacheScope';
+import { SongCache } from '../cache/SongCache';
+import { CoverCache } from '../playback/CoverCache';
 import { PlaybackService } from '../playback/PlaybackService';
 import { PlaybackPipeline } from '../playback/pipeline/PlaybackPipeline';
 import { RecentPlayHistoryStore } from '../settings/RecentPlayHistoryStore';
@@ -15,6 +18,7 @@ export type AuthPhase = 'booting' | 'anonymous' | 'authenticated';
 export class AuthSession {
   private static transitionChain: Promise<void> = Promise.resolve();
   private static phase: AuthPhase = 'booting';
+  private static cacheDirectory: string = '';
 
   static refreshNetworkType(): void {
     AppStorage.setOrCreate<string>('networkType', NetworkStatus.getNetworkType());
@@ -24,7 +28,8 @@ export class AuthSession {
     return AuthSession.phase;
   }
 
-  static async bootstrap(): Promise<void> {
+  static async bootstrap(cacheDirectory: string): Promise<void> {
+    AuthSession.cacheDirectory = cacheDirectory;
     return AuthSession.enqueueTransition(async (): Promise<void> => {
       AuthSession.publishSnapshot('booting');
       try {
@@ -104,6 +109,14 @@ export class AuthSession {
   }
 
   private static async enterAuthenticated(auth: SavedAuth): Promise<void> {
+    if (AuthSession.cacheDirectory.length > 0) {
+      try {
+        const scope: MediaCacheScope = new MediaCacheScope(AuthSession.cacheDirectory, auth);
+        await Promise.all([SongCache.activate(scope), CoverCache.activate(scope)]);
+      } catch (err) {
+        Logger.warn('AuthSession', `open media cache failed: ${(err as Error).message}`);
+      }
+    }
     EndpointRouter.start();
     NetworkCoordinator.init();
     PlaybackPipeline.initialize();

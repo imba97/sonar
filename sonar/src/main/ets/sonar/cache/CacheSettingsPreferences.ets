@@ -13,6 +13,7 @@ export interface CacheSettingsPublishHooks {
 export class CacheSettingsPreferences {
   private store: preferences.Preferences | null = null;
   private context: common.UIAbilityContext | null = null;
+  private loadTask: Promise<void> | null = null;
   private autoCacheMode: AutoCacheMode = 'wifi_only';
   private limitGb: CacheLimitGb = 2;
   private readonly storeName: string;
@@ -27,42 +28,37 @@ export class CacheSettingsPreferences {
 
   async init(context: common.UIAbilityContext): Promise<void> {
     this.context = context;
-    if (this.store !== null) {
-      return;
-    }
-    try {
-      this.store = await preferences.getPreferences(context, { name: this.storeName });
-      await this.reload();
-    } catch (err) {
-      Logger.error(this.logTag, `init failed: ${(err as Error).message}`);
-    }
+    await this.ensureReady();
   }
 
   async ensureReady(): Promise<void> {
-    if (this.store !== null) {
+    if (this.store !== null || this.context === null) {
       return;
     }
-    if (this.context === null) {
+    if (this.loadTask !== null) {
+      await this.loadTask;
       return;
     }
-    await this.init(this.context);
+    this.loadTask = this.open(this.context);
+    try {
+      await this.loadTask;
+    } finally {
+      this.loadTask = null;
+    }
   }
 
-  private async reload(): Promise<void> {
-    if (this.store === null) {
-      return;
-    }
+  private async open(context: common.UIAbilityContext): Promise<void> {
     try {
-      const modeRaw: string = (await this.store.get('auto_cache_mode', 'wifi_only')) as string;
-      this.autoCacheMode = CacheAutoModeUtil.normalizeMode(modeRaw);
-      const limitRaw: number = (await this.store.get('limit_gb', 2)) as number;
-      this.limitGb = CacheAutoModeUtil.normalizeLimitGb(limitRaw);
+      const store: preferences.Preferences = await preferences.getPreferences(context, { name: this.storeName });
+      const mode: string = (await store.get('auto_cache_mode', 'wifi_only')) as string;
+      const limit: number = (await store.get('limit_gb', 2)) as number;
+      this.autoCacheMode = CacheAutoModeUtil.normalizeMode(mode);
+      this.limitGb = CacheAutoModeUtil.normalizeLimitGb(limit);
+      this.store = store;
       this.hooks.publishLimitGb(this.limitGb);
       this.hooks.publishAutoCacheMode(this.autoCacheMode);
     } catch (err) {
-      Logger.warn(this.logTag, `reload failed: ${(err as Error).message}`);
-      this.autoCacheMode = 'wifi_only';
-      this.limitGb = 2;
+      Logger.warn(this.logTag, `init failed: ${(err as Error).message}`);
     }
   }
 

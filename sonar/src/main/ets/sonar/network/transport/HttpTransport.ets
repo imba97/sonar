@@ -48,20 +48,28 @@ export class HttpTransport {
   }
 
   static async requestBufferWithFallback(req: FallbackRequest): Promise<ArrayBuffer> {
+    const store: AuthStore = AuthStore.getInstance();
+    const auth = store.getCredentials();
     const preferred: EndpointType = EndpointRouter.getActiveEndpoint();
     try {
       return await HttpTransport.executeBufferRequest(req.buildUrl(preferred), req.profile, req.cancelToken);
     } catch (err) {
+      HttpTransport.throwIfCancelled(req.cancelToken);
       const apiErr: SubsonicApiError = HttpTransport.asApiError(err);
       const canFallback: boolean =
         preferred === 'local' &&
-        AuthStoreHasLocal() &&
+        auth === store.getCredentials() &&
+        store.hasLocalServerUrl() &&
         SubsonicResponseParser.shouldFallbackFromLocal(apiErr);
       if (!canFallback) {
         throw apiErr;
       }
       Logger.warn('HttpTransport', `local buffer failed, fallback remote: ${apiErr.message}`);
       await EndpointRouter.handBackToRemote('request_fallback');
+      HttpTransport.throwIfCancelled(req.cancelToken);
+      if (auth !== store.getCredentials()) {
+        throw apiErr;
+      }
       return await HttpTransport.executeBufferRequest(req.buildUrl('remote'), req.profile, req.cancelToken);
     }
   }
@@ -212,15 +220,24 @@ export class HttpTransport {
     const req = http.createHttp();
     let unregister: (() => void) | undefined;
     try {
-      if (cancelToken !== undefined) {
-        unregister = HttpTransport.bindCancel(req, cancelToken);
-      }
-      const resp = await req.request(url, {
+      const request = req.request(url, {
         method: http.RequestMethod.GET,
         expectDataType: http.HttpDataType.ARRAY_BUFFER,
         connectTimeout: config.connectTimeoutMs,
         readTimeout: config.readTimeoutMs
       });
+      let resp: http.HttpResponse;
+      if (cancelToken === undefined) {
+        resp = await request;
+      } else {
+        const token: CancelToken = cancelToken;
+        const cancelled: Promise<http.HttpResponse> = new Promise((_, reject) => {
+          const handler = (): void => reject(new Error('Request cancelled'));
+          token.onCancel(handler);
+          unregister = (): void => token.offCancel(handler);
+        });
+        resp = await Promise.race([request, cancelled]);
+      }
       if (resp.responseCode !== http.ResponseCode.OK) {
         throw new SubsonicApiError(resp.responseCode, `HTTP ${resp.responseCode}`);
       }

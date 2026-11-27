@@ -1,178 +1,61 @@
-export interface ReconcileFileStat {
-  fileName: string;
-  sizeBytes: number;
-}
-
-export interface ReconcileEntryInput {
+export interface CachedMediaFile {
   id: string;
   fileName: string;
   sizeBytes: number;
-  completedAt: number;
 }
 
-export interface ReconcileOrphanOutput {
-  coverArtId: string;
+export interface CacheDiskFile {
   fileName: string;
   sizeBytes: number;
 }
 
-export interface ReconcileSongOrphanOutput {
-  songId: string;
-  fileName: string;
-  sizeBytes: number;
-}
-
-export interface CoverReconcileResult {
-  staleIds: string[];
-  orphans: ReconcileOrphanOutput[];
-  sizeUpdates: ReconcileEntryInput[];
-  deleteFiles: string[];
-}
-
-export interface SongReconcileResult {
-  staleIds: string[];
-  sizeUpdates: ReconcileEntryInput[];
-  orphans: ReconcileSongOrphanOutput[];
+export interface CacheIndexResult {
+  entries: CachedMediaFile[];
+  orphanFiles: string[];
+  changed: boolean;
 }
 
 @Concurrent
-export function reconcileCoverIndexConcurrent(
-  entries: ReconcileEntryInput[],
-  diskFiles: ReconcileFileStat[],
-  minCompleteBytes: number
-): CoverReconcileResult {
-  const staleIds: string[] = [];
-  const sizeUpdates: ReconcileEntryInput[] = [];
-  const knownSafeIds: Set<string> = new Set<string>();
-  const deleteFiles: string[] = [];
-  const jpgSuffix: string = '.jpg';
-
-  for (let i: number = 0; i < entries.length; i++) {
-    const entry: ReconcileEntryInput = entries[i];
-    if (entry.completedAt <= 0) {
-      staleIds.push(entry.id);
-      continue;
-    }
-    let matchedSize: number = -1;
-    for (let j: number = 0; j < diskFiles.length; j++) {
-      if (diskFiles[j].fileName === entry.fileName) {
-        matchedSize = diskFiles[j].sizeBytes;
-        break;
+export function reconcileCacheIndex(
+  indexText: string,
+  files: CacheDiskFile[],
+  minimumSize: number
+): CacheIndexResult {
+  let records: CachedMediaFile[] = [];
+  let changed: boolean = false;
+  if (indexText.length > 0) {
+    try {
+      const parsed: CachedMediaFile[] = JSON.parse(indexText) as CachedMediaFile[];
+      if (Array.isArray(parsed)) {
+        records = parsed;
+      } else {
+        changed = true;
       }
-    }
-    if (matchedSize < 0) {
-      staleIds.push(entry.id);
-      continue;
-    }
-    if (matchedSize < minCompleteBytes) {
-      staleIds.push(entry.id);
-      continue;
-    }
-    let safeId: string = entry.fileName;
-    if (entry.fileName.endsWith(jpgSuffix)) {
-      safeId = entry.fileName.substring(0, entry.fileName.length - 4);
-    }
-    knownSafeIds.add(safeId);
-    if (entry.sizeBytes !== matchedSize) {
-      sizeUpdates.push({
-        id: entry.id,
-        fileName: entry.fileName,
-        sizeBytes: matchedSize,
-        completedAt: entry.completedAt
-      });
+    } catch (_err) {
+      changed = true;
     }
   }
 
-  const orphans: ReconcileOrphanOutput[] = [];
-  for (let k: number = 0; k < diskFiles.length; k++) {
-    const file: ReconcileFileStat = diskFiles[k];
-    let safeId: string = file.fileName;
-    if (file.fileName.endsWith(jpgSuffix)) {
-      safeId = file.fileName.substring(0, file.fileName.length - 4);
-    }
-    if (knownSafeIds.has(safeId)) {
-      continue;
-    }
-    if (file.sizeBytes < minCompleteBytes) {
-      deleteFiles.push(file.fileName);
-      continue;
-    }
-    orphans.push({
-      coverArtId: safeId,
-      fileName: file.fileName,
-      sizeBytes: file.sizeBytes
-    });
+  const sizes: Map<string, number> = new Map<string, number>();
+  for (const file of files) {
+    sizes.set(file.fileName, file.sizeBytes);
   }
-
-  return { staleIds, orphans, sizeUpdates, deleteFiles };
-}
-
-@Concurrent
-export function reconcileSongIndexConcurrent(
-  entries: ReconcileEntryInput[],
-  diskFiles: ReconcileFileStat[],
-  minCompleteBytes: number,
-  finalExt: string
-): SongReconcileResult {
-  const staleIds: string[] = [];
-  const sizeUpdates: ReconcileEntryInput[] = [];
-  const orphans: ReconcileSongOrphanOutput[] = [];
-  const knownFileNames: Set<string> = new Set<string>();
-
-  for (let i: number = 0; i < entries.length; i++) {
-    const entry: ReconcileEntryInput = entries[i];
-    if (entry.completedAt <= 0) {
-      staleIds.push(entry.id);
+  const entries: CachedMediaFile[] = [];
+  const seen: Set<string> = new Set<string>();
+  for (const record of records) {
+    if (record === null || typeof record.id !== 'string' || record.id.length === 0 || seen.has(record.id)) {
+      changed = true;
       continue;
     }
-    let matchedSize: number = -1;
-    for (let j: number = 0; j < diskFiles.length; j++) {
-      if (diskFiles[j].fileName === entry.fileName) {
-        matchedSize = diskFiles[j].sizeBytes;
-        break;
-      }
-    }
-    if (matchedSize < 0) {
-      staleIds.push(entry.id);
+    const actualSize: number = sizes.get(record.fileName) ?? 0;
+    if (actualSize < minimumSize) {
+      changed = true;
       continue;
     }
-    if (matchedSize < minCompleteBytes) {
-      staleIds.push(entry.id);
-      continue;
-    }
-    knownFileNames.add(entry.fileName);
-    if (entry.sizeBytes !== matchedSize) {
-      sizeUpdates.push({
-        id: entry.id,
-        fileName: entry.fileName,
-        sizeBytes: matchedSize,
-        completedAt: entry.completedAt
-      });
-    }
+    seen.add(record.id);
+    sizes.delete(record.fileName);
+    entries.push({ id: record.id, fileName: record.fileName, sizeBytes: actualSize });
+    changed = changed || record.sizeBytes !== actualSize;
   }
-
-  // 找出磁盘上 final 文件（已完成）但索引里没有的 → orphan adopt
-  for (let k: number = 0; k < diskFiles.length; k++) {
-    const file: ReconcileFileStat = diskFiles[k];
-    if (knownFileNames.has(file.fileName)) {
-      continue;
-    }
-    if (!file.fileName.endsWith(finalExt)) {
-      continue;
-    }
-    if (file.sizeBytes < minCompleteBytes) {
-      continue;
-    }
-    let songId: string = file.fileName;
-    if (file.fileName.endsWith(finalExt)) {
-      songId = file.fileName.substring(0, file.fileName.length - finalExt.length);
-    }
-    orphans.push({
-      songId: songId,
-      fileName: file.fileName,
-      sizeBytes: file.sizeBytes
-    });
-  }
-
-  return { staleIds, sizeUpdates, orphans };
+  return { entries: entries, orphanFiles: Array.from(sizes.keys()), changed: changed };
 }

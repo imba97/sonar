@@ -22,6 +22,10 @@ export class CachePersistScheduler {
   }
 
   async flushPersist(writeIndex: () => Promise<void>): Promise<void> {
+    if (this.persistTimerId >= 0) {
+      clearTimeout(this.persistTimerId);
+      this.persistTimerId = -1;
+    }
     while (true) {
       if (this.persistInFlight !== null) {
         await this.persistInFlight;

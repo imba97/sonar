@@ -36,12 +36,12 @@ struct Index {
   async aboutToAppear(): Promise<void> {
     ScreenProfileStore.ensureInitialized();
     ImmersiveMaterialHelper.probeAndCache();
-    await AuthSession.bootstrap();
+    const context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    await AuthSession.bootstrap(context.cacheDir);
     AppStorage.setOrCreate<number>('rootTabIndex', 0);
     this.tabScrollerBridge.setActiveTab(0);
     ScreenProfileStore.refreshProfile();
     this.maybeRedirectToLogin();
-    const context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
     await MusicTabSettingsStore.getInstance().init(context);
     await RecentPlayHistoryStore.getInstance().init(context);
     await PlaybackService.initialize(context);

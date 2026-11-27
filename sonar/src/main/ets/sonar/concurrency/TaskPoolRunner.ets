@@ -2,12 +2,9 @@ import { taskpool } from '@kit.ArkTS';
 import { parseJsonTextConcurrent } from './JsonParseTask';
 import { averageBottomBandFromBufferConcurrent } from './PixelAverageTask';
 import {
-  CoverReconcileResult,
-  reconcileCoverIndexConcurrent,
-  reconcileSongIndexConcurrent,
-  ReconcileEntryInput,
-  ReconcileFileStat,
-  SongReconcileResult
+  CacheDiskFile,
+  CacheIndexResult,
+  reconcileCacheIndex
 } from './CacheIndexReconcileTask';
 import { parseSubsonicEnvelopeConcurrent } from './SubsonicParseTask';
 
@@ -57,39 +54,14 @@ export class TaskPoolRunner {
     }
   }
 
-  static async reconcileCoverIndex(
-    entries: ReconcileEntryInput[],
-    diskFiles: ReconcileFileStat[],
-    minCompleteBytes: number
-  ): Promise<CoverReconcileResult> {
+  static async reconcileMediaIndex(
+    indexText: string,
+    files: CacheDiskFile[],
+    minimumSize: number
+  ): Promise<CacheIndexResult> {
     try {
-      const result: Object = await taskpool.execute(
-        reconcileCoverIndexConcurrent,
-        entries,
-        diskFiles,
-        minCompleteBytes
-      );
-      return result as CoverReconcileResult;
-    } catch (err) {
-      throw TaskPoolRunner.wrapTaskError(err as Object);
-    }
-  }
-
-  static async reconcileSongIndex(
-    entries: ReconcileEntryInput[],
-    diskFiles: ReconcileFileStat[],
-    minCompleteBytes: number,
-    finalExt: string
-  ): Promise<SongReconcileResult> {
-    try {
-      const result: Object = await taskpool.execute(
-        reconcileSongIndexConcurrent,
-        entries,
-        diskFiles,
-        minCompleteBytes,
-        finalExt
-      );
-      return result as SongReconcileResult;
+      const result: Object = await taskpool.execute(reconcileCacheIndex, indexText, files, minimumSize);
+      return result as CacheIndexResult;
     } catch (err) {
       throw TaskPoolRunner.wrapTaskError(err as Object);
     }

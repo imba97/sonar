@@ -1,7 +1,7 @@
 import { AuthContext } from '../../network/auth/AuthContext';
 import { Logger } from '../../common/Logger';
 import { CancelToken } from '../../network/transport/CancelToken';
-import { HttpTransport } from '../../network/transport/HttpTransport';
+import { streamHttp } from '../../network/transport/HttpStreamTransport';
 import { NextTrackPreloadStrategy, PreloadDeps } from './NextTrackPreloadStrategy';
 import { PreloadContext, PreloadHandle, STREAM_WARMUP_TARGET_BYTES } from './NextTrackPreloadTypes';
 
@@ -25,7 +25,7 @@ export class StreamWarmupPreloadStrategy implements NextTrackPreloadStrategy {
     );
     let receivedBytes: number = 0;
     Logger.debug('StreamWarmupPreloadStrategy', `warmup songId=${ctx.nextSong.id}`);
-    void HttpTransport.stream({
+    void streamHttp({
       url: url,
       cancelToken: cancelToken,
       onChunk: (chunk: ArrayBuffer): void => {

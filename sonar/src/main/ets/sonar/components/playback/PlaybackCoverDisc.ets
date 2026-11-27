@@ -1,12 +1,11 @@
+import { systemDateTime } from '@kit.BasicServicesKit';
 import { image } from '@kit.ImageKit';
 import { CoverCache } from '../../playback/CoverCache';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { LoadingIcon } from '../feedback/LoadingIcon';
 
-/** 约 60fps 更新角度，便于暂停时冻结当前朝向（animateTo 无法保留中间角度） */
-const COVER_ROTATION_TICK_MS: number = 16;
-
-/** miniBar 因 Tab 切换重建时保留封面旋转角 */
+/** 迷你栏和外屏重建时保留当前曲目的封面朝向。 */
+let persistedTrackId: string = '';
 let persistedCoverRotateDeg: number = 0;
 
 @Component
@@ -15,31 +14,33 @@ export struct PlaybackCoverDisc {
   @Prop @Watch('onCoverInputsChange') coverArtId: string = '';
   @Prop @Watch('onCoverInputsChange') coverRevision: number = 0;
   @Prop @Watch('onCoverInputsChange') trackId: string = '';
-  @Prop @Watch('onSpinInputsChange') loading: boolean = false;
-  @Prop @Watch('onSpinInputsChange') spinning: boolean = false;
+  @Prop @Watch('syncSpinMotion') loading: boolean = false;
+  @Prop @Watch('syncSpinMotion') spinning: boolean = false;
   @Prop @Watch('onCoverInputsChange') showCover: boolean = false;
   @Prop idleIconColor: ResourceColor = UiTokens.COLOR_TAB_ICON_INACTIVE_ON_LIGHT_BG;
 
   @State private coverRotateDeg: number = 0;
   @State private coverPixelMap: image.PixelMap | null = null;
   @State private boundCoverArtId: string = '';
-  private lastSpinning: boolean = false;
   private lastCoverRevision: number = -1;
   private lastTrackId: string = '';
-  private rotationTimerId: number = -1;
+  private artworkMounted: boolean = false;
+  private restingAngle: number = 0;
+  private spinStartedAt: number = -1;
 
   aboutToAppear(): void {
-    this.coverRotateDeg = persistedCoverRotateDeg;
+    this.restingAngle = this.trackId === persistedTrackId ? persistedCoverRotateDeg : 0;
+    this.coverRotateDeg = this.restingAngle;
     this.lastCoverRevision = this.coverRevision;
     this.lastTrackId = this.trackId;
     this.syncCoverPixelMap(true);
-    this.lastSpinning = this.shouldSpin();
-    this.applySpinMotion(this.lastSpinning);
   }
 
   aboutToDisappear(): void {
-    persistedCoverRotateDeg = this.coverRotateDeg;
-    this.stopRotationTimer();
+    persistedTrackId = this.trackId;
+    persistedCoverRotateDeg = this.currentAngle();
+    this.artworkMounted = false;
+    this.spinStartedAt = -1;
   }
 
   private onCoverInputsChange(): void {
@@ -50,29 +51,49 @@ export struct PlaybackCoverDisc {
     const trackIdChanged: boolean = this.trackId !== this.lastTrackId;
     if (trackIdChanged) {
       this.lastTrackId = this.trackId;
-      this.resetCoverRotation();
+      this.setRestingAngle(0);
     }
     const artId: string = this.showCover ? this.coverArtId : '';
     const artIdChanged: boolean = artId !== this.boundCoverArtId;
     this.syncCoverPixelMap(revisionChanged || artIdChanged);
+    this.syncSpinMotion();
   }
 
-  private resetCoverRotation(): void {
-    this.coverRotateDeg = 0;
-    persistedCoverRotateDeg = 0;
-  }
-
-  private onSpinInputsChange(): void {
-    const shouldSpin: boolean = this.shouldSpin();
-    if (shouldSpin === this.lastSpinning) {
-      return;
+  private currentAngle(): number {
+    if (this.spinStartedAt < 0) {
+      return this.restingAngle;
     }
-    this.lastSpinning = shouldSpin;
-    this.applySpinMotion(shouldSpin);
+    const elapsed: number = systemDateTime.getUptime(systemDateTime.TimeType.ACTIVE) - this.spinStartedAt;
+    return (this.restingAngle + 360 * elapsed / UiTokens.DOCK_COVER_ROTATION_DURATION) % 360;
   }
 
-  private shouldSpin(): boolean {
-    return this.spinning && !this.loading;
+  private setRestingAngle(angle: number): void {
+    this.restingAngle = angle;
+    this.spinStartedAt = -1;
+    if (this.artworkMounted) {
+      this.getUIContext().animateTo({ duration: 0 }, () => {
+        this.coverRotateDeg = angle;
+      });
+    } else {
+      this.coverRotateDeg = angle;
+    }
+  }
+
+  private syncSpinMotion(): void {
+    const shouldSpin: boolean = this.artworkMounted && this.showCover && this.coverPixelMap !== null &&
+      this.spinning && !this.loading;
+    if (shouldSpin && this.spinStartedAt < 0) {
+      this.spinStartedAt = systemDateTime.getUptime(systemDateTime.TimeType.ACTIVE);
+      this.getUIContext().animateTo({
+        duration: UiTokens.DOCK_COVER_ROTATION_DURATION,
+        curve: Curve.Linear,
+        iterations: -1
+      }, () => {
+        this.coverRotateDeg = this.restingAngle + 360;
+      });
+    } else if (!shouldSpin && this.spinStartedAt >= 0) {
+      this.setRestingAngle(this.currentAngle());
+    }
   }
 
   private syncCoverPixelMap(force: boolean): void {
@@ -93,36 +114,6 @@ export struct PlaybackCoverDisc {
         this.coverPixelMap = loaded;
       });
     }
-  }
-
-  private rotationStepDeg(): number {
-    return 360 * COVER_ROTATION_TICK_MS / UiTokens.DOCK_COVER_ROTATION_DURATION;
-  }
-
-  private applySpinMotion(shouldSpin: boolean): void {
-    if (shouldSpin) {
-      this.startRotationTimer();
-      return;
-    }
-    this.stopRotationTimer();
-  }
-
-  private startRotationTimer(): void {
-    if (this.rotationTimerId >= 0) {
-      return;
-    }
-    const stepDeg: number = this.rotationStepDeg();
-    this.rotationTimerId = setInterval(() => {
-      this.coverRotateDeg = this.coverRotateDeg + stepDeg;
-    }, COVER_ROTATION_TICK_MS);
-  }
-
-  private stopRotationTimer(): void {
-    if (this.rotationTimerId < 0) {
-      return;
-    }
-    clearInterval(this.rotationTimerId);
-    this.rotationTimerId = -1;
   }
 
   private idleIconSize(): number {
@@ -178,6 +169,14 @@ export struct PlaybackCoverDisc {
             angle: this.coverRotateDeg,
             centerX: '50%',
             centerY: '50%'
+          })
+          .onAppear(() => {
+            this.artworkMounted = true;
+            this.syncSpinMotion();
+          })
+          .onDisAppear(() => {
+            this.artworkMounted = false;
+            this.syncSpinMotion();
           })
       } else {
         this.placeholderIcon()

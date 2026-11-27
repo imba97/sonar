@@ -82,7 +82,7 @@ export struct MiniBarRow {
         .height(UiTokens.MINI_BAR_TITLE_LINE_HEIGHT)
         .animation({ duration: TONE_ANIMATION_MS, curve: Curve.EaseInOut })
       if (this.playback.showMiniPlayer) {
-        Text(this.playback.track?.artist || '未知歌手')
+        Text(this.playback.hasFailed() ? '播放失败' : (this.playback.track?.artist || '未知歌手'))
           .fontSize(UiTokens.MINI_BAR_ARTIST_FONT_SIZE)
           .fontColor(this.colors.barSecondary)
           .maxLines(1)
@@ -96,7 +96,8 @@ export struct MiniBarRow {
     .justifyContent(FlexAlign.Center)
     .hitTestBehavior(this.compact ? HitTestMode.None : HitTestMode.Default)
     .accessibilityGroup(!this.compact)
-    .accessibilityText(this.compact ? '' : `打开播放列表，${this.title()}`)
+    .accessibilityText(this.compact ? '' :
+      `打开播放列表，${this.title()}${this.playback.hasFailed() ? '，播放失败' : ''}`)
     .onClick(() => {
       this.openPlaylist();
     })

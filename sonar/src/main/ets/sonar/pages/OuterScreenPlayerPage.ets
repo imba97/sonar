@@ -1,11 +1,13 @@
 import { OuterScreenCoverStack } from '../components/playback/OuterScreenCoverStack';
 import { OuterScreenProgressBar } from '../components/playback/OuterScreenProgressBar';
+import { PlaybackSnapshot } from '../playback/PlaybackSnapshot';
 import { UiTokens } from '../ui/tokens/UiTokens';
 
 @Component
 export struct OuterScreenPlayerPage {
   @StorageProp('topRectHeight') topInset: number = 0;
   @StorageProp('bottomRectHeight') bottomInset: number = 0;
+  @StorageProp('playback') private playback: PlaybackSnapshot = PlaybackSnapshot.idle();
   @State private containerWidth: number = 360;
   @State private containerHeight: number = 360;
 
@@ -24,8 +26,15 @@ export struct OuterScreenPlayerPage {
 
       OuterScreenCoverStack({ discSize: this.coverDiscSize() })
 
-      Blank()
-        .height(UiTokens.OUTER_SCREEN_COVER_PROGRESS_GAP)
+      if (this.playback.hasFailed()) {
+        Text('播放失败')
+          .fontSize(14)
+          .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
+          .margin({ top: UiTokens.OUTER_SCREEN_COVER_PROGRESS_GAP / 2 })
+      } else {
+        Blank()
+          .height(UiTokens.OUTER_SCREEN_COVER_PROGRESS_GAP)
+      }
 
       OuterScreenProgressBar({ barWidth: this.coverDiscSize() })
 

@@ -38,6 +38,20 @@ export struct OuterScreenCoverStack {
     void PlaybackService.toggle();
   }
 
+  private overlayIcon(): Resource {
+    if (this.playback.hasFailed()) {
+      return $r('app.media.ic_refresh_rounded');
+    }
+    return this.playback.isPlaying() ? $r('app.media.cb_pause') : $r('app.media.cb_play');
+  }
+
+  private accessibilityLabel(): string {
+    if (this.playback.hasFailed()) {
+      return '重试播放';
+    }
+    return this.playback.isPlaying() ? '暂停' : '播放';
+  }
+
   @Builder
   private playPauseOverlay() {
     Stack({ alignContent: Alignment.Center }) {
@@ -46,17 +60,10 @@ export struct OuterScreenCoverStack {
         .height(UiTokens.OUTER_SCREEN_PLAY_MASK_SIZE)
         .borderRadius(UiTokens.OUTER_SCREEN_PLAY_MASK_SIZE / 2)
         .backgroundColor(UiTokens.OUTER_SCREEN_PLAY_MASK_COLOR)
-      if (this.playback.isPlaying()) {
-        Image($r('app.media.cb_pause'))
-          .width(UiTokens.OUTER_SCREEN_PLAY_ICON_SIZE)
-          .height(UiTokens.OUTER_SCREEN_PLAY_ICON_SIZE)
-          .fillColor(UiTokens.COLOR_TEXT_ON_BRAND)
-      } else {
-        Image($r('app.media.cb_play'))
-          .width(UiTokens.OUTER_SCREEN_PLAY_ICON_SIZE)
-          .height(UiTokens.OUTER_SCREEN_PLAY_ICON_SIZE)
-          .fillColor(UiTokens.COLOR_TEXT_ON_BRAND)
-      }
+      Image(this.overlayIcon())
+        .width(UiTokens.OUTER_SCREEN_PLAY_ICON_SIZE)
+        .height(UiTokens.OUTER_SCREEN_PLAY_ICON_SIZE)
+        .fillColor(UiTokens.COLOR_TEXT_ON_BRAND)
     }
     .width(UiTokens.OUTER_SCREEN_PLAY_MASK_SIZE)
     .height(UiTokens.OUTER_SCREEN_PLAY_MASK_SIZE)
@@ -64,7 +71,7 @@ export struct OuterScreenCoverStack {
     .onClick(() => {
       this.onPlayPauseTap();
     })
-    .accessibilityText(this.playback.isPlaying() ? '暂停' : '播放')
+    .accessibilityText(this.accessibilityLabel())
   }
 
   build() {

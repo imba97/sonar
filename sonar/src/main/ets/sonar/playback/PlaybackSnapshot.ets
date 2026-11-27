@@ -73,8 +73,12 @@ export class PlaybackSnapshot {
     return this.phase === 'loading';
   }
 
+  hasFailed(): boolean {
+    return this.phase === 'error' && !this.isBuffering;
+  }
+
   isCoverLoading(): boolean {
-    return this.phase === 'loading' || this.isBuffering || this.coverLoading;
+    return !this.hasFailed() && (this.phase === 'loading' || this.isBuffering || this.coverLoading);
   }
 
   isProgressFrozen(): boolean {

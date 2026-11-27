@@ -79,17 +79,27 @@ export struct MiniBarPlaybackControl {
   }
 
   private accessibilityLabel(): string {
+    if (this.playback.hasFailed()) {
+      return '重试播放';
+    }
     if (this.playback.isProgressFrozen()) {
       return '切换播放状态';
     }
     return this.playback.isPlaying() ? '暂停' : '播放';
   }
 
+  private badgeIcon(): Resource {
+    if (this.playback.hasFailed()) {
+      return $r('app.media.ic_refresh_rounded');
+    }
+    return this.playback.isPlaying() ? $r('app.media.cb_pause') : $r('app.media.cb_play');
+  }
+
   @Builder
   private playbackBadge() {
     if (this.canShowIcon()) {
       Stack({ alignContent: Alignment.Center }) {
-        Image(this.playback.isPlaying() ? $r('app.media.cb_pause') : $r('app.media.cb_play'))
+        Image(this.badgeIcon())
           .width(UiTokens.MINI_BAR_COVER_PLAY_ICON_SIZE)
           .height(UiTokens.MINI_BAR_COVER_PLAY_ICON_SIZE)
           .fillColor(UiTokens.COLOR_TEXT_ON_BRAND)

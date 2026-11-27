@@ -56,7 +56,7 @@ export class CoverCacheSettingsStore {
     await this.prefs.setAutoCacheMode(mode);
   }
 
-  async setLimitGb(limitGb: CacheLimitGb): Promise<void> {
-    await this.prefs.setLimitGb(limitGb);
+  setLimitGb(limitGb: CacheLimitGb): Promise<boolean> {
+    return this.prefs.setLimitGb(limitGb);
   }
 }

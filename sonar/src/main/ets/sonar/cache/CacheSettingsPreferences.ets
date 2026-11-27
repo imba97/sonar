@@ -4,6 +4,9 @@ import { Logger } from '../common/Logger';
 import { CacheAutoModeUtil } from './CacheAutoModeUtil';
 import { AutoCacheMode, CacheLimitGb } from './SongCacheTypes';
 
+const MODE_KEY: string = 'auto_cache_mode';
+const LIMIT_KEY: string = 'limit_gb';
+
 export interface CacheSettingsPublishHooks {
   publishLimitGb(limitGb: CacheLimitGb): void;
   publishAutoCacheMode(mode: AutoCacheMode): void;
@@ -14,6 +17,7 @@ export class CacheSettingsPreferences {
   private store: preferences.Preferences | null = null;
   private context: common.UIAbilityContext | null = null;
   private loadTask: Promise<void> | null = null;
+  private writes: Promise<void> = Promise.resolve();
   private autoCacheMode: AutoCacheMode = 'wifi_only';
   private limitGb: CacheLimitGb = 2;
   private readonly storeName: string;
@@ -50,8 +54,8 @@ export class CacheSettingsPreferences {
   private async open(context: common.UIAbilityContext): Promise<void> {
     try {
       const store: preferences.Preferences = await preferences.getPreferences(context, { name: this.storeName });
-      const mode: string = (await store.get('auto_cache_mode', 'wifi_only')) as string;
-      const limit: number = (await store.get('limit_gb', 2)) as number;
+      const mode: string = (await store.get(MODE_KEY, 'wifi_only')) as string;
+      const limit: number = (await store.get(LIMIT_KEY, 2)) as number;
       this.autoCacheMode = CacheAutoModeUtil.normalizeMode(mode);
       this.limitGb = CacheAutoModeUtil.normalizeLimitGb(limit);
       this.store = store;
@@ -74,35 +78,45 @@ export class CacheSettingsPreferences {
     return this.limitGb * 1024 * 1024 * 1024;
   }
 
-  async setAutoCacheMode(mode: AutoCacheMode): Promise<void> {
-    await this.ensureReady();
-    if (this.store === null) {
-      return;
-    }
-    this.autoCacheMode = mode;
-    try {
-      await this.store.put('auto_cache_mode', mode);
-      await this.store.flush();
-    } catch (err) {
-      Logger.warn(this.logTag, `setAutoCacheMode failed: ${(err as Error).message}`);
-      return;
-    }
-    this.hooks.publishAutoCacheMode(mode);
+  setAutoCacheMode(mode: AutoCacheMode): Promise<boolean> {
+    return this.update(mode, undefined);
   }
 
-  async setLimitGb(limitGb: CacheLimitGb): Promise<void> {
-    await this.ensureReady();
-    if (this.store === null) {
-      return;
-    }
-    this.limitGb = limitGb;
-    try {
-      await this.store.put('limit_gb', limitGb);
-      await this.store.flush();
-    } catch (err) {
-      Logger.warn(this.logTag, `setLimitGb failed: ${(err as Error).message}`);
-      return;
-    }
-    this.hooks.publishLimitGb(limitGb);
+  setLimitGb(limitGb: CacheLimitGb): Promise<boolean> {
+    return this.update(undefined, limitGb);
+  }
+
+  private update(mode: AutoCacheMode | undefined, limitGb: CacheLimitGb | undefined): Promise<boolean> {
+    const write: Promise<boolean> = this.writes.then(async (): Promise<boolean> => {
+      await this.ensureReady();
+      const store: preferences.Preferences | null = this.store;
+      if (store === null) {
+        throw new Error('Cache settings are unavailable');
+      }
+      const nextMode: AutoCacheMode = mode ?? this.autoCacheMode;
+      const nextLimit: CacheLimitGb = limitGb ?? this.limitGb;
+      const modeChanged: boolean = nextMode !== this.autoCacheMode;
+      const limitChanged: boolean = nextLimit !== this.limitGb;
+      if (!modeChanged && !limitChanged) {
+        return false;
+      }
+      // A failed flush can leave values staged in Preferences. Replace both from the last committed settings.
+      await store.put(MODE_KEY, nextMode);
+      await store.put(LIMIT_KEY, nextLimit);
+      await store.flush();
+      this.autoCacheMode = nextMode;
+      this.limitGb = nextLimit;
+      if (modeChanged) {
+        this.hooks.publishAutoCacheMode(nextMode);
+      }
+      if (limitChanged) {
+        this.hooks.publishLimitGb(nextLimit);
+      }
+      return true;
+    });
+    this.writes = write.then((): void => {}, (err: Error): void => {
+      Logger.warn(this.logTag, `save failed: ${err.message}`);
+    });
+    return write;
   }
 }

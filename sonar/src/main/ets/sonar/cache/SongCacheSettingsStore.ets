@@ -59,13 +59,14 @@ export class SongCacheSettingsStore {
   }
 
   async setAutoCacheMode(mode: AutoCacheMode): Promise<void> {
-    await this.prefs.setAutoCacheMode(mode);
-    for (const listener of this.modeListeners) {
-      listener();
+    if (await this.prefs.setAutoCacheMode(mode)) {
+      for (const listener of this.modeListeners) {
+        listener();
+      }
     }
   }
 
-  async setLimitGb(limitGb: CacheLimitGb): Promise<void> {
-    await this.prefs.setLimitGb(limitGb);
+  setLimitGb(limitGb: CacheLimitGb): Promise<boolean> {
+    return this.prefs.setLimitGb(limitGb);
   }
 }

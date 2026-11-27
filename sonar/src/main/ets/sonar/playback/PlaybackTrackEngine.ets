@@ -86,7 +86,6 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     if (song === null) {
       this.preload.reset();
       this.presentation.reset();
-      BackgroundPlayback.sync(this.presentation.snapshot);
       return;
     }
     const track: NowPlayingTrack = buildNowPlayingTrack(song, this.queue.albumCoverArtId);
@@ -214,7 +213,6 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
       this.queue.updatePosition(this.player.getPositionMs(), true);
     }
     this.presentation.publish();
-    BackgroundPlayback.sync(this.presentation.snapshot);
   }
 
   onEnterBuffering(positionMs: number): void {
@@ -284,7 +282,6 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
       this.presentation.buffering = false;
       this.presentation.publish();
     }
-    BackgroundPlayback.sync(this.presentation.snapshot);
   }
 
   private finishTrack(): void {

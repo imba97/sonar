@@ -17,15 +17,17 @@ export function toAVMetadata(track: NowPlayingTrack, cover: image.PixelMap | nul
 }
 
 export function toAVPlaybackState(snapshot: PlaybackSnapshot): avSession.PlaybackState {
-  // AVSession advances position while playing. During rebuffering keep it frozen.
   if (snapshot.isBuffering) {
-    return avSession.PlaybackState.PLAYBACK_STATE_PAUSE;
+    return avSession.PlaybackState.PLAYBACK_STATE_BUFFERING;
   }
   if (snapshot.phase === 'playing') {
     return avSession.PlaybackState.PLAYBACK_STATE_PLAY;
   }
   if (snapshot.phase === 'loading') {
     return avSession.PlaybackState.PLAYBACK_STATE_PREPARE;
+  }
+  if (snapshot.hasFailed()) {
+    return avSession.PlaybackState.PLAYBACK_STATE_ERROR;
   }
   return avSession.PlaybackState.PLAYBACK_STATE_PAUSE;
 }

@@ -13,6 +13,18 @@
       "value": "已暂停播放"
     },
     {
+      "name": "notification_status_loading",
+      "value": "正在加载"
+    },
+    {
+      "name": "notification_status_buffering",
+      "value": "正在缓冲"
+    },
+    {
+      "name": "notification_status_failed",
+      "value": "播放失败"
+    },
+    {
       "name": "notification_unknown_artist",
       "value": "未知歌手"
     },

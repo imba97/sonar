@@ -5,6 +5,7 @@ import { notificationManager } from '@kit.NotificationKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Logger } from '../common/Logger';
 import { PlaybackSnapshot } from './PlaybackSnapshot';
+import { PlaybackStore } from './PlaybackStore';
 
 const NOTIFICATION_ID: number = 1001;
 const SLOT_TYPE: notificationManager.SlotType = notificationManager.SlotType.SOCIAL_COMMUNICATION;
@@ -12,41 +13,73 @@ const ABILITY_NAME: string = 'SonarAbility';
 
 /** 已存在后台任务时再次启动返回的错误码（按官方错误码常量识别，兼容多语言 message）。 */
 const ERR_BACKGROUND_ALREADY_STARTED: number = 9800005;
+const ERR_NOTIFICATION_NOT_FOUND: number = 1600007;
 
 export class BackgroundPlayback {
   private static context: common.UIAbilityContext | null = null;
   private static started: boolean = false;
   private static slotInitialized: boolean = false;
   private static agent: WantAgent | null = null;
-  private static updates: Promise<void> = Promise.resolve();
+  private static unsubscribe: (() => void) | null = null;
+  private static observed: PlaybackSnapshot | null = null;
+  private static pending: PlaybackSnapshot | null = null;
+  private static updateTask: Promise<void> | null = null;
+  private static notificationVisible: boolean = false;
 
   static setContext(context: common.UIAbilityContext): void {
     BackgroundPlayback.context = context;
+    if (BackgroundPlayback.unsubscribe === null) {
+      BackgroundPlayback.unsubscribe = PlaybackStore.subscribe(BackgroundPlayback.enqueue);
+    }
   }
 
-  static sync(snapshot: PlaybackSnapshot): void {
-    BackgroundPlayback.updates = BackgroundPlayback.updates.then(async (): Promise<void> => {
-      const track = snapshot.track;
-      if (track === null) {
-        await BackgroundPlayback.stop();
-      } else if (snapshot.phase === 'playing') {
-        await BackgroundPlayback.start(track.title, track.artist);
-      } else if (snapshot.phase !== 'loading' && BackgroundPlayback.started) {
-        await BackgroundPlayback.publishNotification(track.title, track.artist, false);
-      }
-    }).catch((err: Error): void => {
-      Logger.warn('BackgroundPlayback', `notification update failed: ${err.message}`);
-    });
-  }
-
-  private static async start(songTitle: string, songArtist: string): Promise<void> {
-    if (BackgroundPlayback.context === null) {
-      Logger.warn('BackgroundPlayback', 'start skipped: missing context');
+  private static enqueue(snapshot: PlaybackSnapshot): void {
+    const previous: PlaybackSnapshot | null = BackgroundPlayback.observed;
+    if (previous !== null && previous.phase === snapshot.phase && previous.isBuffering === snapshot.isBuffering &&
+      previous.track?.id === snapshot.track?.id && previous.track?.title === snapshot.track?.title &&
+      previous.track?.artist === snapshot.track?.artist) {
       return;
     }
-    await BackgroundPlayback.ensureNotificationSlot();
-    await BackgroundPlayback.ensureBackgroundTask();
-    await BackgroundPlayback.publishNotification(songTitle, songArtist, true);
+    BackgroundPlayback.observed = snapshot;
+    BackgroundPlayback.pending = snapshot;
+    if (BackgroundPlayback.updateTask === null) {
+      BackgroundPlayback.updateTask = Promise.resolve().then(() => BackgroundPlayback.updateNotification());
+    }
+  }
+
+  private static async updateNotification(): Promise<void> {
+    try {
+      while (BackgroundPlayback.pending !== null) {
+        const snapshot: PlaybackSnapshot = BackgroundPlayback.pending;
+        BackgroundPlayback.pending = null;
+        try {
+          await BackgroundPlayback.syncNotification(snapshot);
+        } catch (err) {
+          Logger.warn('BackgroundPlayback', `notification update failed: ${(err as Error).message}`);
+        }
+      }
+    } finally {
+      BackgroundPlayback.updateTask = null;
+    }
+  }
+
+  private static async syncNotification(snapshot: PlaybackSnapshot): Promise<void> {
+    const track = snapshot.track;
+    if (track === null || snapshot.phase === 'idle') {
+      await BackgroundPlayback.stop();
+      return;
+    }
+    const playing: boolean = snapshot.isPlaying() && !snapshot.isBuffering;
+    if (playing) {
+      await BackgroundPlayback.ensureNotificationSlot();
+      if (BackgroundPlayback.unsubscribe !== null && BackgroundPlayback.pending === null) {
+        await BackgroundPlayback.ensureBackgroundTask();
+      }
+    }
+    if (BackgroundPlayback.unsubscribe !== null && BackgroundPlayback.pending === null &&
+      (playing || BackgroundPlayback.started || BackgroundPlayback.notificationVisible)) {
+      await BackgroundPlayback.publishNotification(track.title, track.artist, snapshot);
+    }
   }
 
   private static async stop(): Promise<void> {
@@ -61,15 +94,26 @@ export class BackgroundPlayback {
       }
       BackgroundPlayback.started = false;
     }
-    try {
-      await notificationManager.cancel(NOTIFICATION_ID);
-    } catch (err) {
-      Logger.warn('BackgroundPlayback', `cancel notification failed: ${(err as Error).message}`);
+    if (BackgroundPlayback.notificationVisible) {
+      try {
+        await notificationManager.cancel(NOTIFICATION_ID);
+        BackgroundPlayback.notificationVisible = false;
+      } catch (err) {
+        if ((err as BusinessError).code === ERR_NOTIFICATION_NOT_FOUND) {
+          BackgroundPlayback.notificationVisible = false;
+        } else {
+          Logger.warn('BackgroundPlayback', `cancel notification failed: ${(err as Error).message}`);
+        }
+      }
     }
   }
 
   static async release(): Promise<void> {
-    await BackgroundPlayback.updates;
+    BackgroundPlayback.unsubscribe?.();
+    BackgroundPlayback.unsubscribe = null;
+    BackgroundPlayback.observed = null;
+    BackgroundPlayback.pending = null;
+    await BackgroundPlayback.updateTask;
     await BackgroundPlayback.stop();
     BackgroundPlayback.agent = null;
     BackgroundPlayback.context = null;
@@ -141,21 +185,25 @@ export class BackgroundPlayback {
     return BackgroundPlayback.agent;
   }
 
-  private static async publishNotification(songTitle: string, songArtist: string, isPlaying: boolean): Promise<void> {
-    // 文案 i18n：从 AppScope/resources/base/element/string.json 读取；缺资源时降级到当前字符串（兜底保持行为）。
-    const fallbackTitle: string = 'Sonar';
-    const fallbackArtist: string = '未知歌手';
-    const fallbackPlaying: string = '正在播放';
-    const fallbackPaused: string = '已暂停播放';
+  private static notificationStatus(snapshot: PlaybackSnapshot): string {
+    if (snapshot.isBuffering) {
+      return BackgroundPlayback.resolveString('notification_status_buffering', '正在缓冲');
+    }
+    switch (snapshot.phase) {
+      case 'loading': return BackgroundPlayback.resolveString('notification_status_loading', '正在加载');
+      case 'playing': return BackgroundPlayback.resolveString('notification_status_playing', '正在播放');
+      case 'error': return BackgroundPlayback.resolveString('notification_status_failed', '播放失败');
+      default: return BackgroundPlayback.resolveString('notification_status_paused', '已暂停播放');
+    }
+  }
+
+  private static async publishNotification(songTitle: string, songArtist: string, snapshot: PlaybackSnapshot): Promise<void> {
     const title: string = songTitle.length > 0
       ? songTitle
-      : BackgroundPlayback.resolveString('notification_unknown_title', fallbackTitle);
+      : BackgroundPlayback.resolveString('notification_unknown_title', 'Sonar');
     const text: string = songArtist.length > 0
       ? songArtist
-      : BackgroundPlayback.resolveString('notification_unknown_artist', fallbackArtist);
-    const hint: string = isPlaying
-      ? BackgroundPlayback.resolveString('notification_status_playing', fallbackPlaying)
-      : BackgroundPlayback.resolveString('notification_status_paused', fallbackPaused);
+      : BackgroundPlayback.resolveString('notification_unknown_artist', '未知歌手');
     const request: notificationManager.NotificationRequest = {
       id: NOTIFICATION_ID,
       content: {
@@ -163,7 +211,7 @@ export class BackgroundPlayback {
         normal: {
           title,
           text,
-          additionalText: hint
+          additionalText: BackgroundPlayback.notificationStatus(snapshot)
         }
       },
       deliveryTime: Date.now(),
@@ -172,6 +220,7 @@ export class BackgroundPlayback {
     };
     try {
       await notificationManager.publish(request);
+      BackgroundPlayback.notificationVisible = true;
     } catch (err) {
       Logger.warn('BackgroundPlayback', `publish notification failed: ${(err as Error).message}`);
     }

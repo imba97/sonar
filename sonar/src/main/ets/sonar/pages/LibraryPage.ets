@@ -6,7 +6,7 @@ import { LoadingState } from '../components/feedback/LoadingState';
 import { EmptyState } from '../components/feedback/EmptyState';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { LibraryAlbumCard } from '../components/lists/LibraryAlbumCard';
-import { ListLoadingFooter } from '../components/lists/ListLoadingFooter';
+import { ListPaginationFooter } from '../components/lists/ListPaginationFooter';
 import { GlassSearchBar } from '../components/forms/GlassSearchBar';
 import { SonarPageLayout } from '../components/layout/SonarPageLayout';
 import { ImmersivePageOffsets } from '../ui/layout/ImmersivePageOffsets';
@@ -129,8 +129,9 @@ export struct LibraryPage {
   }
 
   @Builder
-  private buildLoadingFooter() {
-    ListLoadingFooter()
+  private buildPaginationFooter() {
+    ListPaginationFooter({ failed: this.vm.loadMoreFailed,
+      onRetry: (): void => this.requestToneAfter(this.vm.loadMore(true)) })
   }
 
   @Builder
@@ -195,8 +196,8 @@ export struct LibraryPage {
         }
       }
 
-      if (this.vm.isLoadingMore) {
-        ListItemGroup({ footer: this.buildLoadingFooter })
+      if (this.vm.isLoadingMore || this.vm.loadMoreFailed) {
+        ListItemGroup({ footer: this.buildPaginationFooter })
       }
     }
     .width('100%')

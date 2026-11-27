@@ -11,6 +11,7 @@ export class LibraryViewModel {
   isSearchMode: boolean = false;
   isLoading: boolean = false;
   isLoadingMore: boolean = false;
+  loadMoreFailed: boolean = false;
   hasMore: boolean = false;
   errorMessage: string = '';
   authExpired: boolean = false;
@@ -24,6 +25,7 @@ export class LibraryViewModel {
     this.isSearchMode = false;
     this.isLoading = false;
     this.isLoadingMore = false;
+    this.loadMoreFailed = false;
     this.hasMore = false;
     this.errorMessage = '';
     this.authExpired = false;
@@ -49,6 +51,7 @@ export class LibraryViewModel {
     this.isSearchMode = query.length > 0;
     this.isLoading = true;
     this.isLoadingMore = false;
+    this.loadMoreFailed = false;
     this.hasMore = false;
     this.errorMessage = '';
     this.authExpired = false;
@@ -80,13 +83,14 @@ export class LibraryViewModel {
     }
   }
 
-  async loadMore(): Promise<void> {
-    if (this.isLoading || this.isLoadingMore || !this.hasMore) {
+  async loadMore(retry: boolean = false): Promise<void> {
+    if (this.isLoading || this.isLoadingMore || !this.hasMore || (this.loadMoreFailed && !retry)) {
       return;
     }
     const request: ViewRequest = this.requests.begin();
     const offset: number = this.offset;
     this.isLoadingMore = true;
+    this.loadMoreFailed = false;
     try {
       const response = await SubsonicApi.getAlbumList2('newest', PAGE_SIZE, offset, request.token);
       if (this.requests.isCurrent(request)) {
@@ -101,6 +105,8 @@ export class LibraryViewModel {
           this.authExpired = true;
           this.errorMessage = failure.message;
           this.hasMore = false;
+        } else {
+          this.loadMoreFailed = true;
         }
       });
     } finally {

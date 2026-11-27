@@ -133,10 +133,12 @@ export struct MusicPage {
       emptyContent: this.buildListStatus,
       showRemoveFromRecent: this.vm.kind === 'recent',
       isLoadingMore: this.vm.isLoadingMore,
+      loadMoreFailed: this.vm.loadMoreFailed,
       bottomOffset: ImmersivePageOffsets.tabContentEnd(this.bottomInset, this.rootTabActive),
       onReachEnd: () => {
         void this.vm.loadMore();
       },
+      onRetryLoadMore: (): void => { void this.vm.loadMore(true); },
       onRemoveFromRecent: (songId: string) => {
         void this.vm.removeFromRecent(songId);
       }

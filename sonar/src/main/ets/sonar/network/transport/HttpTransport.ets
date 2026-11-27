@@ -1,4 +1,5 @@
 import { http } from '@kit.NetworkKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { AuthStore, EndpointType } from '../../auth/AuthStore';
 import { SubsonicApiError } from '../../api/SubsonicTypes';
 import { Logger } from '../../common/Logger';
@@ -7,6 +8,11 @@ import { EndpointRouter } from '../routing/EndpointRouter';
 import { CancelToken } from './CancelToken';
 import { getHttpProfileConfig, HttpProfile } from './HttpProfiles';
 import { FallbackRequest, StreamRequest } from './HttpTypes';
+
+// NetworkKit errors for DNS, connection, malformed or interrupted transfers, and timeouts.
+const RETRYABLE_STREAM_CODES: Set<number> = new Set([
+  2300005, 2300006, 2300007, 2300008, 2300016, 2300018, 2300028, 2300052, 2300055, 2300056
+]);
 
 export class HttpTransport {
   static async requestJsonText(url: string, profile: HttpProfile,
@@ -62,6 +68,11 @@ export class HttpTransport {
     }
   }
 
+  static isRetryableStreamError(err: Error): boolean {
+    return err instanceof SubsonicApiError &&
+      (SubsonicResponseParser.isRetryableError(err) || RETRYABLE_STREAM_CODES.has(err.code));
+  }
+
   static async stream(opts: StreamRequest): Promise<Record<string, string>> {
     HttpTransport.throwIfCancelled(opts.cancelToken);
     return new Promise<Record<string, string>>((resolve, reject) => {
@@ -69,7 +80,7 @@ export class HttpTransport {
       let finished: boolean = false;
       let headers: Record<string, string> = {};
       const cancel = (): void => finish(new Error('Request cancelled'));
-      const finish = (error?: Error): void => {
+      const finish = (error?: Error | SubsonicApiError): void => {
         if (finished) {
           return;
         }
@@ -116,9 +127,9 @@ export class HttpTransport {
           if (status === http.ResponseCode.OK) {
             finish();
           } else {
-            finish(new Error(`HTTP ${status}`));
+            finish(new SubsonicApiError(status, `HTTP ${status}`));
           }
-        }).catch((err: Error) => finish(err));
+        }, (err: BusinessError) => finish(new SubsonicApiError(err.code, err.message)));
       } catch (err) {
         finish(err as Error);
       }

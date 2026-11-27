@@ -1,8 +1,10 @@
+import { EndpointType } from '../auth/AuthStore';
 import { CacheFileUtil } from '../common/CacheFileUtil';
 import { Logger } from '../common/Logger';
 import { AuthContext } from '../network/auth/AuthContext';
 import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { CancelToken } from '../network/transport/CancelToken';
+import { HttpTransport } from '../network/transport/HttpTransport';
 import { CacheAutoModeUtil } from './CacheAutoModeUtil';
 import { CacheDownloadQueue } from './CacheDownloadQueue';
 import { MediaCacheDisk } from './MediaCacheDisk';
@@ -152,16 +154,23 @@ export class SongCacheSession {
     const path: string = this.disk.path(name);
     const download: SongDownload = { id, token, manual };
     this.activeDownload = download;
+    let endpoint: EndpointType = this.scope.auth.activeEndpoint;
     try {
       for (let attempt: number = 1; attempt <= MAX_DOWNLOAD_ATTEMPTS && this.canContinue(download); attempt++) {
         let size: number;
         try {
-          const url: string = AuthContext.buildMediaUrl('stream', ['id', id], this.scope.auth);
+          const url: string = AuthContext.buildMediaUrl('stream', ['id', id], this.scope.auth, endpoint);
           size = await SongCacheWriter.streamToFile(url, path, token);
         } catch (err) {
-          if (this.canContinue(download)) {
-            Logger.warn('SongCache', `download ${id} attempt ${attempt} failed: ${(err as Error).message}`);
+          if (!this.canContinue(download)) {
+            return;
           }
+          const error: Error = err as Error;
+          Logger.warn('SongCache', `download ${id} via ${endpoint} failed: ${error.message}`);
+          if (!HttpTransport.isRetryableStreamError(error)) {
+            return;
+          }
+          endpoint = 'remote';
           continue;
         }
         if (!this.canContinue(download)) {

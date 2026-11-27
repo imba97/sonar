@@ -7,6 +7,7 @@ import { MediaCenter } from './MediaCenter';
 import { PlaybackMode, PlaybackSnapshot } from './PlaybackSnapshot';
 import { PlaylistSnapshot } from './PlaylistSnapshot';
 import { PlaylistPersistence } from './PlaylistPersistence';
+import { EnqueueNextResult, PlaylistAppendResult } from './PlaylistResults';
 import { PlaylistStore } from './PlaylistStore';
 import { PlaybackSession } from './PlaybackSession';
 import { PlaybackStore } from './PlaybackStore';
@@ -89,16 +90,16 @@ export class PlaybackService {
     await PlaybackService.session?.playQueue(songs, index, albumCoverArtId);
   }
 
-  static async enqueueNext(song: Song): Promise<void> {
-    await PlaybackService.session?.enqueueNext(song);
+  static async enqueueNext(song: Song): Promise<EnqueueNextResult> {
+    return await PlaybackService.session?.enqueueNext(song) ?? 'unavailable';
   }
 
-  static async appendToPlaylist(songs: Song[]): Promise<number> {
-    return await PlaybackService.session?.appendToPlaylist(songs) ?? 0;
+  static async appendToPlaylist(songs: Song[]): Promise<PlaylistAppendResult> {
+    return await PlaybackService.session?.appendToPlaylist(songs) ?? 'unavailable';
   }
 
-  static async appendAlbumToPlaylist(albumId: string): Promise<number> {
-    return await PlaybackService.session?.appendAlbumToPlaylist(albumId) ?? 0;
+  static async appendAlbumToPlaylist(albumId: string): Promise<PlaylistAppendResult> {
+    return await PlaybackService.session?.appendAlbumToPlaylist(albumId) ?? 'unavailable';
   }
 
   static async playPlaylistEntry(entryId: number): Promise<void> {

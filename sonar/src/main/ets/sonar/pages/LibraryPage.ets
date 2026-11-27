@@ -10,6 +10,7 @@ import { LibraryAlbumCard } from '../components/lists/LibraryAlbumCard';
 import { ListPaginationFooter } from '../components/lists/ListPaginationFooter';
 import { GlassSearchBar } from '../components/forms/GlassSearchBar';
 import { SonarPageLayout } from '../components/layout/SonarPageLayout';
+import { playlistAppendMessage } from '../components/playlist/PlaylistMessages';
 import { ImmersivePageOffsets } from '../ui/layout/ImmersivePageOffsets';
 import { BarToneSampler } from '../ui/color/BarToneSampler';
 import { LibraryGridLayout } from '../ui/layout/LibraryGridLayout';
@@ -21,6 +22,7 @@ import {
 import { UiTokens } from '../ui/tokens/UiTokens';
 import { ToastUtil } from '../common/ToastUtil';
 import { PlaybackService } from '../playback/PlaybackService';
+import { PlaylistAppendResult } from '../playback/PlaylistResults';
 
 @Component
 export struct LibraryPage {
@@ -94,13 +96,9 @@ export struct LibraryPage {
 
   private async appendAlbumToPlaylist(album: Album): Promise<void> {
     try {
-      const added: number = await PlaybackService.appendAlbumToPlaylist(album.id);
+      const result: PlaylistAppendResult = await PlaybackService.appendAlbumToPlaylist(album.id);
       const title: string = album.title ?? album.name ?? '专辑';
-      if (added > 0) {
-        this.showToast(`已添加 ${added} 首到播放列表：${title}`);
-      } else {
-        this.showToast(`曲目已在播放列表中：${title}`);
-      }
+      this.showToast(playlistAppendMessage(result, title));
     } catch (err) {
       const message: string = (err as Error).message;
       this.showToast(message.length > 0 ? message : '添加失败');

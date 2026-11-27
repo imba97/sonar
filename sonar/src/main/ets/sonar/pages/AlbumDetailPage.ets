@@ -9,9 +9,11 @@ import { MoreMenuIconButton } from '../components/buttons/MoreMenuIconButton';
 import { CachedCoverImage } from '../components/lists/CachedCoverImage';
 import { MusicListView } from '../components/lists/MusicListView';
 import { SecondaryHdsDestination } from '../components/navigation/SecondaryHdsDestination';
+import { playlistAppendMessage } from '../components/playlist/PlaylistMessages';
 import { UiTokens } from '../ui/tokens/UiTokens';
 import { ToastUtil } from '../common/ToastUtil';
 import { PlaybackService } from '../playback/PlaybackService';
+import { PlaylistAppendResult } from '../playback/PlaylistResults';
 import { ImmersivePageOffsets } from '../ui/layout/ImmersivePageOffsets';
 
 @Component
@@ -56,12 +58,8 @@ export struct AlbumDetailPage {
     }
     const title: string = this.vm.album.title ?? this.vm.album.name ?? '专辑';
     try {
-      const added: number = await PlaybackService.appendToPlaylist(this.vm.songs);
-      if (added > 0) {
-        this.showToast(`已添加 ${added} 首到播放列表：${title}`);
-      } else {
-        this.showToast(`曲目已在播放列表中：${title}`);
-      }
+      const result: PlaylistAppendResult = await PlaybackService.appendToPlaylist(this.vm.songs);
+      this.showToast(playlistAppendMessage(result, title));
     } catch (err) {
       const message: string = (err as Error).message;
       this.showToast(message.length > 0 ? message : '添加失败');

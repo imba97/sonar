@@ -1,6 +1,7 @@
 import { AlbumDetailContainer, Song } from '../api/SubsonicTypes';
 import { SubsonicApi } from '../network/api/SubsonicApi';
 import { CancelToken } from '../network/transport/CancelToken';
+import { PlaylistAppendResult } from './PlaylistResults';
 
 export class PlaybackAlbumRequests {
   private readonly lifetime: CancelToken;
@@ -38,11 +39,11 @@ export class PlaybackAlbumRequests {
     }
   }
 
-  append(id: string, apply: (songs: Song[]) => Promise<number>): Promise<number> {
+  append(id: string, apply: (songs: Song[]) => Promise<PlaylistAppendResult>): Promise<PlaylistAppendResult> {
     // Album appends keep their arrival order independently of the player's command queue.
-    const task: Promise<number> = this.appends.then(async (): Promise<number> => {
+    const task: Promise<PlaylistAppendResult> = this.appends.then(async (): Promise<PlaylistAppendResult> => {
       const album: AlbumDetailContainer | null = await this.load(id, this.lifetime);
-      return album === null ? 0 : apply(album.song);
+      return album === null ? 'unavailable' : apply(album.song);
     });
     this.appends = task.then((): void => {}, (): void => {});
     return task;

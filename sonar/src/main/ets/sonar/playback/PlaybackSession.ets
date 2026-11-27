@@ -10,6 +10,7 @@ import { BackgroundPlayback } from './BackgroundPlayback';
 import { CoverCache } from './CoverCache';
 import { MediaCenter } from './MediaCenter';
 import { PlaybackAlbumRequests } from './PlaybackAlbumRequests';
+import { PlaybackCommandQueue } from './PlaybackCommandQueue';
 import { PlaybackNavResult } from './PlaybackModeResolver';
 import { PlaybackPresentation } from './PlaybackPresentation';
 import { PlaybackQueue } from './PlaybackQueue';
@@ -17,6 +18,7 @@ import { buildNowPlayingTrack, NowPlayingTrack, PlaybackMode } from './PlaybackS
 import { PlaybackStore } from './PlaybackStore';
 import { PlaybackTrackEngine } from './PlaybackTrackEngine';
 import { PlaylistPersistence } from './PlaylistPersistence';
+import { EnqueueNextResult, PlaylistAppendResult } from './PlaylistResults';
 import { PlaylistStore } from './PlaylistStore';
 import { PipelineOrchestrator } from './pipeline/PipelineOrchestrator';
 import { PlaybackPipeline } from './pipeline/PlaybackPipeline';
@@ -31,7 +33,7 @@ export class PlaybackSession {
   private readonly mediaCenter: MediaCenter;
   private readonly lifetime: CancelToken = new CancelToken();
   private readonly albums: PlaybackAlbumRequests;
-  private operations: Promise<void> = Promise.resolve();
+  private readonly commands: PlaybackCommandQueue = new PlaybackCommandQueue((): boolean => this.isUsable());
   get trackGeneration(): number { return this.engine.trackGeneration; }
 
   constructor(context: common.UIAbilityContext, scope: MediaCacheScope, mediaCenter: MediaCenter) {
@@ -74,7 +76,7 @@ export class PlaybackSession {
     }
     this.presentation.publish();
     PlaybackPipeline.setNetworkPathChangedHandler((): Promise<void> =>
-      this.run((): Promise<void> => this.engine.onNetworkPathChanged()));
+      this.commands.run((): Promise<void> => this.engine.onNetworkPathChanged()));
   }
 
   private async initializeCaches(): Promise<void> {
@@ -92,7 +94,7 @@ export class PlaybackSession {
     PlaybackPipeline.setNetworkPathChangedHandler(null);
     this.queue.checkpointPosition();
     const persist: Promise<void> = this.persistence.close(keepPlaylist);
-    await this.operations;
+    await this.commands.drain();
     this.queue.clearDisplay();
     const results = await Promise.allSettled([
       this.engine.release(keepPlaylist),
@@ -121,7 +123,7 @@ export class PlaybackSession {
 
   playAlbumAll(album: Album): Promise<void> {
     return this.albums.play(album.id, (loaded: AlbumDetailContainer, token: CancelToken): Promise<void> =>
-      this.run(async (): Promise<void> => {
+      this.commands.run(async (): Promise<void> => {
         if (token.isCancelled) {
           return;
         }
@@ -132,22 +134,24 @@ export class PlaybackSession {
       }));
   }
 
-  enqueueNext(song: Song): Promise<void> {
-    return this.run(async (): Promise<void> => {
+  enqueueNext(song: Song): Promise<EnqueueNextResult> {
+    return this.commands.runWithFallback<EnqueueNextResult>(async (): Promise<EnqueueNextResult> => {
       if (this.queue.length === 0) {
         await this.replaceAndPlay([song], 0, song.coverArt ?? '');
-      } else {
-        this.queue.insertNext(song);
+        return this.isUsable() ? 'selected' : 'unavailable';
       }
-    });
+      this.queue.insertNext(song);
+      return 'queued';
+    }, 'unavailable');
   }
 
-  appendToPlaylist(songs: Song[]): Promise<number> {
-    return this.runCommand(async (): Promise<number> => this.queue.append(songs), 0);
+  appendToPlaylist(songs: Song[]): Promise<PlaylistAppendResult> {
+    return this.commands.runWithFallback<PlaylistAppendResult>(async (): Promise<PlaylistAppendResult> =>
+      songs.length === 0 ? 'empty' : this.queue.append(songs), 'unavailable');
   }
 
-  appendAlbumToPlaylist(albumId: string): Promise<number> {
-    return this.albums.append(albumId, (songs: Song[]): Promise<number> => this.appendToPlaylist(songs));
+  appendAlbumToPlaylist(albumId: string): Promise<PlaylistAppendResult> {
+    return this.albums.append(albumId, (songs: Song[]): Promise<PlaylistAppendResult> => this.appendToPlaylist(songs));
   }
 
   playPlaylistEntry(entryId: number): Promise<void> {
@@ -155,7 +159,7 @@ export class PlaybackSession {
   }
 
   removePlaylistEntry(entryId: number): Promise<void> {
-    return this.run(async (): Promise<void> => {
+    return this.commands.run(async (): Promise<void> => {
       const index: number = this.queue.indexOfEntry(entryId);
       if (index < 0) {
         return;
@@ -192,7 +196,7 @@ export class PlaybackSession {
   }
 
   seekTo(positionMs: number, generation?: number): Promise<void> {
-    return this.run((): Promise<void> => this.engine.seek(positionMs, generation));
+    return this.commands.run((): Promise<void> => this.engine.seek(positionMs, generation));
   }
 
   setPlaybackMode(mode: PlaybackMode): PlaybackMode {
@@ -258,7 +262,7 @@ export class PlaybackSession {
   }
 
   private onTrackCompleted(generation: number): void {
-    void this.run(async (): Promise<void> => {
+    void this.commands.run(async (): Promise<void> => {
       if (this.engine.isCurrent(generation) && this.engine.hasPlaybackIntent()) {
         await this.advance(this.queue.next(false));
       }
@@ -271,30 +275,8 @@ export class PlaybackSession {
     return !this.lifetime.isCancelled && this.scope.isCurrent();
   }
 
-  private run(work: () => Promise<void>): Promise<void> {
-    return this.runCommand(work, undefined);
-  }
-
   private runPlayback(work: () => Promise<void>): Promise<void> {
     this.albums.cancelPlay();
-    return this.run(work);
-  }
-
-  private runCommand<T>(work: () => Promise<T>, fallback: T): Promise<T> {
-    const task: Promise<T> = this.operations.then(async (): Promise<T> => {
-      if (!this.isUsable()) {
-        return fallback;
-      }
-      try {
-        return await work();
-      } catch (err) {
-        if (!this.isUsable()) {
-          return fallback;
-        }
-        throw err as Error;
-      }
-    });
-    this.operations = task.then((): void => {}, (): void => {});
-    return task;
+    return this.commands.run(work);
   }
 }

@@ -6,10 +6,12 @@ import { SongCacheStatus, SongDownloadRequest } from '../../cache/SongCacheTypes
 import { ToastUtil } from '../../common/ToastUtil';
 import { PlaybackService } from '../../playback/PlaybackService';
 import { PlaybackPhase } from '../../playback/PlaybackSnapshot';
+import { EnqueueNextResult, PlaylistAppendResult } from '../../playback/PlaylistResults';
 import { BarToneSampler } from '../../ui/color/BarToneSampler';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { MoreMenuIconButton } from '../buttons/MoreMenuIconButton';
 import { TagButtonMenuItem } from '../buttons/TagButton';
+import { PLAYLIST_UNAVAILABLE, playlistAppendMessage } from '../playlist/PlaylistMessages';
 import { CachedCoverImage } from './CachedCoverImage';
 import { EMPTY_SONG, formatTrackDuration, SongListTitle } from './SongListText';
 
@@ -120,8 +122,7 @@ export struct BrowseSongRow {
       {
         value: '下一首播放',
         action: (): void => {
-          void PlaybackService.enqueueNext(song);
-          this.showToast(`已加入下一首：${song.title}`);
+          void this.enqueueSongNext(song);
         }
       },
       {
@@ -168,12 +169,25 @@ export struct BrowseSongRow {
     this.appPathStack.pushPathByName('SongDetailPage', route);
   }
 
+  private async enqueueSongNext(song: Song): Promise<void> {
+    try {
+      const result: EnqueueNextResult = await PlaybackService.enqueueNext(song);
+      if (result === 'queued') {
+        this.showToast(`已加入下一首：${song.title}`);
+      } else if (result === 'unavailable') {
+        this.showToast(PLAYLIST_UNAVAILABLE);
+      }
+    } catch (_err) {
+      this.showToast('安排下一首失败，请重试');
+    }
+  }
+
   private async appendSongToPlaylist(song: Song): Promise<void> {
-    const added: number = await PlaybackService.appendToPlaylist([song]);
-    if (added > 0) {
-      this.showToast(`已添加到播放列表：${song.title}`);
-    } else {
-      this.showToast(`已在播放列表中：${song.title}`);
+    try {
+      const result: PlaylistAppendResult = await PlaybackService.appendToPlaylist([song]);
+      this.showToast(playlistAppendMessage(result, song.title));
+    } catch (_err) {
+      this.showToast('添加到播放列表失败，请重试');
     }
   }
 

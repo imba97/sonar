@@ -18,6 +18,8 @@ export class PlaybackReporting {
   private historyWrites: Promise<void> = Promise.resolve();
   private reportedStart: boolean = false;
   private heartbeatTimer: number = -1;
+  private listenedMs: number = 0;
+  private lastPositionMs: number | undefined;
 
   constructor(auth: SavedAuth) {
     this.auth = auth;
@@ -29,9 +31,12 @@ export class PlaybackReporting {
     this.completed = false;
     this.playedAtMs = undefined;
     this.reportedStart = false;
+    this.listenedMs = 0;
+    this.lastPositionMs = undefined;
   }
 
-  stopHeartbeat(): void {
+  stopPlaying(): void {
+    this.lastPositionMs = undefined;
     if (this.heartbeatTimer >= 0) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = -1;
@@ -39,6 +44,7 @@ export class PlaybackReporting {
   }
 
   onPlaying(positionMs: () => number): void {
+    this.lastPositionMs ??= positionMs();
     if (!this.reportedStart) {
       this.reportedStart = true;
       this.nowPlaying(positionMs());
@@ -47,6 +53,19 @@ export class PlaybackReporting {
       this.heartbeatTimer = setInterval((): void => {
         this.nowPlaying(positionMs());
       }, HEARTBEAT_MS);
+    }
+  }
+
+  onPositionChanged(positionMs: number): void {
+    if (this.lastPositionMs !== undefined && positionMs > this.lastPositionMs) {
+      this.listenedMs += positionMs - this.lastPositionMs;
+      this.lastPositionMs = positionMs;
+    }
+  }
+
+  onSeekCompleted(positionMs: number): void {
+    if (this.lastPositionMs !== undefined) {
+      this.lastPositionMs = positionMs;
     }
   }
 
@@ -59,7 +78,7 @@ export class PlaybackReporting {
     }
   }
 
-  async complete(positionMs: number, durationMs: number): Promise<void> {
+  async complete(durationMs: number): Promise<void> {
     const song: Song | null = this.song;
     if (song === null || this.completed || !this.hasAuth()) {
       return;
@@ -69,7 +88,7 @@ export class PlaybackReporting {
       return;
     }
     const threshold: number = duration > 0 ? Math.min(Math.floor(duration / 2), MAX_THRESHOLD_MS) : MIN_TRACK_MS;
-    if (positionMs < threshold) {
+    if (this.listenedMs < threshold) {
       return;
     }
     const generation: number = this.generation;
@@ -94,7 +113,7 @@ export class PlaybackReporting {
   }
 
   clear(): void {
-    this.stopHeartbeat();
+    this.stopPlaying();
     this.song = null;
     this.generation++;
   }

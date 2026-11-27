@@ -61,7 +61,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     this.generation++;
     this.preparing = true;
     this.finishTrack();
-    this.reporting.stopHeartbeat();
+    this.reporting.stopPlaying();
     if (track !== null) {
       this.presentation.showPreview(track);
     }
@@ -190,6 +190,11 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
       return;
     }
     const phase: PlaybackPhase = PlaybackPresentation.fromSink(sink);
+    if (phase === 'playing') {
+      this.reporting.onPlaying((): number => this.presentation.positionMs());
+    } else {
+      this.reporting.stopPlaying();
+    }
     if (this.presentation.buffering && phase !== 'playing') {
       return;
     }
@@ -198,17 +203,12 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     }
     this.presentation.phase = phase === 'idle' && this.queue.current() !== null ? 'paused' : phase;
     this.presentation.publish();
-    if (phase === 'playing') {
-      this.reporting.onPlaying((): number => this.presentation.positionMs());
-    } else if (phase !== 'loading') {
-      this.reporting.stopHeartbeat();
-    }
     BackgroundPlayback.sync(this.presentation.snapshot);
   }
 
   onEnterBuffering(positionMs: number): void {
     if (!this.preparing) {
-      this.reporting.stopHeartbeat();
+      this.reporting.stopPlaying();
       this.presentation.enterBuffering(positionMs);
     }
   }
@@ -218,10 +218,13 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     this.presentation.publish();
   }
 
-  onPositionChanged(_positionMs: number): void {
+  onPositionChanged(positionMs: number): void {
+    if (this.preparing || this.presentation.buffering) {
+      return;
+    }
+    this.reporting.onPositionChanged(positionMs);
     const now: number = Date.now();
-    if (!this.preparing && !this.presentation.buffering &&
-      now - this.lastPositionUpdate >= POSITION_PUBLISH_MS) {
+    if (now - this.lastPositionUpdate >= POSITION_PUBLISH_MS) {
       this.lastPositionUpdate = now;
       this.presentation.publish();
       this.evaluatePreload();
@@ -230,6 +233,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
 
   onSeekCompleted(positionMs: number): void {
     if (!this.preparing) {
+      this.reporting.onSeekCompleted(positionMs);
       this.lastPositionUpdate = Date.now();
       this.presentation.updateFrozenPosition(positionMs);
       this.presentation.publish();
@@ -255,7 +259,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     if (this.preparing) {
       return;
     }
-    this.reporting.stopHeartbeat();
+    this.reporting.stopPlaying();
     if (this.player.isBuffering()) {
       this.presentation.enterBuffering(this.presentation.positionMs());
     } else {
@@ -267,7 +271,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
   }
 
   private finishTrack(): void {
-    void this.reporting.complete(this.presentation.positionMs(), this.player.getDurationMs());
+    void this.reporting.complete(this.player.getDurationMs());
   }
 
   private evaluatePreload(): void {

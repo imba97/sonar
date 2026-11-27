@@ -205,7 +205,7 @@ export class PlaybackSession {
   }
 
   private pause(): Promise<void> {
-    return this.runPlayback((): Promise<void> => this.engine.isPlaying() ? this.engine.pause() : Promise.resolve());
+    return this.runPlayback((): Promise<void> => this.engine.hasPlaybackIntent() ? this.engine.pause() : Promise.resolve());
   }
 
   private async playAvailable(): Promise<void> {
@@ -258,7 +258,7 @@ export class PlaybackSession {
 
   private onTrackCompleted(generation: number): void {
     void this.run(async (): Promise<void> => {
-      if (this.engine.isCurrent(generation)) {
+      if (this.engine.isCurrent(generation) && this.engine.hasPlaybackIntent()) {
         await this.advance(this.queue.next(false));
       }
     }).catch((err: Error): void => {

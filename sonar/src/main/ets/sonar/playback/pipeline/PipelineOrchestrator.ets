@@ -145,12 +145,12 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     }
     this.wantsPlay = true;
     const phase: PlaySinkPhase = this.getPhase();
-    if (phase === 'error' || phase === 'stopped' || phase === 'idle') {
-      const positionMs: number = this.getPositionMs();
+    if (phase === 'loading' || phase === 'playing' || phase === 'paused') {
+      await this.active.sink.setPlaying(true);
+    } else {
+      const positionMs: number = this.resumePositionMs();
       this.beginRecovery(positionMs);
       await this.openActive(positionMs);
-    } else {
-      await this.active.sink.setPlaying(true);
     }
   }
 

@@ -35,6 +35,12 @@ export class PlaybackReporting {
     this.lastPositionMs = undefined;
   }
 
+  restart(): void {
+    if (this.song !== null) {
+      this.bindSong(this.song);
+    }
+  }
+
   stopPlaying(): void {
     this.lastPositionMs = undefined;
     if (this.heartbeatTimer >= 0) {

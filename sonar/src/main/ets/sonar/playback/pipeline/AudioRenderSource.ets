@@ -2,7 +2,7 @@ import { fileIo } from '@kit.CoreFileKit';
 import { media } from '@kit.MediaKit';
 import { Logger } from '../../common/Logger';
 
-export type PlaySinkPhase = 'idle' | 'loading' | 'playing' | 'paused' | 'stopped' | 'error';
+export type PlaySinkPhase = 'idle' | 'loading' | 'playing' | 'paused' | 'stopped' | 'completed' | 'error';
 
 export interface AudioRenderSinkListener {
   onPhaseChanged: (phase: PlaySinkPhase) => void;
@@ -117,7 +117,7 @@ export class AudioRenderSource {
       }
     });
     this.player.on('timeUpdate', (position: number): void => {
-      if (this.isActive() && !this.opening && this.seekTarget === null) {
+      if (this.isActive() && !this.opening && this.seekTarget === null && this.player.state !== 'completed') {
         this.position = position;
         this.listener.onPositionChanged(position);
       }
@@ -177,7 +177,8 @@ export class AudioRenderSource {
         return;
       case 'completed':
         if (!this.opening && this.seekTarget === null) {
-          this.listener.onPhaseChanged('stopped');
+          this.position = 0;
+          this.listener.onPhaseChanged('completed');
           this.listener.onCompleted();
         }
         return;

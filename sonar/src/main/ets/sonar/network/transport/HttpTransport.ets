@@ -8,11 +8,6 @@ import { CancelToken } from './CancelToken';
 import { getHttpProfileConfig, HttpProfile } from './HttpProfiles';
 import { FallbackRequest } from './HttpTypes';
 
-// NetworkKit errors for DNS, connection, malformed or interrupted transfers, and timeouts.
-const RETRYABLE_STREAM_CODES: Set<number> = new Set([
-  2300005, 2300006, 2300007, 2300008, 2300016, 2300018, 2300028, 2300052, 2300055, 2300056
-]);
-
 export class HttpTransport {
   static async requestJsonText(url: string, profile: HttpProfile,
     cancelToken?: CancelToken): Promise<string> {
@@ -68,11 +63,6 @@ export class HttpTransport {
       }
       return await execute(req.buildUrl('remote'));
     }
-  }
-
-  static isRetryableStreamError(err: Error): boolean {
-    return err instanceof SubsonicApiError &&
-      (SubsonicResponseParser.isRetryableError(err) || RETRYABLE_STREAM_CODES.has(err.code));
   }
 
   private static async executeTextRequest(url: string, profile: HttpProfile,

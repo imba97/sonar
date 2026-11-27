@@ -4,7 +4,7 @@ import { Logger } from '../common/Logger';
 import { AuthContext } from '../network/auth/AuthContext';
 import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { CancelToken } from '../network/transport/CancelToken';
-import { HttpTransport } from '../network/transport/HttpTransport';
+import { isRetryableStreamError } from '../network/transport/HttpStreamTransport';
 import { CacheAutoModeUtil } from './CacheAutoModeUtil';
 import { CacheDownloadQueue } from './CacheDownloadQueue';
 import { MediaCacheDisk } from './MediaCacheDisk';
@@ -265,7 +265,7 @@ export class SongCacheSession {
         }
         const error: Error = err as Error;
         Logger.warn('SongCache', `download ${id} via ${endpoint} failed: ${error.message}`);
-        if (!HttpTransport.isRetryableStreamError(error)) {
+        if (!isRetryableStreamError(error)) {
           return 'failed';
         }
         endpoint = 'remote';

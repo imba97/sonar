@@ -1,71 +1,117 @@
-import { http } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
+import { rcp } from '@kit.RemoteCommunicationKit';
 import { SubsonicApiError } from '../../api/SubsonicTypes';
 import { Logger } from '../../common/Logger';
+import { SubsonicResponseParser } from '../api/SubsonicResponseParser';
 import { getHttpProfileConfig } from './HttpProfiles';
 import { StreamRequest } from './HttpTypes';
 
+const RETRYABLE_STREAM_CODES: Set<number> = new Set([
+  1007900005, 1007900006, 1007900007, 1007900008, 1007900016,
+  1007900018, 1007900028, 1007900052, 1007900055, 1007900056
+]);
+
+export function isRetryableStreamError(err: Error): boolean {
+  return err instanceof SubsonicApiError &&
+    (SubsonicResponseParser.isRetryableError(err) || RETRYABLE_STREAM_CODES.has(err.code));
+}
+
+function readHeaderBlock(headers: rcp.ResponseHeaders, counts: Map<string, number>): Record<string, string> {
+  const block: Record<string, string> = {};
+  for (const name of Object.keys(headers)) {
+    const value: string | string[] | undefined = headers[name];
+    if (value === undefined) {
+      continue;
+    }
+    const key: string = name.toLowerCase();
+    const count: number = Array.isArray(value) ? value.length : 1;
+    if (count > (counts.get(key) ?? 0)) {
+      block[key] = Array.isArray(value) ? value[count - 1] : value;
+    }
+    counts.set(key, count);
+  }
+  return block;
+}
+
 export async function streamHttp(opts: StreamRequest): Promise<Record<string, string>> {
   if (opts.cancelToken.isCancelled) {
-    throw new SubsonicApiError(0, 'Request cancelled');
+    throw new Error('Request cancelled');
   }
-  return new Promise<Record<string, string>>((resolve, reject) => {
-    const request = http.createHttp();
-    let finished: boolean = false;
-    let headers: Record<string, string> = {};
-    const cancel = (): void => finish(new Error('Request cancelled'));
-    const finish = (error?: Error | SubsonicApiError): void => {
-      if (finished) {
-        return;
-      }
-      finished = true;
-      opts.cancelToken.offCancel(cancel);
-      try {
-        request.destroy();
-      } catch (err) {
-        Logger.warn('HttpTransport', `stream destroy failed: ${(err as Error).message}`);
-      }
-      if (error === undefined) {
-        resolve(headers);
-      } else {
-        reject(error);
-      }
-    };
-    opts.cancelToken.onCancel(cancel);
-    try {
-      request.on('headersReceive', (header: Object) => {
-        if (!finished) {
-          headers = {};
-          const entries: [string, Object][] = Object.entries(header);
-          for (let i: number = 0; i < entries.length; i++) {
-            headers[entries[i][0].toLowerCase()] = String(entries[i][1]);
+  const request = new rcp.Request(opts.url, 'GET', { 'accept': '*/*', 'accept-encoding': 'identity' });
+  const profile = getHttpProfileConfig('binaryStream');
+  const headerCounts: Map<string, number> = new Map();
+  let receivedHeaders: Record<string, string> | undefined;
+  let receivedBody: boolean = false;
+  let chunkError: Error | undefined;
+  let finished: boolean = false;
+  const session = rcp.createSession({
+    requestConfiguration: {
+      transfer: { timeout: { connectMs: profile.connectTimeoutMs, transferMs: 0, inactivityMs: profile.readTimeoutMs } },
+      tracing: {
+        httpEventsHandler: {
+          onHeaderReceive: (headers: rcp.ResponseHeaders): void => {
+            if (!receivedBody) {
+              // RCP accumulates header values across redirects. Keep the fields from the latest response.
+              receivedHeaders = readHeaderBlock(headers, headerCounts);
+            }
+          },
+          onDataReceive: (chunk: ArrayBuffer): void => {
+            if (finished || opts.cancelToken.isCancelled || chunkError !== undefined) {
+              return;
+            }
+            receivedBody = true;
+            try {
+              opts.onChunk(chunk);
+            } catch (err) {
+              chunkError = err as Error;
+              cancel();
+            }
           }
         }
-      });
-      request.on('dataReceive', (data: ArrayBuffer) => {
-        if (!finished) {
-          try {
-            opts.onChunk(data);
-          } catch (err) {
-            finish(err as Error);
-          }
-        }
-      });
-      const profile = getHttpProfileConfig('binaryStream');
-      request.requestInStream(opts.url, {
-        method: http.RequestMethod.GET,
-        header: { 'Accept': '*/*', 'Accept-Encoding': 'identity' },
-        connectTimeout: profile.connectTimeoutMs,
-        readTimeout: profile.readTimeoutMs
-      }).then((status: number) => {
-        if (status === http.ResponseCode.OK) {
-          finish();
-        } else {
-          finish(new SubsonicApiError(status, `HTTP ${status}`));
-        }
-      }, (err: BusinessError) => finish(new SubsonicApiError(err.code, err.message)));
-    } catch (err) {
-      finish(err as Error);
+      }
     }
   });
+  // Warmup can cancel from inside onDataReceive. Let the callback return before cancelling the request.
+  const cancel = (): void => {
+    setTimeout((): void => {
+      if (!finished) {
+        try {
+          session.cancel(request);
+        } catch (err) {
+          Logger.warn('HttpTransport', `stream cancel failed: ${(err as Error).message}`);
+        }
+      }
+    }, 0);
+  };
+  opts.cancelToken.onCancel(cancel);
+  try {
+    const response: rcp.Response = await session.fetch(request);
+    if (opts.cancelToken.isCancelled) {
+      throw new Error('Request cancelled');
+    }
+    if (chunkError !== undefined) {
+      throw chunkError;
+    }
+    if (response.statusCode !== 200) {
+      throw new SubsonicApiError(response.statusCode, `HTTP ${response.statusCode}`);
+    }
+    return receivedHeaders ?? readHeaderBlock(response.headers, headerCounts);
+  } catch (err) {
+    if (chunkError !== undefined) {
+      throw chunkError;
+    }
+    if (opts.cancelToken.isCancelled || err instanceof SubsonicApiError) {
+      throw err as Error;
+    }
+    const error: BusinessError = err as BusinessError;
+    throw new SubsonicApiError(error.code, error.message);
+  } finally {
+    finished = true;
+    opts.cancelToken.offCancel(cancel);
+    try {
+      session.close();
+    } catch (err) {
+      Logger.warn('HttpTransport', `stream close failed: ${(err as Error).message}`);
+    }
+  }
 }

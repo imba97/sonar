@@ -4,6 +4,7 @@ import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Logger } from '../common/Logger';
+import { PlaybackSnapshot } from './PlaybackSnapshot';
 
 const NOTIFICATION_ID: number = 1001;
 const SLOT_TYPE: notificationManager.SlotType = notificationManager.SlotType.SOCIAL_COMMUNICATION;
@@ -17,29 +18,38 @@ export class BackgroundPlayback {
   private static started: boolean = false;
   private static slotInitialized: boolean = false;
   private static agent: WantAgent | null = null;
+  private static updates: Promise<void> = Promise.resolve();
 
   static setContext(context: common.UIAbilityContext): void {
     BackgroundPlayback.context = context;
   }
 
-  static async start(songTitle: string, songArtist: string, isPlaying: boolean): Promise<void> {
+  static sync(snapshot: PlaybackSnapshot): void {
+    BackgroundPlayback.updates = BackgroundPlayback.updates.then(async (): Promise<void> => {
+      const track = snapshot.track;
+      if (track === null) {
+        await BackgroundPlayback.stop();
+      } else if (snapshot.phase === 'playing') {
+        await BackgroundPlayback.start(track.title, track.artist);
+      } else if (snapshot.phase !== 'loading' && BackgroundPlayback.started) {
+        await BackgroundPlayback.publishNotification(track.title, track.artist, false);
+      }
+    }).catch((err: Error): void => {
+      Logger.warn('BackgroundPlayback', `notification update failed: ${err.message}`);
+    });
+  }
+
+  private static async start(songTitle: string, songArtist: string): Promise<void> {
     if (BackgroundPlayback.context === null) {
       Logger.warn('BackgroundPlayback', 'start skipped: missing context');
       return;
     }
     await BackgroundPlayback.ensureNotificationSlot();
     await BackgroundPlayback.ensureBackgroundTask();
-    await BackgroundPlayback.publishNotification(songTitle, songArtist, isPlaying);
+    await BackgroundPlayback.publishNotification(songTitle, songArtist, true);
   }
 
-  static async update(songTitle: string, songArtist: string, isPlaying: boolean): Promise<void> {
-    if (!BackgroundPlayback.started || BackgroundPlayback.context === null) {
-      return;
-    }
-    await BackgroundPlayback.publishNotification(songTitle, songArtist, isPlaying);
-  }
-
-  static async stop(): Promise<void> {
+  private static async stop(): Promise<void> {
     if (BackgroundPlayback.context === null) {
       return;
     }
@@ -59,8 +69,10 @@ export class BackgroundPlayback {
   }
 
   static async release(): Promise<void> {
+    await BackgroundPlayback.updates;
     await BackgroundPlayback.stop();
     BackgroundPlayback.agent = null;
+    BackgroundPlayback.context = null;
   }
 
   private static async ensureBackgroundTask(): Promise<void> {

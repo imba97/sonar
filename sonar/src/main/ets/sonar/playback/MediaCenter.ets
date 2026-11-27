@@ -44,22 +44,6 @@ export class MediaCenter {
     this.commands = commands;
   }
 
-  // The player also calls this when it finishes loading artwork asynchronously.
-  apply(snapshot: PlaybackSnapshot, cover: image.PixelMap | null): Promise<void> {
-    const current: PlaybackSnapshot = PlaybackStore.get();
-    if (current.track?.id !== snapshot.track?.id || current.track?.coverArtId !== snapshot.track?.coverArtId) {
-      return Promise.resolve();
-    }
-    if (cover !== null && MediaCenter.cachedCover(current.track) !== cover) {
-      return Promise.resolve();
-    }
-    return this.enqueue(current);
-  }
-
-  syncPlaybackState(snapshot: PlaybackSnapshot): Promise<void> {
-    return this.apply(snapshot, null);
-  }
-
   release(): Promise<void> {
     this.generation++;
     this.pending = null;

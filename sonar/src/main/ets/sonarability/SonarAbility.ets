@@ -36,8 +36,8 @@ export default class SonarAbility extends UIAbility {
     void EndpointRouter.init(this.context);
   }
 
-  onDestroy(): void {
-    void PlaybackService.release();
+  async onDestroy(): Promise<void> {
+    await PlaybackService.shutdown();
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onDestroy');
   }
 
@@ -116,8 +116,6 @@ export default class SonarAbility extends UIAbility {
   }
 
   onForeground(): void {
-    // Ability has brought to foreground
-    PlaybackService.setContext(this.context);
     if (this.mainWindow !== undefined) {
       this.applySystemBarStyle(this.mainWindow, this.context.config.colorMode);
     }

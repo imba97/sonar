@@ -1,3 +1,4 @@
+import { common } from '@kit.AbilityKit';
 import { SubsonicApiError } from '../api/SubsonicTypes';
 import { AuthStore, SavedAuth } from './AuthStore';
 import { Logger } from '../common/Logger';
@@ -6,8 +7,6 @@ import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { NetworkCoordinator } from '../network/coordinator/NetworkCoordinator';
 import { SongMetadataCache } from '../cache/SongMetadataCache';
 import { MediaCacheScope } from '../cache/MediaCacheScope';
-import { SongCache } from '../cache/SongCache';
-import { CoverCache } from '../playback/CoverCache';
 import { PlaybackService } from '../playback/PlaybackService';
 import { PlaybackPipeline } from '../playback/pipeline/PlaybackPipeline';
 import { RecentPlayHistoryStore } from '../settings/RecentPlayHistoryStore';
@@ -18,7 +17,7 @@ export type AuthPhase = 'booting' | 'anonymous' | 'authenticated';
 export class AuthSession {
   private static transitionChain: Promise<void> = Promise.resolve();
   private static phase: AuthPhase = 'booting';
-  private static cacheDirectory: string = '';
+  private static context: common.UIAbilityContext | null = null;
 
   static refreshNetworkType(): void {
     AppStorage.setOrCreate<string>('networkType', NetworkStatus.getNetworkType());
@@ -28,8 +27,8 @@ export class AuthSession {
     return AuthSession.phase;
   }
 
-  static async bootstrap(cacheDirectory: string): Promise<void> {
-    AuthSession.cacheDirectory = cacheDirectory;
+  static async bootstrap(context: common.UIAbilityContext): Promise<void> {
+    AuthSession.context = context;
     return AuthSession.enqueueTransition(async (): Promise<void> => {
       AuthSession.publishSnapshot('booting');
       try {
@@ -39,7 +38,8 @@ export class AuthSession {
       }
       let creds: SavedAuth | null = AuthStore.getInstance().getCredentials();
       if (creds === null) {
-        await AuthSession.exitAuthenticated();
+        AuthSession.clearAccountMemory();
+        await PlaybackService.suspendAccount();
         creds = AuthStore.getInstance().getCredentials();
         if (creds === null) {
           AuthSession.publishSnapshot('anonymous');
@@ -85,9 +85,14 @@ export class AuthSession {
   }
 
   private static async clearSession(): Promise<void> {
+    const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
     await AuthStore.getInstance().clear();
-    await AuthSession.exitAuthenticated();
-    AuthSession.publishSnapshot('anonymous');
+    AuthSession.clearAccountMemory();
+    try {
+      await PlaybackService.signOut(AuthSession.context, auth);
+    } finally {
+      AuthSession.publishSnapshot('anonymous');
+    }
   }
 
   private static enqueueTransition<T>(work: () => Promise<T>): Promise<T> {
@@ -114,12 +119,12 @@ export class AuthSession {
   }
 
   private static async enterAuthenticated(auth: SavedAuth): Promise<void> {
-    if (AuthSession.cacheDirectory.length > 0) {
+    if (AuthSession.context !== null) {
       try {
-        const scope: MediaCacheScope = new MediaCacheScope(AuthSession.cacheDirectory, auth);
-        await Promise.all([SongCache.activate(scope), CoverCache.activate(scope)]);
+        const scope: MediaCacheScope = new MediaCacheScope(AuthSession.context.cacheDir, auth);
+        await PlaybackService.initialize(scope);
       } catch (err) {
-        Logger.warn('AuthSession', `open media cache failed: ${(err as Error).message}`);
+        Logger.warn('AuthSession', `initialize playback failed: ${(err as Error).message}`);
       }
     }
     EndpointRouter.start();
@@ -128,7 +133,7 @@ export class AuthSession {
     void EndpointRouter.bootstrap(auth);
   }
 
-  private static async exitAuthenticated(): Promise<void> {
+  private static clearAccountMemory(): void {
     EndpointRouter.stop();
     NetworkCoordinator.shutdown();
     SongMetadataCache.clear();
@@ -136,6 +141,5 @@ export class AuthSession {
     // 账号上下文失效前先清理 in-flight scrobble/nowPlaying 任务，
     // 防止旧账号请求穿透登出后被新账号或匿名态继承。
     SubsonicApi.clearInFlightMaps();
-    await PlaybackService.release();
   }
 }

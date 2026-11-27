@@ -1,109 +1,131 @@
 import { common } from '@kit.AbilityKit';
 import { Album, Song } from '../api/SubsonicTypes';
+import { SavedAuth } from '../auth/AuthStore';
+import { MediaCacheScope } from '../cache/MediaCacheScope';
+import { Logger } from '../common/Logger';
+import { MediaCenter } from './MediaCenter';
 import { PlaybackMode, PlaybackSnapshot } from './PlaybackSnapshot';
 import { PlaylistSnapshot } from './PlaylistSnapshot';
+import { PlaylistPersistence } from './PlaylistPersistence';
 import { PlaylistStore } from './PlaylistStore';
-import { PlaybackSession, SystemTransportHandler } from './PlaybackSession';
+import { PlaybackSession } from './PlaybackSession';
 import { PlaybackStore } from './PlaybackStore';
 
-class ServiceTransportHandler implements SystemTransportHandler {
-  async playNext(manual: boolean): Promise<void> {
-    await PlaybackService.playNext(manual);
-  }
-
-  async playPrevious(): Promise<void> {
-    await PlaybackService.playPrevious();
-  }
-
-  async seekTo(positionMs: number): Promise<void> {
-    await PlaybackService.seekTo(positionMs);
-  }
-
-  async toggle(): Promise<void> {
-    await PlaybackService.toggle();
-  }
-}
-
-/** 播放域对外唯一入口（Facade） */
+/** 播放域对外入口。账号初始化和关闭串行执行，避免新旧原生资源交叠。 */
 export class PlaybackService {
-  private static readonly transportHandler: SystemTransportHandler = new ServiceTransportHandler();
-
-  private static session(): PlaybackSession {
-    return PlaybackSession.getInstance();
-  }
-
-  private static wireTransportHandlers(): void {
-    PlaybackService.session().setTransportHandler(PlaybackService.transportHandler);
-  }
-
-  static async initialize(context: common.UIAbilityContext): Promise<void> {
-    await PlaybackService.session().initialize(context);
-    PlaybackService.wireTransportHandlers();
-  }
+  private static context: common.UIAbilityContext | null = null;
+  private static session: PlaybackSession | null = null;
+  private static lifecycle: Promise<void> = Promise.resolve();
+  private static readonly mediaCenter: MediaCenter = new MediaCenter();
 
   static setContext(context: common.UIAbilityContext): void {
-    PlaybackService.session().setContext(context);
-    PlaybackService.wireTransportHandlers();
+    PlaybackService.context = context;
   }
 
-  static async release(): Promise<void> {
-    await PlaybackService.session().release();
+  static initialize(scope: MediaCacheScope): Promise<void> {
+    return PlaybackService.transition(async (): Promise<void> => {
+      const context: common.UIAbilityContext | null = PlaybackService.context;
+      if (context === null || !scope.isCurrent() || PlaybackService.session?.scope.auth === scope.auth) {
+        return;
+      }
+      await PlaybackService.releaseSession(true);
+      if (context !== PlaybackService.context || !scope.isCurrent()) {
+        return;
+      }
+      const session: PlaybackSession = new PlaybackSession(context, scope, PlaybackService.mediaCenter);
+      try {
+        await session.initialize();
+      } catch (err) {
+        await session.release(true);
+        throw err as Error;
+      }
+      if (context === PlaybackService.context && scope.isCurrent()) {
+        PlaybackService.session = session;
+        PlaybackStore.setSessionReady(true);
+      } else {
+        await session.release(true);
+      }
+    });
+  }
+
+  static shutdown(): Promise<void> {
+    PlaybackService.context = null;
+    return PlaybackService.suspendAccount();
+  }
+
+  static suspendAccount(): Promise<void> {
+    return PlaybackService.transition((): Promise<void> => PlaybackService.releaseSession(true));
+  }
+
+  static signOut(context: common.UIAbilityContext | null, auth: SavedAuth | null): Promise<void> {
+    return PlaybackService.transition(async (): Promise<void> => {
+      const clearedKey: string | undefined = PlaybackService.session?.scope.key;
+      await PlaybackService.releaseSession(false);
+      if (context !== null && auth !== null) {
+        const scope: MediaCacheScope = new MediaCacheScope(context.cacheDir, auth);
+        if (scope.key !== clearedKey) {
+          // Ability teardown may already have saved and released the runtime.
+          const persistence: PlaylistPersistence = new PlaylistPersistence(context, scope.key);
+          await persistence.close(false);
+        }
+      }
+    });
   }
 
   static async flushPersistence(): Promise<void> {
-    await PlaybackService.session().flushPersistence();
+    await PlaybackService.session?.flushPersistence();
   }
 
   static async playAlbumAll(album: Album): Promise<void> {
-    await PlaybackService.session().playAlbumAll(album);
+    await PlaybackService.session?.playAlbumAll(album);
   }
 
-  static async playQueue(songs: Song[], index: number, albumCoverArtId?: string): Promise<void> {
-    await PlaybackService.session().playQueue(songs, index, albumCoverArtId);
+  static async playQueue(songs: Song[], index: number, albumCoverArtId: string = ''): Promise<void> {
+    await PlaybackService.session?.playQueue(songs, index, albumCoverArtId);
   }
 
   static async enqueueNext(song: Song): Promise<void> {
-    await PlaybackService.session().enqueueNext(song);
+    await PlaybackService.session?.enqueueNext(song);
   }
 
   static async appendToPlaylist(songs: Song[]): Promise<number> {
-    return PlaybackService.session().appendToPlaylist(songs);
+    return await PlaybackService.session?.appendToPlaylist(songs) ?? 0;
   }
 
   static async appendAlbumToPlaylist(albumId: string): Promise<number> {
-    return PlaybackService.session().appendAlbumToPlaylist(albumId);
+    return await PlaybackService.session?.appendAlbumToPlaylist(albumId) ?? 0;
   }
 
   static async playFromPlaylistIndex(index: number): Promise<void> {
-    await PlaybackService.session().playFromPlaylistIndex(index);
+    await PlaybackService.session?.playFromPlaylistIndex(index);
   }
 
   static async removeFromPlaylist(index: number): Promise<void> {
-    await PlaybackService.session().removeFromPlaylist(index);
+    await PlaybackService.session?.removeFromPlaylist(index);
   }
 
   static setPlaybackMode(mode: PlaybackMode): PlaybackMode {
-    return PlaybackService.session().setPlaybackMode(mode);
+    return PlaybackService.session?.setPlaybackMode(mode) ?? 'listLoop';
   }
 
   static async toggle(): Promise<void> {
-    await PlaybackService.session().toggle();
+    await PlaybackService.session?.toggle();
   }
 
   static async playNext(manual: boolean = true): Promise<void> {
-    await PlaybackService.session().playNext(manual);
+    await PlaybackService.session?.playNext(manual);
   }
 
   static async playPrevious(): Promise<void> {
-    await PlaybackService.session().playPrevious();
+    await PlaybackService.session?.playPrevious();
   }
 
   static async seekTo(positionMs: number): Promise<void> {
-    await PlaybackService.session().seekTo(positionMs);
+    await PlaybackService.session?.seekTo(positionMs);
   }
 
   static togglePlaybackMode(): PlaybackMode {
-    return PlaybackService.session().togglePlaybackMode();
+    return PlaybackService.session?.togglePlaybackMode() ?? 'listLoop';
   }
 
   static getSnapshot(): PlaybackSnapshot {
@@ -116,5 +138,21 @@ export class PlaybackService {
 
   static getPlaylistSnapshot(): PlaylistSnapshot {
     return PlaylistStore.get();
+  }
+
+  private static transition(work: () => Promise<void>): Promise<void> {
+    const task: Promise<void> = PlaybackService.lifecycle.then(work);
+    PlaybackService.lifecycle = task.catch((err: Error): void => {
+      Logger.warn('PlaybackService', `lifecycle operation failed: ${err.message}`);
+    });
+    return task;
+  }
+
+  private static async releaseSession(keepPlaylist: boolean): Promise<void> {
+    const session: PlaybackSession | null = PlaybackService.session;
+    PlaybackService.session = null;
+    if (session !== null) {
+      await session.release(keepPlaylist);
+    }
   }
 }

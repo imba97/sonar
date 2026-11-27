@@ -5,13 +5,14 @@ import { SubsonicUrlUtil } from '../network/api/SubsonicUrlUtil';
 
 export class MediaCacheScope {
   readonly auth: SavedAuth;
+  readonly key: string;
   readonly directory: string;
 
   constructor(cacheDir: string, auth: SavedAuth) {
     this.auth = auth;
     const server: string = SubsonicUrlUtil.normalizeServerUrl(auth.remoteServerUrl);
-    const key: string = MediaCacheScope.digest(JSON.stringify([server, auth.username]));
-    this.directory = `${cacheDir}/sonar_media/${key}`;
+    this.key = MediaCacheScope.digest(JSON.stringify([server, auth.username]));
+    this.directory = `${cacheDir}/sonar_media/${this.key}`;
   }
 
   isCurrent(): boolean {

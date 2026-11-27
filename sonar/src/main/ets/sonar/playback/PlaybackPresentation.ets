@@ -1,0 +1,127 @@
+import { Song } from '../api/SubsonicTypes';
+import { Logger } from '../common/Logger';
+import { CoverCache } from './CoverCache';
+import { buildNowPlayingTrack, NowPlayingTrack, PlaybackPhase, PlaybackSnapshot } from './PlaybackSnapshot';
+import { PlaybackStore } from './PlaybackStore';
+import { PlaybackQueue } from './PlaybackQueue';
+import { PlaySinkPhase } from './pipeline/AudioRenderSink';
+import { PipelineOrchestrator } from './pipeline/PipelineOrchestrator';
+
+export class PlaybackPresentation {
+  private readonly queue: PlaybackQueue;
+  private readonly player: PipelineOrchestrator;
+  private preview: NowPlayingTrack | null = null;
+  private coverId: string = '';
+  private artworkRequest: number = 0;
+  private coverRevision: number = 0;
+  private coverLoading: boolean = false;
+  private frozenPosition: number = 0;
+  phase: PlaybackPhase = 'idle';
+  buffering: boolean = false;
+  snapshot: PlaybackSnapshot = PlaybackSnapshot.idle();
+
+  constructor(queue: PlaybackQueue, player: PipelineOrchestrator) {
+    this.queue = queue;
+    this.player = player;
+  }
+
+  showPreview(track: NowPlayingTrack): void {
+    this.preview = track;
+    this.buffering = false;
+    this.publish();
+  }
+
+  clearPreview(): void {
+    this.preview = null;
+  }
+
+  enterBuffering(position: number): void {
+    this.buffering = true;
+    this.frozenPosition = position;
+    if (this.phase === 'playing') {
+      this.phase = 'paused';
+    }
+    this.publish();
+  }
+
+  updateFrozenPosition(position: number): void {
+    this.frozenPosition = position;
+  }
+
+  positionMs(): number {
+    return this.buffering ? this.frozenPosition : this.player.getPositionMs();
+  }
+
+  publish(): void {
+    const track: NowPlayingTrack | null = this.preview ?? this.resolveTrack();
+    const position: number = this.preview !== null || track === null ? 0 : this.positionMs();
+    this.updateArtwork(track?.coverArtId ?? '');
+    this.snapshot = new PlaybackSnapshot(track, this.preview !== null ? 'loading' : this.phase,
+      position, this.queue.playbackMode, track !== null, this.coverRevision, this.buffering, this.coverLoading);
+    PlaybackStore.publish(this.snapshot);
+  }
+
+  reset(): void {
+    this.phase = 'idle';
+    this.buffering = false;
+    this.frozenPosition = 0;
+    this.preview = null;
+    this.publish();
+  }
+
+  private resolveTrack(): NowPlayingTrack | null {
+    if (this.phase === 'idle') {
+      return null;
+    }
+    const song: Song | null = this.queue.current();
+    if (song === null) {
+      return null;
+    }
+    const track: NowPlayingTrack = buildNowPlayingTrack(song, this.queue.albumCoverArtId);
+    const duration: number = this.player.getDurationMs();
+    if (this.phase !== 'loading' && duration > 0) {
+      return new NowPlayingTrack(track.id, track.title, track.artist, track.album, track.coverArtId, duration);
+    }
+    return track;
+  }
+
+  private updateArtwork(coverId: string): void {
+    if (coverId === this.coverId) {
+      return;
+    }
+    this.coverId = coverId;
+    const request: number = ++this.artworkRequest;
+    this.coverRevision++;
+    this.coverLoading = false;
+    if (coverId.length === 0) {
+      CoverCache.unpin();
+      return;
+    }
+    CoverCache.pin(coverId);
+    if (CoverCache.getDisplaySource(coverId).pixelMap === null) {
+      this.coverLoading = true;
+      void this.loadArtwork(coverId, request);
+    }
+  }
+
+  private async loadArtwork(coverId: string, request: number): Promise<void> {
+    try {
+      await CoverCache.load(coverId);
+    } catch (err) {
+      Logger.warn('PlaybackPresentation', `cover load failed: ${(err as Error).message}`);
+    } finally {
+      if (request === this.artworkRequest) {
+        this.coverLoading = false;
+        this.coverRevision++;
+        this.publish();
+      }
+    }
+  }
+
+  static fromSink(phase: PlaySinkPhase): PlaybackPhase {
+    if (phase === 'error' || phase === 'playing' || phase === 'paused' || phase === 'loading') {
+      return phase;
+    }
+    return 'idle';
+  }
+}

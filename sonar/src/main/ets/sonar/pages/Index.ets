@@ -3,7 +3,6 @@ import { OuterScreenPlayerPage } from './OuterScreenPlayerPage';
 import { OuterScreenPreviewFrame } from '../components/debug/OuterScreenPreviewFrame';
 import { AuthSession } from '../auth/AuthSession';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { PlaybackService } from '../playback/PlaybackService';
 import { common } from '@kit.AbilityKit';
 import { FloatingTabBar } from '../components/navigation/FloatingTabBar';
 import { ScreenProfileStore } from '../ui/adaptation/ScreenProfileStore';
@@ -38,13 +37,12 @@ struct Index {
     ImmersiveMaterialHelper.probeAndCache();
     const context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
     await MusicTabSettingsStore.getInstance().init(context);
-    await AuthSession.bootstrap(context.cacheDir);
+    await RecentPlayHistoryStore.getInstance().init(context);
+    await AuthSession.bootstrap(context);
     AppStorage.setOrCreate<number>('rootTabIndex', 0);
     this.tabScrollerBridge.setActiveTab(0);
     ScreenProfileStore.refreshProfile();
     this.maybeRedirectToLogin();
-    await RecentPlayHistoryStore.getInstance().init(context);
-    await PlaybackService.initialize(context);
   }
 
   private isOuterUiActive(): boolean {

@@ -53,7 +53,12 @@ export class AuthSession {
 
   static async signIn(auth: SavedAuth, password: string): Promise<void> {
     return AuthSession.enqueueTransition(async (): Promise<void> => {
-      await AuthStore.getInstance().save(auth, password);
+      const store: AuthStore = AuthStore.getInstance();
+      const previous: SavedAuth | null = store.getCredentials();
+      await store.save(auth, password);
+      if (previous !== null && previous !== auth) {
+        AuthSession.publishSnapshot('booting');
+      }
       // 账号切换前置清理：拒绝复用旧账号的 in-flight scrobble/nowPlaying Promise，
       // 防止同 songId 在新账号下被旧 Promise 的 endpoint/凭据上下文"劫持"导致跨账号污染。
       SubsonicApi.clearInFlightMaps();

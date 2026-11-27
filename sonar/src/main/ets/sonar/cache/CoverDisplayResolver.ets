@@ -1,6 +1,15 @@
 import { CoverCache } from '../playback/CoverCache';
+import { CoverCacheStore } from './CoverCacheStore';
 
 export class CoverDisplayResolver {
+  static observe(id: string, listener: () => void): () => void {
+    const detach: () => void = CoverCacheStore.subscribeCover(id, listener);
+    return (): void => {
+      detach();
+      CoverCache.discardUnobservedCover(id);
+    };
+  }
+
   static resolve(coverArt: string | undefined, displaySize: number): string | undefined {
     if (coverArt === undefined || coverArt.length === 0) {
       return undefined;

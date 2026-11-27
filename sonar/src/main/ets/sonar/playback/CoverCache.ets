@@ -100,6 +100,10 @@ export class CoverCache {
     return false;
   }
 
+  static discardUnobservedCover(id: string): void {
+    CoverCache.session?.discardUnobserved(id);
+  }
+
   static pin(id: string): void {
     CoverCache.current()?.pin(id);
   }

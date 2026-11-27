@@ -31,6 +31,10 @@ export class CoverCacheStore {
     }
   }
 
+  static hasCoverObservers(id: string): boolean {
+    return CoverCacheStore.listeners.has(id);
+  }
+
   static ensureInitialized(): void {
     if (AppStorage.get<number>(KEY_USED_BYTES) === undefined) {
       AppStorage.setOrCreate<number>(KEY_USED_BYTES, 0);

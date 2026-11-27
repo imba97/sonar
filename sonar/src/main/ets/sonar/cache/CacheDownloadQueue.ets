@@ -1,18 +1,21 @@
 import { Logger } from '../common/Logger';
 
-/** Set 去重 + FIFO 下载队列，默认并发数为 1 */
+interface DownloadDrain {
+  handler: (id: string) => Promise<void>;
+  completion: Promise<void>;
+  finish: () => void;
+}
+
+/** 按入队顺序分配空闲下载名额，默认串行。 */
 export class CacheDownloadQueue {
-  private readonly pending: Set<string> = new Set<string>();
-  private readonly queue: string[] = [];
+  private readonly pending: Set<string> = new Set();
   private readonly concurrency: number;
-  private processing: Promise<void> | null = null;
+  private activeDrain: DownloadDrain | null = null;
+  private running: number = 0;
+  private pumpScheduled: boolean = false;
 
   constructor(concurrency: number = 1) {
     this.concurrency = concurrency > 1 ? Math.floor(concurrency) : 1;
-  }
-
-  contains(id: string): boolean {
-    return this.pending.has(id);
   }
 
   enqueue(id: string): boolean {
@@ -20,61 +23,67 @@ export class CacheDownloadQueue {
       return false;
     }
     this.pending.add(id);
-    this.queue.push(id);
     return true;
   }
 
   remove(id: string): void {
-    if (!this.pending.has(id)) {
-      return;
-    }
     this.pending.delete(id);
-    const idx: number = this.queue.indexOf(id);
-    if (idx >= 0) {
-      this.queue.splice(idx, 1);
-    }
   }
 
   async clear(): Promise<void> {
     this.pending.clear();
-    this.queue.length = 0;
-    await this.processing;
+    await this.activeDrain?.completion;
   }
 
   process(handler: (id: string) => Promise<void>): Promise<void> {
-    if (this.processing === null) {
-      this.processing = Promise.resolve().then(() => this.drain(handler));
+    if (this.activeDrain === null) {
+      let finish: () => void = (): void => {};
+      const completion: Promise<void> = new Promise((resolve) => { finish = resolve; });
+      this.activeDrain = { handler, completion, finish };
     }
-    return this.processing;
+    this.schedulePump();
+    return this.activeDrain.completion;
   }
 
-  private async drain(handler: (id: string) => Promise<void>): Promise<void> {
-    try {
-      while (this.queue.length > 0) {
-        const workers: Promise<void>[] = [];
-        const count: number = Math.min(this.queue.length, this.concurrency);
-        for (let index: number = 0; index < count; index++) {
-          workers.push(this.runWorker(handler));
-        }
-        await Promise.all(workers);
-      }
-    } finally {
-      this.processing = null;
+  private schedulePump(): void {
+    if (!this.pumpScheduled) {
+      this.pumpScheduled = true;
+      void Promise.resolve().then((): void => {
+        this.pumpScheduled = false;
+        this.pump();
+      });
     }
   }
 
-  private async runWorker(handler: (id: string) => Promise<void>): Promise<void> {
-    while (this.queue.length > 0) {
-      const id: string | undefined = this.queue.shift();
-      if (id === undefined) {
-        return;
+  private pump(): void {
+    const drain: DownloadDrain | null = this.activeDrain;
+    if (drain === null) {
+      return;
+    }
+    while (this.running < this.concurrency) {
+      const next: IteratorResult<string> = this.pending.values().next();
+      if (next.done) {
+        break;
       }
+      const id: string = next.value;
       this.pending.delete(id);
-      try {
-        await handler(id);
-      } catch (err) {
-        Logger.warn('CacheDownloadQueue', `handler failed id=${id}: ${(err as Error).message}`);
-      }
+      this.running++;
+      void this.run(id, drain);
+    }
+    if (this.running === 0) {
+      this.activeDrain = null;
+      drain.finish();
+    }
+  }
+
+  private async run(id: string, drain: DownloadDrain): Promise<void> {
+    try {
+      await drain.handler(id);
+    } catch (err) {
+      Logger.warn('CacheDownloadQueue', `handler failed id=${id}: ${(err as Error).message}`);
+    } finally {
+      this.running--;
+      this.schedulePump();
     }
   }
 }

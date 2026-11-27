@@ -1,7 +1,7 @@
 import { Song } from '../api/SubsonicTypes';
 import { AuthStore, SavedAuth } from '../auth/AuthStore';
-import { Logger } from '../common/Logger';
 import { SubsonicApi } from '../network/api/SubsonicApi';
+import { SubsonicResponseParser } from '../network/api/SubsonicResponseParser';
 import { CancelToken } from '../network/transport/CancelToken';
 
 const MAX_ENTRIES: number = 400;
@@ -22,7 +22,7 @@ export class SongMetadataCache {
     SongMetadataCache.evictIfNeeded();
   }
 
-  static async get(songId: string, cancelToken?: CancelToken): Promise<Song | null> {
+  private static async get(songId: string, cancelToken?: CancelToken): Promise<Song | null> {
     const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
     if (songId.length === 0 || auth === null || cancelToken?.isCancelled) {
       return null;
@@ -41,10 +41,11 @@ export class SongMetadataCache {
       SongMetadataCache.put(song, auth);
       return song;
     } catch (err) {
-      if (!cancelToken?.isCancelled) {
-        Logger.warn('SongMetadataCache', `getSong failed id=${songId}: ${(err as Error).message}`);
+      if (cancelToken?.isCancelled || auth !== AuthStore.getInstance().getCredentials() ||
+        SubsonicResponseParser.isNotFound(err as Error)) {
+        return null;
       }
-      return null;
+      throw err as Error;
     }
   }
 
@@ -60,7 +61,13 @@ export class SongMetadataCache {
       for (let i: number = start; i < chunkEnd; i++) {
         chunkPromises.push(SongMetadataCache.get(songIds[i], cancelToken));
       }
-      const chunkResults: (Song | null)[] = await Promise.all(chunkPromises);
+      let chunkResults: (Song | null)[];
+      try {
+        chunkResults = await Promise.all(chunkPromises);
+      } catch (err) {
+        cancelToken?.cancel();
+        throw err as Error;
+      }
       if (cancelToken?.isCancelled || auth !== AuthStore.getInstance().getCredentials()) {
         return [];
       }

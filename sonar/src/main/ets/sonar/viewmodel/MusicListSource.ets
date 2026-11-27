@@ -1,14 +1,14 @@
-import { Album, MusicListKind, Song, SubsonicApiError } from '../api/SubsonicTypes';
+import { Album, MusicListKind, Song } from '../api/SubsonicTypes';
 import { AuthStore } from '../auth/AuthStore';
 import { SongMetadataCache } from '../cache/SongMetadataCache';
 import { SubsonicApi } from '../network/api/SubsonicApi';
+import { SubsonicResponseParser } from '../network/api/SubsonicResponseParser';
 import { RecentPlayHistoryStore } from '../settings/RecentPlayHistoryStore';
 import { ViewRequest } from './ViewRequestGate';
 
 const RECENT_PAGE_SIZE: number = 60;
 const ALBUM_BATCH_SIZE: number = 12;
 const ALBUM_DETAIL_CONCURRENCY: number = 4;
-const SUBSONIC_NOT_FOUND: number = 70;
 
 export interface MusicListPage {
   songs: Song[];
@@ -19,14 +19,7 @@ export interface MusicListPage {
 export class MusicListSource {
   static async page(kind: MusicListKind, offset: number, request: ViewRequest): Promise<MusicListPage> {
     if (kind === 'recent') {
-      const history: RecentPlayHistoryStore = RecentPlayHistoryStore.getInstance();
-      await history.ensureReady();
-      MusicListSource.requireCurrent(request);
-      const ids: string[] = history.listSongIds(offset, RECENT_PAGE_SIZE);
-      const total: number = history.totalCount();
-      const songs: Song[] = await SongMetadataCache.getMany(ids, request.token);
-      const nextOffset: number = offset + ids.length;
-      return { songs: songs, nextOffset: nextOffset, hasMore: nextOffset < total };
+      return await MusicListSource.loadRecent(offset, request);
     }
 
     const type: string = kind === 'frequent' ? 'frequent' : 'newest';
@@ -49,6 +42,24 @@ export class MusicListSource {
         if (kind === 'frequent') {
           songs.sort((left: Song, right: Song): number => (right.playCount ?? 0) - (left.playCount ?? 0));
         }
+        return { songs: songs, nextOffset: nextOffset, hasMore: hasMore };
+      }
+    }
+  }
+
+  private static async loadRecent(offset: number, request: ViewRequest): Promise<MusicListPage> {
+    const history: RecentPlayHistoryStore = RecentPlayHistoryStore.getInstance();
+    await history.ensureReady();
+    let nextOffset: number = offset;
+    while (true) {
+      MusicListSource.requireCurrent(request);
+      const ids: string[] = history.listSongIds(nextOffset, RECENT_PAGE_SIZE);
+      const total: number = history.totalCount();
+      const songs: Song[] = await SongMetadataCache.getMany(ids, request.token);
+      MusicListSource.requireCurrent(request);
+      nextOffset += ids.length;
+      const hasMore: boolean = ids.length > 0 && nextOffset < total;
+      if (songs.length > 0 || !hasMore) {
         return { songs: songs, nextOffset: nextOffset, hasMore: hasMore };
       }
     }
@@ -97,7 +108,7 @@ export class MusicListSource {
       }
       return songs;
     } catch (err) {
-      if (err instanceof SubsonicApiError && err.code === SUBSONIC_NOT_FOUND) {
+      if (SubsonicResponseParser.isNotFound(err as Error)) {
         return [];
       }
       throw err as Error;

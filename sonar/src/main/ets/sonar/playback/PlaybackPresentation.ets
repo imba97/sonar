@@ -54,11 +54,15 @@ export class PlaybackPresentation {
 
   publish(): void {
     const track: NowPlayingTrack | null = this.preview ?? this.resolveTrack();
-    const position: number = this.preview !== null || this.phase === 'idle' || track === null ? 0 : this.positionMs();
+    const position: number = this.preview !== null || track === null ? 0 : this.displayPositionMs();
     this.updateArtwork(track?.coverArtId ?? '');
     this.snapshot = new PlaybackSnapshot(track, this.preview !== null ? 'loading' : this.phase,
       position, this.queue.playbackMode, track !== null, this.coverRevision, this.buffering, this.coverLoading);
     PlaybackStore.publish(this.snapshot);
+  }
+
+  private displayPositionMs(): number {
+    return this.phase === 'idle' || this.phase === 'loading' ? this.queue.resumePositionMs : this.positionMs();
   }
 
   reset(): void {

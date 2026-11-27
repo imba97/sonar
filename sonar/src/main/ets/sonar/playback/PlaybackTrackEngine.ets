@@ -13,6 +13,7 @@ import { PlaySinkPhase } from './pipeline/AudioRenderSink';
 import { PipelineOrchestrator, PipelineOrchestratorCallbacks } from './pipeline/PipelineOrchestrator';
 import { PlaybackPipeline } from './pipeline/PlaybackPipeline';
 import { NextTrackPreloadCoordinator } from './preload/NextTrackPreloadCoordinator';
+import { createPlaybackPreload } from './preload/PlaybackPreload';
 import { PreloadDeviceCapability } from './preload/PreloadDeviceCapability';
 import { resolvePreloadRemainingMs } from './preload/NextTrackPreloadTypes';
 
@@ -38,15 +39,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     this.auth = auth;
     this.reporting = new PlaybackReporting(auth);
     this.completed = completed;
-    this.preload = new NextTrackPreloadCoordinator({
-      orchestrator: player,
-      openStream: (id: string) => new StreamResource(id, auth),
-      enqueueDownload: (id: string): void => SongCache.enqueueAutoDownload(id),
-      cancelDownload: (id: string): void => SongCache.cancelAutomaticDownload(id),
-      isComplete: (id: string): boolean => SongCache.isComplete(id),
-      shouldAutoCacheNow: (): boolean => SongCache.shouldAutoCacheNow(),
-      isStandbyCapable: (): boolean => PreloadDeviceCapability.isStandbyCapable()
-    });
+    this.preload = createPlaybackPreload(player, auth);
   }
 
   async initialize(): Promise<void> {
@@ -101,7 +94,6 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     const track: NowPlayingTrack = buildNowPlayingTrack(song, this.queue.albumCoverArtId);
     this.presentation.clearPreview();
     this.presentation.phase = 'loading';
-    this.presentation.updateFrozenPosition(0);
     this.presentation.publish();
     this.lastPositionUpdate = 0;
     PlaybackPipeline.onTrackStarted(song.id);
@@ -109,9 +101,10 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     this.reporting.bindSong(song);
     try {
       const isLocal: boolean = SongCache.resolveLocalPath(song.id) !== null;
-      const promoted: boolean = !isLocal && await this.player.promoteStandbyToActive(song.id, autoPlay);
+      const startMs: number = this.queue.resumePositionMs;
+      const promoted: boolean = !isLocal && startMs === 0 && await this.player.promoteStandbyToActive(song.id, autoPlay);
       if (!promoted) {
-        await this.player.startTrack(new StreamResource(song.id, this.auth), track.durationMs, autoPlay);
+        await this.player.startTrack(new StreamResource(song.id, this.auth), track.durationMs, autoPlay, startMs);
       }
       if (this.player.getPhase() !== 'error') {
         SongCache.enqueueAutoDownload(song.id);
@@ -208,6 +201,9 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
       return;
     }
     this.presentation.phase = phase === 'idle' && this.queue.current() !== null ? 'paused' : phase;
+    if (phase === 'paused') {
+      this.queue.updatePosition(this.player.getPositionMs(), true);
+    }
     this.presentation.publish();
     BackgroundPlayback.sync(this.presentation.snapshot);
   }
@@ -232,6 +228,9 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     const now: number = Date.now();
     if (now - this.lastPositionUpdate >= POSITION_PUBLISH_MS) {
       this.lastPositionUpdate = now;
+      if (this.presentation.phase === 'playing') {
+        this.queue.updatePosition(positionMs);
+      }
       this.presentation.publish();
       this.refreshPreload();
     }
@@ -240,6 +239,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
   onSeekCompleted(positionMs: number): void {
     if (!this.preparing) {
       this.reporting.onSeekCompleted(positionMs);
+      this.queue.updatePosition(positionMs, true);
       this.lastPositionUpdate = Date.now();
       this.presentation.updateFrozenPosition(positionMs);
       this.presentation.publish();
@@ -256,6 +256,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
 
   onCompleted(): void {
     if (!this.preparing && this.hasStream()) {
+      this.queue.updatePosition(0, true);
       this.completed(this.generation);
     }
   }

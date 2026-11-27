@@ -25,6 +25,7 @@ export class AudioRenderSource {
   private wantsPlay: boolean;
   private intent: number = 0;
   private opening: boolean = true;
+  private mutedForOpening: boolean = false;
   private initialSeek: number;
   private seekTarget: number | null = null;
   private queuedSeek: number | null = null;
@@ -139,8 +140,15 @@ export class AudioRenderSource {
         return;
       case 'prepared':
         this.updateDuration(this.player.duration);
+        if (this.duration > 0 && this.initialSeek >= this.duration) {
+          this.initialSeek = 0;
+        }
+        if (this.initialSeek > 0) {
+          this.player.setVolume(0);
+          this.mutedForOpening = true;
+        }
         if (this.initialSeek > 0 || this.wantsPlay) {
-          // Start decoding before a recovery seek on remote sources.
+          // Start decoding before seeking, with audio muted until the seek completes.
           await this.player.play();
         } else {
           this.finishOpening('paused');
@@ -207,6 +215,10 @@ export class AudioRenderSource {
     if (this.readyTask === null) {
       this.readyTask = this.applyPlaybackIntent().then((): void => {
         if (this.isActive()) {
+          if (this.mutedForOpening) {
+            this.player.setVolume(1);
+            this.mutedForOpening = false;
+          }
           this.finishOpening(this.player.state === 'playing' ? 'playing' : 'paused');
         }
       });

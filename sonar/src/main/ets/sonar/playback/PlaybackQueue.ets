@@ -6,11 +6,15 @@ import { PlaylistEntry, PlaylistSnapshot } from './PlaylistSnapshot';
 import { PlaylistStore } from './PlaylistStore';
 import { ShuffleController } from './ShuffleController';
 
+const POSITION_CHECKPOINT_MS: number = 15_000;
+
 export class PlaybackQueue {
   private static nextEntryId: number = 0;
   private entries: PlaylistEntry[] = [];
   private playNextIds: number[] = [];
   private index: number = -1;
+  private positionMs: number = 0;
+  private lastCheckpointMs: number = 0;
   private mode: PlaybackMode = 'listLoop';
   private order: number[] = [];
   private cursor: number = 0;
@@ -28,6 +32,7 @@ export class PlaybackQueue {
 
   get length(): number { return this.entries.length; }
   get currentIndex(): number { return this.index; }
+  get resumePositionMs(): number { return this.positionMs; }
   get playbackMode(): PlaybackMode { return this.mode; }
   get albumCoverArtId(): string { return this.albumCoverId; }
 
@@ -48,6 +53,8 @@ export class PlaybackQueue {
     if (saved !== null) {
       this.entries = saved.songs.map(PlaybackQueue.createEntry);
       this.index = saved.currentIndex;
+      this.positionMs = saved.positionMs;
+      this.lastCheckpointMs = saved.positionMs;
       this.albumCoverId = saved.albumCoverArtId;
       this.mode = saved.mode;
       this.playNextIds = saved.playNextIndices.map((index: number): number => this.entries[index].id);
@@ -67,6 +74,7 @@ export class PlaybackQueue {
     this.entries = songs.map(PlaybackQueue.createEntry);
     this.playNextIds = [];
     this.index = index;
+    this.positionMs = 0;
     this.albumCoverId = coverArtId;
     this.resetOrder();
     this.publish();
@@ -74,6 +82,7 @@ export class PlaybackQueue {
 
   select(index: number, cursorHint: number = -1): void {
     this.index = index;
+    this.positionMs = 0;
     this.consumePlayNext(this.entries[index]?.id);
     if (this.mode === 'random') {
       const cursor: number = this.order[cursorHint] === index ? cursorHint : this.order.indexOf(index);
@@ -132,6 +141,7 @@ export class PlaybackQueue {
     this.consumePlayNext(entry.id);
     this.clearAdjacentRounds();
     if (removingCurrent || this.index < 0) {
+      this.positionMs = 0;
       this.consumePlayNext(this.entries[this.index]?.id);
       this.resetOrder();
     } else if (this.order.length > 0) {
@@ -201,10 +211,26 @@ export class PlaybackQueue {
     this.entries = [];
     this.playNextIds = [];
     this.index = -1;
+    this.positionMs = 0;
     this.mode = 'listLoop';
     this.albumCoverId = '';
     this.resetOrder();
     this.publish(false);
+  }
+
+  updatePosition(positionMs: number, checkpoint: boolean = false): void {
+    if (this.index >= 0 && Number.isFinite(positionMs) && positionMs >= 0) {
+      this.positionMs = Math.floor(positionMs);
+      if (checkpoint || Math.abs(this.positionMs - this.lastCheckpointMs) >= POSITION_CHECKPOINT_MS) {
+        this.checkpointPosition();
+      }
+    }
+  }
+
+  checkpointPosition(): void {
+    if (this.positionMs !== this.lastCheckpointMs) {
+      this.scheduleSave();
+    }
   }
 
   private playNextIndex(): number {
@@ -260,9 +286,10 @@ export class PlaybackQueue {
   }
 
   private scheduleSave(): void {
+    this.lastCheckpointMs = this.positionMs;
     this.persistence.scheduleSave({
       entries: this.entries, currentIndex: this.index, albumCoverArtId: this.albumCoverId,
-      mode: this.mode, shuffleOrder: this.order, playNextIds: this.playNextIds
+      mode: this.mode, shuffleOrder: this.order, playNextIds: this.playNextIds, positionMs: this.positionMs
     });
   }
 

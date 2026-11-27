@@ -58,7 +58,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     return this.active.streamResource;
   }
 
-  async startTrack(resource: StreamResource, durationMs: number, autoPlay: boolean): Promise<void> {
+  async startTrack(resource: StreamResource, durationMs: number, autoPlay: boolean, positionMs: number): Promise<void> {
     const retiring: Promise<void> =
       this.active.streamResource === null ? Promise.resolve() : this.cancel();
     const generation: number = ++this.generation;
@@ -71,7 +71,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     this.active.durationHint = durationMs;
     this.wantsPlay = autoPlay;
     this.allowLocal = true;
-    await this.openActive(0);
+    await this.openActive(positionMs);
     PipelineMetrics.recordTrackStart();
   }
 

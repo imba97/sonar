@@ -15,15 +15,18 @@ export struct OuterScreenProgressBar {
     return OuterScreenTheme.palette(OuterScreenTheme.isDarkUi(this.currentColorMode));
   }
 
-  private hasSeekableTrack(): boolean {
+  private hasTrackDuration(): boolean {
     return this.playback.showMiniPlayer &&
-      this.playback.phase !== 'idle' &&
       this.playback.track !== null &&
       this.playback.track.durationMs > 0;
   }
 
+  private canSeek(): boolean {
+    return this.playback.phase !== 'idle' && this.hasTrackDuration();
+  }
+
   private progressRatio(): number {
-    if (!this.hasSeekableTrack() || this.playback.track === null) {
+    if (!this.hasTrackDuration() || this.playback.track === null) {
       return 0;
     }
     const durationMs: number = this.playback.track.durationMs;
@@ -73,7 +76,7 @@ export struct OuterScreenProgressBar {
   }
 
   private commitSeek(ratio: number): void {
-    if (!this.hasSeekableTrack() || this.playback.track === null) {
+    if (!this.canSeek() || this.playback.track === null) {
       return;
     }
     const targetMs: number = Math.floor(this.playback.track.durationMs * ratio);
@@ -81,7 +84,7 @@ export struct OuterScreenProgressBar {
   }
 
   private handleTouch(event: TouchEvent, trackWidth: number): void {
-    if (!this.hasSeekableTrack() || trackWidth <= 0 || event.touches.length === 0) {
+    if (!this.canSeek() || trackWidth <= 0 || event.touches.length === 0) {
       return;
     }
     const localX: number = event.touches[0].x;
@@ -117,7 +120,7 @@ export struct OuterScreenProgressBar {
             y: (UiTokens.OUTER_SCREEN_PROGRESS_TOUCH_HEIGHT - UiTokens.OUTER_SCREEN_PROGRESS_HEIGHT) / 2
           })
 
-        if (this.hasSeekableTrack() && this.fillWidthVp(this.trackWidthVp(), this.activeRatio()) > 0) {
+        if (this.hasTrackDuration() && this.fillWidthVp(this.trackWidthVp(), this.activeRatio()) > 0) {
           Row()
             .width(this.fillWidthVp(this.trackWidthVp(), this.activeRatio()))
             .height(UiTokens.OUTER_SCREEN_PROGRESS_HEIGHT)
@@ -130,7 +133,7 @@ export struct OuterScreenProgressBar {
             .animation(this.isDragging ? { duration: 0 } : { duration: 180, curve: Curve.Linear })
         }
 
-        if (this.hasSeekableTrack()) {
+        if (this.hasTrackDuration()) {
           Row()
             .width(UiTokens.OUTER_SCREEN_PROGRESS_THUMB_SIZE)
             .height(UiTokens.OUTER_SCREEN_PROGRESS_THUMB_SIZE)
@@ -154,7 +157,7 @@ export struct OuterScreenProgressBar {
     }
     .width(this.trackWidthVp())
     .height(UiTokens.OUTER_SCREEN_PROGRESS_TOUCH_HEIGHT)
-    .opacity(this.hasSeekableTrack() ? 1 : 0.45)
+    .opacity(this.canSeek() ? 1 : 0.45)
     .onTouch((event: TouchEvent) => {
       this.handleTouch(event, this.trackWidthVp());
     })

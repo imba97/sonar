@@ -89,6 +89,7 @@ export class PlaybackSession {
     this.lifetime.cancel();
     PlaybackStore.setSessionReady(false);
     PlaybackPipeline.setNetworkPathChangedHandler(null);
+    this.queue.checkpointPosition();
     const persist: Promise<void> = this.persistence.close(keepPlaylist);
     await this.operations;
     this.queue.clearDisplay();
@@ -109,6 +110,7 @@ export class PlaybackSession {
   }
 
   flushPersistence(): Promise<void> {
+    this.queue.checkpointPosition();
     return this.persistence.flushPending();
   }
 
@@ -209,8 +211,10 @@ export class PlaybackSession {
   private async playAvailable(): Promise<void> {
     if (this.engine.hasStream()) {
       await this.engine.play();
+    } else if (this.queue.current() !== null) {
+      await this.engine.startSelected();
     } else {
-      await this.selectAndPlay(Math.max(0, this.queue.currentIndex));
+      await this.selectAndPlay(0);
     }
   }
 
@@ -229,23 +233,20 @@ export class PlaybackSession {
     }
   }
 
-  private async selectAndPlay(index: number): Promise<void> {
+  private selectAndPlay(index: number): Promise<void> {
+    return this.switchTrack(index, (): void => this.queue.select(index));
+  }
+
+  private advance(plan: PlaybackNavResult): Promise<void> {
+    return this.switchTrack(plan.index, (): void => this.queue.advance(plan));
+  }
+
+  private async switchTrack(index: number, apply: () => void): Promise<void> {
     const song: Song | null = this.queue.at(index);
     if (song !== null) {
       await this.engine.prepare(this.preview(song));
       if (this.isUsable()) {
-        this.queue.select(index);
-        await this.engine.startSelected();
-      }
-    }
-  }
-
-  private async advance(plan: PlaybackNavResult): Promise<void> {
-    const song: Song | null = this.queue.at(plan.index);
-    if (song !== null) {
-      await this.engine.prepare(this.preview(song));
-      if (this.isUsable()) {
-        this.queue.advance(plan);
+        apply();
         await this.engine.startSelected();
       }
     }

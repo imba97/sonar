@@ -10,6 +10,7 @@ const SAVE_DELAY_MS: number = 400;
 
 interface StoredPlaylistNavigation {
   currentIndex: number;
+  positionMs: number;
   albumCoverArtId: string;
   mode: PlaybackMode;
   shuffleOrder: number[];
@@ -69,6 +70,7 @@ export class PlaylistPersistence {
       const playNextIndices: number[] = this.remapIndices(stored.playNextIndices, indexMap, currentIndex);
       return {
         songs, currentIndex, albumCoverArtId, mode, playNextIndices,
+        positionMs: this.restorePosition(stored.positionMs, songs[currentIndex]),
         shuffleOrder: shuffleOrder.length === songs.length ? shuffleOrder : []
       };
     } catch (err) {
@@ -123,6 +125,7 @@ export class PlaylistPersistence {
       const stored: StoredPlaylist = {
         songs: snapshot.entries.map((entry: PlaylistEntry): Song => entry.song),
         currentIndex: snapshot.currentIndex,
+        positionMs: snapshot.positionMs,
         albumCoverArtId: snapshot.albumCoverArtId,
         mode: snapshot.mode,
         shuffleOrder: snapshot.shuffleOrder,
@@ -136,6 +139,13 @@ export class PlaylistPersistence {
         this.queued = null;
       }
     });
+  }
+
+  private restorePosition(positionMs: number, song: Song | undefined): number {
+    if (song === undefined || !Number.isFinite(positionMs) || positionMs <= 0) {
+      return 0;
+    }
+    return song.duration > 0 && positionMs >= song.duration * 1000 ? 0 : Math.floor(positionMs);
   }
 
   private resolvePlayNextIndices(snapshot: PendingPlaylist): number[] {

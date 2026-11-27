@@ -1,7 +1,7 @@
 import { AlbumDetailContainer, Song } from '../api/SubsonicTypes';
-import { SubsonicClient } from '../api/SubsonicClient';
-import { AuthSession } from '../auth/AuthSession';
 import { CoverDisplayResolver } from '../cache/CoverDisplayResolver';
+import { SubsonicApi } from '../network/api/SubsonicApi';
+import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
 
 @Observed
 export class AlbumDetailViewModel {
@@ -10,31 +10,36 @@ export class AlbumDetailViewModel {
   isLoading: boolean = false;
   errorMessage: string = '';
   authExpired: boolean = false;
+  private readonly requests: ViewRequestGate = new ViewRequestGate();
 
   async load(albumId: string): Promise<void> {
-    if (this.isLoading) {
-      return;
-    }
+    const request: ViewRequest = this.requests.begin();
     this.isLoading = true;
     this.errorMessage = '';
     this.authExpired = false;
+    this.album = null;
+    this.songs = [];
     try {
-      const resp = await SubsonicClient.getInstance().getAlbum(albumId);
-      this.album = resp.album;
-      this.songs = resp.album.song ?? [];
-    } catch (err) {
-      const expired: boolean = await AuthSession.invalidateIfAuthError(err as Error);
-      if (expired) {
-        this.authExpired = true;
-        this.errorMessage = '登录已失效，请重新登录';
-      } else {
-        this.errorMessage = (err as Error).message;
+      const resp = await SubsonicApi.getAlbum(albumId, request.token);
+      if (this.requests.isCurrent(request)) {
+        this.album = resp.album;
+        this.songs = resp.album.song ?? [];
       }
-      this.album = null;
-      this.songs = [];
+    } catch (err) {
+      await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
+        this.authExpired = failure.expired;
+        this.errorMessage = failure.message;
+      });
     } finally {
-      this.isLoading = false;
+      if (this.requests.finish(request)) {
+        this.isLoading = false;
+      }
     }
+  }
+
+  cancelLoad(): void {
+    this.requests.cancel();
+    this.isLoading = false;
   }
 
   coverUrl(coverArt: string | undefined): string | undefined {

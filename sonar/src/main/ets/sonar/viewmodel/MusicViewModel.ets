@@ -1,24 +1,18 @@
 import { MusicListKind, Song } from '../api/SubsonicTypes';
-import { SubsonicClient } from '../api/SubsonicClient';
-import { AuthSession } from '../auth/AuthSession';
+import { AuthStore, SavedAuth } from '../auth/AuthStore';
 import { CoverDisplayResolver } from '../cache/CoverDisplayResolver';
-import { SongMetadataCache } from '../cache/SongMetadataCache';
+import { SubsonicApi } from '../network/api/SubsonicApi';
 import { MusicTabSettingsStore } from '../settings/MusicTabSettingsStore';
 import { RecentPlayHistoryStore } from '../settings/RecentPlayHistoryStore';
+import { MusicListPage, MusicListSource } from './MusicListSource';
+import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
 
-export const RANDOM_SONGS_SIZE: number = 100;
-export const MUSIC_PAGE_SIZE: number = 60;
-const ALBUM_BATCH_SIZE: number = 12;
-
-interface RecentPageResult {
-  songs: Song[];
-  nextOffset: number;
-  hasMore: boolean;
-}
+const RANDOM_SONGS_SIZE: number = 100;
+const SEARCH_SONGS_SIZE: number = 50;
 
 @Observed
 export class MusicViewModel {
-  private static session: MusicViewModel | null = null;
+  private static readonly session: MusicViewModel = new MusicViewModel();
 
   kind: MusicListKind = 'random';
   songs: Song[] = [];
@@ -29,20 +23,17 @@ export class MusicViewModel {
   hasMore: boolean = false;
   errorMessage: string = '';
   authExpired: boolean = false;
-  /** recent：song 索引；frequent/newest：album batch offset */
-  private listOffset: number = 0;
-  private randomSongsCache: Song[] = [];
-  private randomFetched: boolean = false;
+  private offset: number = 0;
+  private randomSongs: Song[] | null = null;
+  private kindRestored: boolean = false;
+  private readonly requests: ViewRequestGate = new ViewRequestGate();
 
-  /** 跨 MusicPage 重建保留列表态（外屏预览、二级页返回等） */
   static getInstance(): MusicViewModel {
-    if (MusicViewModel.session === null) {
-      MusicViewModel.session = new MusicViewModel();
-    }
     return MusicViewModel.session;
   }
 
   reset(): void {
+    this.requests.cancel();
     this.songs = [];
     this.searchQuery = '';
     this.isSearchMode = false;
@@ -51,274 +42,135 @@ export class MusicViewModel {
     this.hasMore = false;
     this.errorMessage = '';
     this.authExpired = false;
-    this.listOffset = 0;
-    this.randomSongsCache = [];
-    this.randomFetched = false;
+    this.offset = 0;
+    this.randomSongs = null;
+    this.kindRestored = false;
   }
 
-  async restoreKindFromStore(): Promise<void> {
-    await MusicTabSettingsStore.getInstance().ensureReady();
-    this.kind = MusicTabSettingsStore.getInstance().getKind();
+  async activate(): Promise<void> {
+    if (!this.isLoading && !this.isLoadingMore && this.songs.length === 0 && !this.isSearchMode) {
+      await this.loadFirst('');
+    }
   }
 
-  async setKind(nextKind: MusicListKind): Promise<void> {
-    if (nextKind !== 'recent' && this.kind === nextKind && !this.isSearchMode && this.songs.length > 0) {
+  async setKind(next: MusicListKind): Promise<void> {
+    if (next === this.kind && !this.isSearchMode && (this.isLoading || this.songs.length > 0)) {
       return;
     }
-    if (this.kind === 'random' && !this.isSearchMode && this.songs.length > 0) {
-      this.randomSongsCache = this.songs.slice();
-      this.randomFetched = true;
-    }
-    this.kind = nextKind;
-    await MusicTabSettingsStore.getInstance().setKind(nextKind);
-    await this.loadCurrentKind();
-  }
-
-  clearSearchMode(): void {
-    this.isSearchMode = false;
-    this.searchQuery = '';
-  }
-
-  async reloadRandom(): Promise<void> {
-    if (this.isLoading || this.kind !== 'random') {
-      return;
-    }
-    this.isSearchMode = false;
-    this.searchQuery = '';
-    this.isLoading = true;
-    this.errorMessage = '';
-    this.authExpired = false;
-    this.hasMore = false;
-    this.listOffset = 0;
-    this.randomFetched = false;
-    this.randomSongsCache = [];
-    try {
-      const loaded: Song[] = await SubsonicClient.getInstance().getRandomSongs(RANDOM_SONGS_SIZE);
-      this.songs = loaded;
-      this.randomSongsCache = loaded.slice();
-      this.randomFetched = true;
-    } catch (err) {
-      await this.handleLoadError(err as Error);
-      this.songs = [];
-      this.randomSongsCache = [];
-      this.randomFetched = false;
-    } finally {
-      this.isLoading = false;
-    }
+    this.kind = next;
+    this.kindRestored = true;
+    void MusicTabSettingsStore.getInstance().setKind(next);
+    await this.loadFirst('');
   }
 
   async loadCurrentKind(): Promise<void> {
-    if (this.isSearchMode) {
-      return;
-    }
+    await this.loadFirst(this.searchQuery);
+  }
+
+  async reloadRandom(): Promise<void> {
     if (this.kind === 'random') {
-      if (this.randomFetched && this.randomSongsCache.length > 0) {
-        this.songs = this.randomSongsCache.slice();
-        this.hasMore = false;
-        this.errorMessage = '';
-        this.authExpired = false;
-        return;
-      }
-      await this.reloadRandom();
-      return;
-    }
-    if (this.kind === 'recent') {
-      await this.loadRecentPlayed(true);
-      return;
-    }
-    await this.loadAlbumDerived(true);
-  }
-
-  private async fetchRecentPage(offset: number, limit: number): Promise<RecentPageResult> {
-    await RecentPlayHistoryStore.getInstance().ensureReady();
-    const ids: string[] = RecentPlayHistoryStore.getInstance().listSongIds(offset, limit);
-    const total: number = RecentPlayHistoryStore.getInstance().totalCount();
-    if (ids.length === 0) {
-      return { songs: [], nextOffset: offset, hasMore: offset < total };
-    }
-    const songs: Song[] = await SongMetadataCache.getMany(ids);
-    const nextOffset: number = offset + ids.length;
-    return { songs: songs, nextOffset: nextOffset, hasMore: nextOffset < total };
-  }
-
-  private async loadRecentPlayed(reset: boolean): Promise<void> {
-    if (this.isLoading) {
-      return;
-    }
-    if (reset) {
-      this.listOffset = 0;
-      this.songs = [];
-      this.hasMore = true;
-    }
-    this.isSearchMode = false;
-    this.searchQuery = '';
-    this.isLoading = true;
-    this.errorMessage = '';
-    this.authExpired = false;
-    try {
-      const page: RecentPageResult = await this.fetchRecentPage(this.listOffset, MUSIC_PAGE_SIZE);
-      if (reset) {
-        this.songs = page.songs;
-      } else if (page.songs.length > 0) {
-        this.songs = this.songs.concat(page.songs);
-      }
-      this.listOffset = page.nextOffset;
-      this.hasMore = page.hasMore;
-    } catch (err) {
-      await this.handleLoadError(err as Error);
-      if (reset) {
-        this.songs = [];
-      }
-      this.hasMore = false;
-    } finally {
-      this.isLoading = false;
-    }
-  }
-
-  private async loadAlbumDerived(reset: boolean): Promise<void> {
-    if (this.isLoading) {
-      return;
-    }
-    if (reset) {
-      this.listOffset = 0;
-      this.songs = [];
-      this.hasMore = true;
-    }
-    this.isSearchMode = false;
-    this.searchQuery = '';
-    this.isLoading = true;
-    this.errorMessage = '';
-    this.authExpired = false;
-    try {
-      const batch: Song[] = await SubsonicClient.getInstance().getSongsViaAlbumList(
-        this.kind, ALBUM_BATCH_SIZE, this.listOffset);
-      if (reset) {
-        this.songs = batch;
-      } else if (batch.length > 0) {
-        this.songs = MusicViewModel.mergeSongs(this.songs, batch);
-      }
-      this.listOffset += ALBUM_BATCH_SIZE;
-      this.hasMore = batch.length >= ALBUM_BATCH_SIZE;
-    } catch (err) {
-      await this.handleLoadError(err as Error);
-      if (reset) {
-        this.songs = [];
-      }
-      this.hasMore = false;
-    } finally {
-      this.isLoading = false;
-    }
-  }
-
-  async loadMore(): Promise<void> {
-    if (this.kind === 'random' || this.isSearchMode || this.isLoading ||
-      this.isLoadingMore || !this.hasMore) {
-      return;
-    }
-    this.isLoadingMore = true;
-    try {
-      if (this.kind === 'recent') {
-        const page: RecentPageResult = await this.fetchRecentPage(this.listOffset, MUSIC_PAGE_SIZE);
-        if (page.songs.length > 0) {
-          this.songs = this.songs.concat(page.songs);
-        }
-        this.listOffset = page.nextOffset;
-        this.hasMore = page.hasMore;
-        return;
-      }
-      const batch: Song[] = await SubsonicClient.getInstance().getSongsViaAlbumList(
-        this.kind, ALBUM_BATCH_SIZE, this.listOffset);
-      if (batch.length > 0) {
-        this.songs = MusicViewModel.mergeSongs(this.songs, batch);
-      }
-      this.listOffset += ALBUM_BATCH_SIZE;
-      this.hasMore = batch.length >= ALBUM_BATCH_SIZE;
-    } catch (err) {
-      const expired: boolean = await AuthSession.invalidateIfAuthError(err as Error);
-      if (expired) {
-        this.authExpired = true;
-        this.errorMessage = '登录已失效，请重新登录';
-      }
-      this.hasMore = false;
-    } finally {
-      this.isLoadingMore = false;
+      this.kindRestored = true;
+      this.randomSongs = null;
+      await this.loadFirst('', !this.isSearchMode);
     }
   }
 
   async searchSongs(query: string): Promise<void> {
-    const normalized: string = query.trim();
-    if (normalized.length === 0) {
-      this.isSearchMode = false;
-      this.searchQuery = '';
-      await this.loadCurrentKind();
-      return;
+    await this.loadFirst(query.trim());
+  }
+
+  private async loadFirst(query: string, keepSongs: boolean = false): Promise<void> {
+    const request: ViewRequest = this.requests.begin();
+    if (!keepSongs) {
+      this.songs = [];
     }
-    if (this.isLoading) {
-      return;
-    }
-    this.searchQuery = normalized;
-    this.isSearchMode = true;
+    this.searchQuery = query;
+    this.isSearchMode = query.length > 0;
     this.isLoading = true;
+    this.isLoadingMore = false;
+    this.hasMore = false;
     this.errorMessage = '';
     this.authExpired = false;
-    this.hasMore = false;
+    this.offset = 0;
     try {
-      const resp = await SubsonicClient.getInstance().search3(normalized, 0, 0, 50);
-      this.songs = resp.searchResult3?.song ?? [];
+      if (!this.kindRestored) {
+        const settings: MusicTabSettingsStore = MusicTabSettingsStore.getInstance();
+        await settings.ensureReady();
+        if (!this.requests.isCurrent(request)) {
+          return;
+        }
+        this.kind = settings.getKind();
+        this.kindRestored = true;
+      }
+
+      if (query.length > 0) {
+        const response = await SubsonicApi.search3(query, 0, 0, SEARCH_SONGS_SIZE, request.token);
+        if (this.requests.isCurrent(request)) {
+          this.songs = response.searchResult3?.song ?? [];
+        }
+      } else if (this.kind === 'random') {
+        const songs: Song[] = this.randomSongs ?? await SubsonicApi.getRandomSongs(RANDOM_SONGS_SIZE, request.token);
+        if (this.requests.isCurrent(request)) {
+          this.randomSongs = songs;
+          this.songs = songs;
+        }
+      } else {
+        await this.loadPage(request, this.kind, 0);
+      }
     } catch (err) {
-      await this.handleLoadError(err as Error);
-      this.songs = [];
+      await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
+        this.songs = [];
+        this.errorMessage = failure.message;
+        this.authExpired = failure.expired;
+      });
     } finally {
-      this.isLoading = false;
-    }
-  }
-
-  private async handleLoadError(err: Error): Promise<void> {
-    const expired: boolean = await AuthSession.invalidateIfAuthError(err);
-    if (expired) {
-      this.authExpired = true;
-      this.errorMessage = '登录已失效，请重新登录';
-    } else {
-      this.errorMessage = err.message;
-    }
-  }
-
-  private static mergeSongs(existing: Song[], incoming: Song[]): Song[] {
-    const seen: Set<string> = new Set<string>();
-    const merged: Song[] = [];
-    for (let i: number = 0; i < existing.length; i++) {
-      seen.add(existing[i].id);
-      merged.push(existing[i]);
-    }
-    for (let i: number = 0; i < incoming.length; i++) {
-      if (!seen.has(incoming[i].id)) {
-        seen.add(incoming[i].id);
-        merged.push(incoming[i]);
+      if (this.requests.finish(request)) {
+        this.isLoading = false;
       }
     }
-    return merged;
+  }
+
+  async loadMore(): Promise<void> {
+    if (this.isLoading || this.isLoadingMore || !this.hasMore) {
+      return;
+    }
+    const request: ViewRequest = this.requests.begin();
+    this.isLoadingMore = true;
+    try {
+      await this.loadPage(request, this.kind, this.offset);
+    } catch (err) {
+      await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
+        this.hasMore = false;
+        if (failure.expired) {
+          this.authExpired = true;
+          this.errorMessage = failure.message;
+        }
+      });
+    } finally {
+      if (this.requests.finish(request)) {
+        this.isLoadingMore = false;
+      }
+    }
+  }
+
+  private async loadPage(request: ViewRequest, kind: MusicListKind, offset: number): Promise<void> {
+    const page: MusicListPage = await MusicListSource.page(kind, offset, request);
+    if (this.requests.isCurrent(request)) {
+      this.songs = offset === 0 ? page.songs : MusicListSource.merge(this.songs, page.songs);
+      this.offset = page.nextOffset;
+      this.hasMore = page.hasMore;
+    }
   }
 
   async removeFromRecent(songId: string): Promise<void> {
+    const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
     const removed: boolean = await RecentPlayHistoryStore.getInstance().removeSong(songId);
-    if (!removed) {
-      return;
+    if (removed && auth === AuthStore.getInstance().getCredentials() && this.kind === 'recent' && !this.isSearchMode) {
+      await this.loadFirst('');
     }
-    const nextSongs: Song[] = [];
-    for (let i: number = 0; i < this.songs.length; i++) {
-      if (this.songs[i].id !== songId) {
-        nextSongs.push(this.songs[i]);
-      }
-    }
-    this.songs = nextSongs;
-    const total: number = RecentPlayHistoryStore.getInstance().totalCount();
-    this.hasMore = this.listOffset < total;
   }
 
   coverUrl(coverArt: string | undefined): string | undefined {
-    if (coverArt === undefined || coverArt.length === 0) {
-      return undefined;
-    }
     return CoverDisplayResolver.resolve(coverArt, 120);
   }
 }

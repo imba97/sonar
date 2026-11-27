@@ -1,6 +1,8 @@
 import { Song } from '../api/SubsonicTypes';
-import { SubsonicClient } from '../api/SubsonicClient';
+import { AuthStore, SavedAuth } from '../auth/AuthStore';
 import { Logger } from '../common/Logger';
+import { SubsonicApi } from '../network/api/SubsonicApi';
+import { CancelToken } from '../network/transport/CancelToken';
 
 const MAX_ENTRIES: number = 400;
 const FETCH_CONCURRENCY: number = 6;
@@ -19,8 +21,9 @@ export class SongMetadataCache {
     SongMetadataCache.evictIfNeeded();
   }
 
-  static async get(songId: string): Promise<Song | null> {
-    if (songId.length === 0) {
+  static async get(songId: string, cancelToken?: CancelToken): Promise<Song | null> {
+    const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
+    if (songId.length === 0 || auth === null || cancelToken?.isCancelled) {
       return null;
     }
     const cached: Song | undefined = SongMetadataCache.cache.get(songId);
@@ -29,22 +32,31 @@ export class SongMetadataCache {
       return cached;
     }
     try {
-      const song: Song = await SubsonicClient.getInstance().getSong(songId);
+      const song: Song = await SubsonicApi.getSong(songId, cancelToken);
+      if (cancelToken?.isCancelled || auth !== AuthStore.getInstance().getCredentials()) {
+        return null;
+      }
       SongMetadataCache.put(song);
       return song;
     } catch (err) {
-      Logger.warn('SongMetadataCache', `getSong failed id=${songId}: ${(err as Error).message}`);
+      if (!cancelToken?.isCancelled) {
+        Logger.warn('SongMetadataCache', `getSong failed id=${songId}: ${(err as Error).message}`);
+      }
       return null;
     }
   }
 
-  static async getMany(songIds: string[]): Promise<Song[]> {
+  static async getMany(songIds: string[], cancelToken?: CancelToken): Promise<Song[]> {
+    const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
     const result: Song[] = [];
     for (let start: number = 0; start < songIds.length; start += FETCH_CONCURRENCY) {
+      if (cancelToken?.isCancelled || auth !== AuthStore.getInstance().getCredentials()) {
+        return [];
+      }
       const chunkEnd: number = Math.min(start + FETCH_CONCURRENCY, songIds.length);
       const chunkPromises: Promise<Song | null>[] = [];
       for (let i: number = start; i < chunkEnd; i++) {
-        chunkPromises.push(SongMetadataCache.get(songIds[i]));
+        chunkPromises.push(SongMetadataCache.get(songIds[i], cancelToken));
       }
       const chunkResults: (Song | null)[] = await Promise.all(chunkPromises);
       for (let i: number = 0; i < chunkResults.length; i++) {

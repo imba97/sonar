@@ -1,6 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
-import { AuthStore } from '../auth/AuthStore';
+import { AuthStore, SavedAuth } from '../auth/AuthStore';
 import { Logger } from '../common/Logger';
 import { SubsonicUrlUtil } from '../network/api/SubsonicUrlUtil';
 
@@ -22,6 +22,8 @@ export class RecentPlayHistoryStore {
   private context: common.UIAbilityContext | null = null;
   private entries: RecentPlayEntry[] = [];
   private loadedAccountKey: string = '';
+  private accountLoad: Promise<void> | null = null;
+  private accountGeneration: number = 0;
   private persistTimerId: number = -1;
 
   private constructor() {
@@ -60,8 +62,10 @@ export class RecentPlayHistoryStore {
   }
 
   async recordPlay(songId: string, playedAtMs: number): Promise<void> {
+    const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
     await this.ensureReady();
-    if (songId.length === 0 || this.loadedAccountKey.length === 0) {
+    if (songId.length === 0 || this.loadedAccountKey.length === 0 ||
+      auth !== AuthStore.getInstance().getCredentials()) {
       return;
     }
     const rest: RecentPlayEntry[] = this.entries.filter((entry: RecentPlayEntry) => entry.songId !== songId);
@@ -71,8 +75,10 @@ export class RecentPlayHistoryStore {
   }
 
   async removeSong(songId: string): Promise<boolean> {
+    const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
     await this.ensureReady();
-    if (songId.length === 0 || this.loadedAccountKey.length === 0) {
+    if (songId.length === 0 || this.loadedAccountKey.length === 0 ||
+      auth !== AuthStore.getInstance().getCredentials()) {
       return false;
     }
     const before: number = this.entries.length;
@@ -111,6 +117,8 @@ export class RecentPlayHistoryStore {
     }
     this.entries = [];
     this.loadedAccountKey = '';
+    this.accountGeneration++;
+    this.accountLoad = null;
   }
 
   private schedulePersist(): void {
@@ -126,19 +134,33 @@ export class RecentPlayHistoryStore {
   private async ensureAccountLoaded(): Promise<void> {
     const accountKey: string = RecentPlayHistoryStore.computeAccountKey();
     if (accountKey === this.loadedAccountKey) {
+      await this.accountLoad;
       return;
     }
-    if (this.persistTimerId >= 0) {
-      clearTimeout(this.persistTimerId);
-      this.persistTimerId = -1;
-    }
-    this.loadedAccountKey = accountKey;
-    this.entries = [];
+    this.clearMemory();
     if (this.store === null || accountKey.length === 0) {
       return;
     }
+    this.loadedAccountKey = accountKey;
+    const generation: number = this.accountGeneration;
+    const task: Promise<void> = this.loadAccountEntries(this.store, accountKey, generation);
+    this.accountLoad = task;
     try {
-      const raw: string = (await this.store.get(`${KEY_PREFIX}${accountKey}`, '[]')) as string;
+      await task;
+    } finally {
+      if (this.accountLoad === task) {
+        this.accountLoad = null;
+      }
+    }
+  }
+
+  private async loadAccountEntries(store: preferences.Preferences, accountKey: string,
+    generation: number): Promise<void> {
+    try {
+      const raw: string = (await store.get(`${KEY_PREFIX}${accountKey}`, '[]')) as string;
+      if (generation !== this.accountGeneration || accountKey !== RecentPlayHistoryStore.computeAccountKey()) {
+        return;
+      }
       const parsed: RecentPlayEntry[] = JSON.parse(raw) as RecentPlayEntry[];
       if (!Array.isArray(parsed)) {
         this.entries = [];
@@ -154,7 +176,6 @@ export class RecentPlayHistoryStore {
       this.entries = RecentPlayHistoryStore.trimEntries(normalized, Date.now());
     } catch (err) {
       Logger.warn('RecentPlayHistoryStore', `load failed: ${(err as Error).message}`);
-      this.entries = [];
     }
   }
 

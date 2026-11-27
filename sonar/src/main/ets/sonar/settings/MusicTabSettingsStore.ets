@@ -12,6 +12,9 @@ export class MusicTabSettingsStore {
   private store: preferences.Preferences | null = null;
   private context: common.UIAbilityContext | null = null;
   private kind: MusicListKind = DEFAULT_KIND;
+  private selectionMade: boolean = false;
+  private loading: Promise<void> | null = null;
+  private pendingWrite: Promise<void> = Promise.resolve();
 
   private constructor() {
   }
@@ -25,37 +28,35 @@ export class MusicTabSettingsStore {
 
   async init(context: common.UIAbilityContext): Promise<void> {
     this.context = context;
-    if (this.store !== null) {
-      return;
-    }
-    try {
-      this.store = await preferences.getPreferences(context, { name: STORE_NAME });
-      await this.reload();
-    } catch (err) {
-      Logger.error('MusicTabSettingsStore', `init failed: ${(err as Error).message}`);
-    }
+    await this.ensureReady();
   }
 
   async ensureReady(): Promise<void> {
-    if (this.store !== null) {
+    if (this.store !== null || this.context === null) {
       return;
     }
-    if (this.context === null) {
+    if (this.loading !== null) {
+      await this.loading;
       return;
     }
-    await this.init(this.context);
+    this.loading = this.open(this.context);
+    try {
+      await this.loading;
+    } finally {
+      this.loading = null;
+    }
   }
 
-  private async reload(): Promise<void> {
-    if (this.store === null) {
-      return;
-    }
+  private async open(context: common.UIAbilityContext): Promise<void> {
     try {
-      const raw: string = (await this.store.get(KEY_MUSIC_LIST_KIND, DEFAULT_KIND)) as string;
-      this.kind = MusicTabSettingsStore.normalizeKind(raw);
+      const store: preferences.Preferences = await preferences.getPreferences(context, { name: STORE_NAME });
+      const raw: string = (await store.get(KEY_MUSIC_LIST_KIND, DEFAULT_KIND)) as string;
+      if (!this.selectionMade) {
+        this.kind = MusicTabSettingsStore.normalizeKind(raw);
+      }
+      this.store = store;
     } catch (err) {
-      Logger.warn('MusicTabSettingsStore', `reload failed: ${(err as Error).message}`);
-      this.kind = DEFAULT_KIND;
+      Logger.warn('MusicTabSettingsStore', `init failed: ${(err as Error).message}`);
     }
   }
 
@@ -64,17 +65,21 @@ export class MusicTabSettingsStore {
   }
 
   async setKind(kind: MusicListKind): Promise<void> {
-    await this.ensureReady();
-    if (this.store === null) {
-      return;
-    }
+    this.selectionMade = true;
     this.kind = kind;
-    try {
-      await this.store.put(KEY_MUSIC_LIST_KIND, kind);
-      await this.store.flush();
-    } catch (err) {
-      Logger.warn('MusicTabSettingsStore', `setKind failed: ${(err as Error).message}`);
-    }
+    this.pendingWrite = this.pendingWrite.then(async (): Promise<void> => {
+      await this.ensureReady();
+      if (this.store === null || this.kind !== kind) {
+        return;
+      }
+      try {
+        await this.store.put(KEY_MUSIC_LIST_KIND, kind);
+        await this.store.flush();
+      } catch (err) {
+        Logger.warn('MusicTabSettingsStore', `setKind failed: ${(err as Error).message}`);
+      }
+    });
+    await this.pendingWrite;
   }
 
   private static normalizeKind(raw: string): MusicListKind {

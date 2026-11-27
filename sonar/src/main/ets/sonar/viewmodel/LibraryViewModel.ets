@@ -1,152 +1,117 @@
 import { Album } from '../api/SubsonicTypes';
-import { SubsonicClient } from '../api/SubsonicClient';
-import { AuthSession } from '../auth/AuthSession';
 import { CoverDisplayResolver } from '../cache/CoverDisplayResolver';
-
-export type LibraryTab = 'newest' | 'artists' | 'random';
+import { SubsonicApi } from '../network/api/SubsonicApi';
+import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
 
 const PAGE_SIZE: number = 60;
 
 @Observed
 export class LibraryViewModel {
-  tab: LibraryTab = 'newest';
   albums: Album[] = [];
   searchQuery: string = '';
   isSearchMode: boolean = false;
   isLoading: boolean = false;
   isLoadingMore: boolean = false;
-  hasMore: boolean = true;
+  hasMore: boolean = false;
   errorMessage: string = '';
   authExpired: boolean = false;
+  private offset: number = 0;
+  private readonly requests: ViewRequestGate = new ViewRequestGate();
 
   reset(): void {
+    this.requests.cancel();
     this.albums = [];
     this.searchQuery = '';
     this.isSearchMode = false;
     this.isLoading = false;
     this.isLoadingMore = false;
-    this.hasMore = true;
+    this.hasMore = false;
     this.errorMessage = '';
     this.authExpired = false;
+    this.offset = 0;
   }
 
   async loadNewest(): Promise<void> {
-    if (this.isLoading) {
-      return;
-    }
-    this.isSearchMode = false;
-    this.searchQuery = '';
+    await this.loadFirst('', 'newest');
+  }
+
+  async loadRandom(): Promise<void> {
+    await this.loadFirst('', 'random');
+  }
+
+  async searchAlbums(query: string): Promise<void> {
+    await this.loadFirst(query.trim(), 'newest');
+  }
+
+  private async loadFirst(query: string, type: string): Promise<void> {
+    const request: ViewRequest = this.requests.begin();
+    this.albums = [];
+    this.searchQuery = query;
+    this.isSearchMode = query.length > 0;
     this.isLoading = true;
+    this.isLoadingMore = false;
+    this.hasMore = false;
     this.errorMessage = '';
     this.authExpired = false;
-    this.hasMore = true;
+    this.offset = 0;
+
     try {
-      const resp = await SubsonicClient.getInstance().getAlbumList2('newest', PAGE_SIZE, 0);
-      const list: Album[] = resp.albumList2.album ?? [];
-      this.albums = list;
-      this.hasMore = list.length >= PAGE_SIZE;
-    } catch (err) {
-      const expired: boolean = await AuthSession.invalidateIfAuthError(err as Error);
-      if (expired) {
-        this.authExpired = true;
-        this.errorMessage = '登录已失效，请重新登录';
+      let albums: Album[];
+      if (query.length > 0) {
+        const response = await SubsonicApi.search3(query, 0, PAGE_SIZE, 0, request.token);
+        albums = response.searchResult3?.album ?? [];
       } else {
-        this.errorMessage = (err as Error).message;
+        const response = await SubsonicApi.getAlbumList2(type, PAGE_SIZE, 0, request.token);
+        albums = response.albumList2.album ?? [];
       }
-      this.albums = [];
-      this.hasMore = false;
+      if (this.requests.isCurrent(request)) {
+        this.albums = albums;
+        this.offset = albums.length;
+        this.hasMore = query.length === 0 && type === 'newest' && albums.length >= PAGE_SIZE;
+      }
+    } catch (err) {
+      await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
+        this.errorMessage = failure.message;
+        this.authExpired = failure.expired;
+      });
     } finally {
-      this.isLoading = false;
+      if (this.requests.finish(request)) {
+        this.isLoading = false;
+      }
     }
   }
 
   async loadMore(): Promise<void> {
-    if (this.isSearchMode || this.isLoading || this.isLoadingMore || !this.hasMore) {
+    if (this.isLoading || this.isLoadingMore || !this.hasMore) {
       return;
     }
+    const request: ViewRequest = this.requests.begin();
+    const offset: number = this.offset;
     this.isLoadingMore = true;
     try {
-      const resp = await SubsonicClient.getInstance().getAlbumList2('newest', PAGE_SIZE, this.albums.length);
-      const list: Album[] = resp.albumList2.album ?? [];
-      if (list.length > 0) {
-        this.albums = this.albums.concat(list);
+      const response = await SubsonicApi.getAlbumList2('newest', PAGE_SIZE, offset, request.token);
+      if (this.requests.isCurrent(request)) {
+        const albums: Album[] = response.albumList2.album ?? [];
+        this.albums = this.albums.concat(albums);
+        this.offset = offset + albums.length;
+        this.hasMore = albums.length >= PAGE_SIZE;
       }
-      this.hasMore = list.length >= PAGE_SIZE;
     } catch (err) {
-      const expired: boolean = await AuthSession.invalidateIfAuthError(err as Error);
-      if (expired) {
-        this.authExpired = true;
-        this.errorMessage = '登录已失效，请重新登录';
-        this.hasMore = false;
-      }
+      await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
+        if (failure.expired) {
+          this.authExpired = true;
+          this.errorMessage = failure.message;
+          this.hasMore = false;
+        }
+      });
     } finally {
-      this.isLoadingMore = false;
-    }
-  }
-
-  async loadRandom(): Promise<void> {
-    if (this.isLoading) {
-      return;
-    }
-    this.isSearchMode = false;
-    this.searchQuery = '';
-    this.isLoading = true;
-    this.errorMessage = '';
-    this.authExpired = false;
-    this.hasMore = false;
-    try {
-      const resp = await SubsonicClient.getInstance().getAlbumList2('random', PAGE_SIZE, 0);
-      this.albums = resp.albumList2.album ?? [];
-    } catch (err) {
-      const expired: boolean = await AuthSession.invalidateIfAuthError(err as Error);
-      if (expired) {
-        this.authExpired = true;
-        this.errorMessage = '登录已失效，请重新登录';
-      } else {
-        this.errorMessage = (err as Error).message;
+      if (this.requests.finish(request)) {
+        this.isLoadingMore = false;
       }
-      this.albums = [];
-    } finally {
-      this.isLoading = false;
-    }
-  }
-
-  async searchAlbums(query: string): Promise<void> {
-    const normalized: string = query.trim();
-    if (normalized.length === 0) {
-      await this.loadNewest();
-      return;
-    }
-    if (this.isLoading) {
-      return;
-    }
-    this.searchQuery = normalized;
-    this.isSearchMode = true;
-    this.isLoading = true;
-    this.errorMessage = '';
-    this.authExpired = false;
-    this.hasMore = false;
-    try {
-      const resp = await SubsonicClient.getInstance().search3(normalized, 0, PAGE_SIZE, 0);
-      this.albums = resp.searchResult3?.album ?? [];
-    } catch (err) {
-      const expired: boolean = await AuthSession.invalidateIfAuthError(err as Error);
-      if (expired) {
-        this.authExpired = true;
-        this.errorMessage = '登录已失效，请重新登录';
-      } else {
-        this.errorMessage = (err as Error).message;
-      }
-      this.albums = [];
-    } finally {
-      this.isLoading = false;
     }
   }
 
   coverUrl(coverArt: string | undefined): string | undefined {
-    if (coverArt === undefined || coverArt.length === 0) {
-      return undefined;
-    }
     return CoverDisplayResolver.resolve(coverArt, 300);
   }
 }

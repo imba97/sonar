@@ -63,20 +63,20 @@ export class AuthSession {
   }
 
   static async signOut(): Promise<void> {
-    return AuthSession.enqueueTransition(async (): Promise<void> => {
-      await AuthStore.getInstance().clear();
-      await AuthSession.exitAuthenticated();
-      // 登出时同样清理 in-flight map，避免缓存的旧 Promise 在匿名态被异常唤醒。
-      SubsonicApi.clearInFlightMaps();
-      AuthSession.publishSnapshot('anonymous');
-    });
+    return AuthSession.enqueueTransition(() => AuthSession.clearSession());
   }
 
-  static async invalidateIfAuthError(err: Error): Promise<boolean> {
+  static async invalidateIfAuthError(err: Error, isCurrent: () => boolean): Promise<boolean> {
     if (err instanceof SubsonicApiError && (err.code === 40 || err.code === 41)) {
+      const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
       try {
-        await AuthSession.signOut();
-        return true;
+        return await AuthSession.enqueueTransition(async (): Promise<boolean> => {
+          if (auth === null || auth !== AuthStore.getInstance().getCredentials() || !isCurrent()) {
+            return false;
+          }
+          await AuthSession.clearSession();
+          return true;
+        });
       } catch (signOutError) {
         Logger.warn('AuthSession', `clear expired session failed: ${(signOutError as Error).message}`);
       }
@@ -84,10 +84,15 @@ export class AuthSession {
     return false;
   }
 
-  private static enqueueTransition(work: () => Promise<void>): Promise<void> {
-    const run: Promise<void> = AuthSession.transitionChain.then(work);
-    AuthSession.transitionChain = run.catch(() => {
-    });
+  private static async clearSession(): Promise<void> {
+    await AuthStore.getInstance().clear();
+    await AuthSession.exitAuthenticated();
+    AuthSession.publishSnapshot('anonymous');
+  }
+
+  private static enqueueTransition<T>(work: () => Promise<T>): Promise<T> {
+    const run: Promise<T> = AuthSession.transitionChain.then(work);
+    AuthSession.transitionChain = run.then((): void => {}, (): void => {});
     return run;
   }
 

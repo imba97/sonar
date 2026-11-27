@@ -101,6 +101,10 @@ export struct AlbumDetailPage {
     await this.vm.load(this.albumId);
   }
 
+  aboutToDisappear(): void {
+    this.vm.cancelLoad();
+  }
+
   @LocalBuilder
   buildAlbumHeader() {
     Column() {

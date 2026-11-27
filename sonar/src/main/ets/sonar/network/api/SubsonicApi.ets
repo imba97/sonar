@@ -20,6 +20,7 @@ import { AuthContext } from '../auth/AuthContext';
 import { SubsonicResponseParser } from './SubsonicResponseParser';
 import { SubsonicUrlUtil } from './SubsonicUrlUtil';
 import { HttpTransport } from '../transport/HttpTransport';
+import { CancelToken } from '../transport/CancelToken';
 import { EndpointRouter } from '../routing/EndpointRouter';
 
 interface ArtistIndexContainer {
@@ -34,6 +35,7 @@ interface SingleOrArrayArtistIndex {
 interface EnvelopeRequestOptions {
   profile?: 'json' | 'submit';
   disableFallback?: boolean;
+  cancelToken?: CancelToken;
 }
 
 export class SubsonicApi {
@@ -95,13 +97,21 @@ export class SubsonicApi {
 
   private static async requestEnvelope<T extends SubsonicEnvelope>(api: string,
     extraParams: string[] = [], opts: EnvelopeRequestOptions = {}): Promise<T> {
+    const auth: SavedAuth | null = AuthContext.getCredentials();
+    if (auth === null) {
+      throw new SubsonicApiError(-3, 'Not logged in');
+    }
     const profile: 'json' | 'submit' = opts.profile ?? 'json';
     const disableFallback: boolean = opts.disableFallback ?? false;
     const text: string = await HttpTransport.requestWithFallback({
-      buildUrl: (ep: EndpointType): string => AuthContext.buildRestUrl(api, extraParams, undefined, ep),
+      buildUrl: (ep: EndpointType): string => AuthContext.buildRestUrl(api, extraParams, auth, ep),
       profile: profile,
-      disableFallback: disableFallback
+      disableFallback: disableFallback,
+      cancelToken: opts.cancelToken
     });
+    if (opts.cancelToken?.isCancelled) {
+      throw new SubsonicApiError(0, 'Request cancelled');
+    }
     return SubsonicResponseParser.parseEnvelopeAsync<T>(text);
   }
 
@@ -123,88 +133,46 @@ export class SubsonicApi {
   }
 
   static async getAlbumList2(type: string = 'newest', size: number = 60,
-    offset: number = 0): Promise<AlbumListResponse> {
+    offset: number = 0, cancelToken?: CancelToken): Promise<AlbumListResponse> {
     const resp: AlbumListResponse = await SubsonicApi.requestEnvelope<AlbumListResponse>('getAlbumList2.view', [
       'type', type, 'size', String(size), 'offset', String(offset)
-    ]);
+    ], { cancelToken: cancelToken });
     const rawAlbums: Album[] | Album | undefined = resp.albumList2.album as Album[] | Album | undefined;
     resp.albumList2.album = SubsonicApi.toArray<Album>(rawAlbums);
     return resp;
   }
 
-  static async getRandomSongs(size: number = 100): Promise<Song[]> {
+  static async getRandomSongs(size: number = 100, cancelToken?: CancelToken): Promise<Song[]> {
     const resp: RandomSongsResponse =
       await SubsonicApi.requestEnvelope<RandomSongsResponse>('getRandomSongs.view', [
         'size', String(size)
-      ]);
+      ], { cancelToken: cancelToken });
     const rawSongs: Song[] | Song | undefined = resp.randomSongs?.song as Song[] | Song | undefined;
     return SubsonicApi.toArray<Song>(rawSongs);
   }
 
-  /** 通过 getAlbumList2 + getAlbum 展开为歌曲列表（frequent / recent / newest） */
-  static async getSongsViaAlbumList(type: string, albumBatchSize: number,
-    albumOffset: number): Promise<Song[]> {
-    const resp: AlbumListResponse = await SubsonicApi.getAlbumList2(type, albumBatchSize, albumOffset);
-    const albums: Album[] = resp.albumList2.album ?? [];
-    if (albums.length === 0) {
-      return [];
-    }
-    const songLists: Song[][] = await Promise.all(albums.map(async (album: Album) => {
-      const detail: AlbumDetailResponse = await SubsonicApi.getAlbum(album.id);
-      const songs: Song[] = detail.album.song ?? [];
-      const albumCover: string = album.coverArt ?? detail.album.coverArt ?? '';
-      for (let i: number = 0; i < songs.length; i++) {
-        const songCover: string | undefined = songs[i].coverArt;
-        if (songCover === undefined || songCover.length === 0) {
-          songs[i].coverArt = albumCover.length > 0 ? albumCover : songCover;
-        }
-      }
-      return songs;
-    }));
-    const merged: Song[] = [];
-    const seenIds: Set<string> = new Set<string>();
-    for (let a: number = 0; a < songLists.length; a++) {
-      const batch: Song[] = songLists[a];
-      for (let s: number = 0; s < batch.length; s++) {
-        const song: Song = batch[s];
-        if (!seenIds.has(song.id)) {
-          seenIds.add(song.id);
-          merged.push(song);
-        }
-      }
-    }
-    if (type === 'frequent') {
-      merged.sort((a: Song, b: Song) => {
-        const pa: number = a.playCount ?? 0;
-        const pb: number = b.playCount ?? 0;
-        return pb - pa;
-      });
-    }
-    return merged;
-  }
-
-  static async getAlbum(id: string): Promise<AlbumDetailResponse> {
+  static async getAlbum(id: string, cancelToken?: CancelToken): Promise<AlbumDetailResponse> {
     const resp: AlbumDetailResponse =
-      await SubsonicApi.requestEnvelope<AlbumDetailResponse>('getAlbum.view', ['id', id]);
+      await SubsonicApi.requestEnvelope<AlbumDetailResponse>('getAlbum.view', ['id', id], { cancelToken: cancelToken });
     const rawSongs: Song[] | Song | undefined = resp.album.song as Song[] | Song | undefined;
     resp.album.song = SubsonicApi.toArray<Song>(rawSongs);
     return resp;
   }
 
-  static async getSong(id: string): Promise<Song> {
+  static async getSong(id: string, cancelToken?: CancelToken): Promise<Song> {
     const resp: SongDetailResponse =
-      await SubsonicApi.requestEnvelope<SongDetailResponse>('getSong.view', ['id', id]);
+      await SubsonicApi.requestEnvelope<SongDetailResponse>('getSong.view', ['id', id], { cancelToken: cancelToken });
     return resp.song;
   }
 
   static async search3(query: string, artistCount: number = 20,
-    albumCount: number = 20, songCount: number = 20): Promise<SearchResponse> {
+    albumCount: number = 20, songCount: number = 20, cancelToken?: CancelToken): Promise<SearchResponse> {
     const resp: SearchResponse = await SubsonicApi.requestEnvelope<SearchResponse>('search3.view', [
       'query', query,
       'artistCount', String(artistCount),
       'albumCount', String(albumCount),
       'songCount', String(songCount)
-    ]);
+    ], { cancelToken: cancelToken });
     if (resp.searchResult3 !== undefined) {
       resp.searchResult3.artist = SubsonicApi.toArray(resp.searchResult3.artist);
       resp.searchResult3.album = SubsonicApi.toArray(resp.searchResult3.album);

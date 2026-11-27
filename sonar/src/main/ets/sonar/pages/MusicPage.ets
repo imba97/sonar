@@ -38,19 +38,9 @@ export struct MusicPage {
 
   private onAuthSnapshotChanged(): void {
     if (this.authPhase === 'authenticated' && this.isLoggedIn) {
-      void this.activateMusic();
+      void this.vm.activate();
     } else if (this.authPhase === 'anonymous') {
       this.vm.reset();
-    }
-  }
-
-  private async activateMusic(): Promise<void> {
-    await this.vm.restoreKindFromStore();
-    if (this.vm.isSearchMode) {
-      this.vm.clearSearchMode();
-    }
-    if (this.vm.songs.length === 0) {
-      await this.vm.loadCurrentKind();
     }
   }
 

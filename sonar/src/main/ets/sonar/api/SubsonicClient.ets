@@ -3,7 +3,6 @@ import {
   AlbumDetailResponse,
   AlbumListResponse,
   ArtistsResponse,
-  MusicListKind,
   SearchResponse,
   Song,
   SubsonicEnvelope
@@ -56,16 +55,6 @@ export class SubsonicClient {
 
   async getRandomSongs(size: number = 100): Promise<Song[]> {
     return await SubsonicApi.getRandomSongs(size);
-  }
-
-  async getSongsViaAlbumList(type: MusicListKind, albumBatchSize: number,
-    albumOffset: number): Promise<Song[]> {
-    if (type === 'random') {
-      return await SubsonicApi.getRandomSongs(100);
-    }
-    const albumType: string = type === 'frequent' ? 'frequent' :
-      (type === 'recent' ? 'recent' : 'newest');
-    return await SubsonicApi.getSongsViaAlbumList(albumType, albumBatchSize, albumOffset);
   }
 
   async getAlbum(id: string): Promise<AlbumDetailResponse> {

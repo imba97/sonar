@@ -14,6 +14,8 @@ export class PlaybackQueue {
   private mode: PlaybackMode = 'listLoop';
   private order: number[] = [];
   private cursor: number = 0;
+  private previousRound: number[] | null = null;
+  private nextRound: number[] | null = null;
   private nextPlan: PlaybackNavResult | null = null;
   private albumCoverId: string = '';
   private readonly persistence: PlaylistPersistence;
@@ -80,6 +82,7 @@ export class PlaybackQueue {
     if (this.order.length > 0) {
       this.order = ShuffleController.remapAfterInsert(this.order, index, this.cursor);
     }
+    this.clearAdjacentRounds();
     this.publish();
   }
 
@@ -100,6 +103,7 @@ export class PlaybackQueue {
         }
       }
       this.entries = this.entries.concat(additions);
+      this.clearAdjacentRounds();
       this.publish();
     }
     return additions.length;
@@ -115,6 +119,7 @@ export class PlaybackQueue {
     this.entries = this.entries.slice(0, index).concat(this.entries.slice(index + 1));
     this.index = selected > index ? selected - 1 : selected;
     this.consumePlayNext(entry.id);
+    this.clearAdjacentRounds();
     if (removingCurrent || this.index < 0) {
       this.consumePlayNext(this.entries[this.index]?.id);
       this.resetOrder();
@@ -151,13 +156,14 @@ export class PlaybackQueue {
     if (this.index < 0) {
       return { index: 0, shuffleCursor: 0, reshuffleOrder: null };
     }
-    if (!manual && this.nextPlan !== null) {
+    const sharePlan: boolean = !manual || this.mode !== 'singleLoop';
+    if (sharePlan && this.nextPlan !== null) {
       return this.nextPlan;
     }
     const next: number = this.playNextIndex();
     const plan: PlaybackNavResult = next >= 0 ? this.planPlayNext(next) :
-      resolveNextPlayback(this.length, this.index, this.mode, manual, this.order, this.cursor);
-    if (!manual) {
+      resolveNextPlayback(this.length, this.index, this.mode, manual, this.order, this.cursor, this.nextRound);
+    if (sharePlan) {
       this.nextPlan = plan;
     }
     return plan;
@@ -167,11 +173,18 @@ export class PlaybackQueue {
     if (this.index < 0) {
       return { index: 0, shuffleCursor: 0, reshuffleOrder: null };
     }
-    return resolvePreviousPlayback(this.length, this.index, this.mode, this.order, this.cursor);
+    return resolvePreviousPlayback(this.length, this.index, this.mode, this.order, this.cursor, this.previousRound);
   }
 
   advance(plan: PlaybackNavResult): void {
-    if (this.mode === 'random' && plan.reshuffleOrder !== null) {
+    if (this.mode === 'random' && plan.reshuffleOrder !== null && plan.sourceOrder === this.order) {
+      if (plan.roundChange === 'forward') {
+        this.previousRound = this.order;
+        this.nextRound = null;
+      } else if (plan.roundChange === 'backward') {
+        this.nextRound = this.order;
+        this.previousRound = null;
+      }
       this.order = plan.reshuffleOrder;
     }
     this.select(plan.index, plan.shuffleCursor);
@@ -214,10 +227,16 @@ export class PlaybackQueue {
     order.splice(order.indexOf(index), 1);
     const cursor: number = order.indexOf(this.index) + 1;
     order.splice(cursor, 0, index);
-    return { index, shuffleCursor: cursor, reshuffleOrder: order };
+    return { index, shuffleCursor: cursor, reshuffleOrder: order, sourceOrder: this.order };
+  }
+
+  private clearAdjacentRounds(): void {
+    this.previousRound = null;
+    this.nextRound = null;
   }
 
   private resetOrder(): void {
+    this.clearAdjacentRounds();
     this.order = this.mode === 'random' && this.index >= 0 ?
       ShuffleController.buildShuffleOrder(this.length, this.index) : [];
     this.cursor = 0;

@@ -5,6 +5,8 @@ export interface PlaybackNavResult {
   index: number;
   shuffleCursor: number;
   reshuffleOrder: number[] | null;
+  sourceOrder?: number[];
+  roundChange?: 'forward' | 'backward';
 }
 
 export function resolveNextPlayback(
@@ -13,7 +15,8 @@ export function resolveNextPlayback(
   mode: PlaybackMode,
   manual: boolean,
   shuffleOrder: number[],
-  shuffleCursor: number
+  shuffleCursor: number,
+  nextRound: number[] | null
 ): PlaybackNavResult {
   if (queueSize <= 1) {
     return { index: 0, shuffleCursor: 0, reshuffleOrder: null };
@@ -21,26 +24,27 @@ export function resolveNextPlayback(
   if (mode === 'random') {
     if (shuffleOrder.length === 0) {
       const freshOrder: number[] = ShuffleController.buildShuffleOrder(queueSize, currentIndex);
-      const nextCursor: number = freshOrder.length > 1 ? 1 : 0;
       return {
-        index: freshOrder[nextCursor],
-        shuffleCursor: nextCursor,
-        reshuffleOrder: freshOrder
+        index: freshOrder[1],
+        shuffleCursor: 1,
+        reshuffleOrder: freshOrder,
+        sourceOrder: shuffleOrder
       };
     }
-    const advance = ShuffleController.advance(shuffleCursor, shuffleOrder.length);
-    if (advance.completedCycle) {
-      const newOrder: number[] = ShuffleController.buildShuffleOrder(queueSize, currentIndex);
-      const nextCursor: number = newOrder.length > 1 ? 1 : 0;
+    const nextCursor: number = shuffleCursor + 1;
+    if (nextCursor >= shuffleOrder.length) {
+      const newOrder: number[] = nextRound ?? ShuffleController.buildNextRound(queueSize, currentIndex);
       return {
-        index: newOrder[nextCursor],
-        shuffleCursor: nextCursor,
-        reshuffleOrder: newOrder
+        index: newOrder[0],
+        shuffleCursor: 0,
+        reshuffleOrder: newOrder,
+        sourceOrder: shuffleOrder,
+        roundChange: 'forward'
       };
     }
     return {
-      index: shuffleOrder[advance.nextCursor],
-      shuffleCursor: advance.nextCursor,
+      index: shuffleOrder[nextCursor],
+      shuffleCursor: nextCursor,
       reshuffleOrder: null
     };
   }
@@ -59,23 +63,27 @@ export function resolvePreviousPlayback(
   currentIndex: number,
   mode: PlaybackMode,
   shuffleOrder: number[],
-  shuffleCursor: number
+  shuffleCursor: number,
+  previousRound: number[] | null
 ): PlaybackNavResult {
   if (queueSize <= 1) {
     return { index: 0, shuffleCursor: 0, reshuffleOrder: null };
   }
   if (mode === 'random') {
-    if (shuffleOrder.length === 0) {
+    if (shuffleCursor > 0) {
+      const prevCursor: number = shuffleCursor - 1;
+      return { index: shuffleOrder[prevCursor], shuffleCursor: prevCursor, reshuffleOrder: null };
+    }
+    if (previousRound === null) {
       return { index: currentIndex, shuffleCursor: 0, reshuffleOrder: null };
     }
-    let prevCursor: number = shuffleCursor - 1;
-    if (prevCursor < 0) {
-      prevCursor = shuffleOrder.length - 1;
-    }
+    const prevCursor: number = previousRound.length - 1;
     return {
-      index: shuffleOrder[prevCursor],
+      index: previousRound[prevCursor],
       shuffleCursor: prevCursor,
-      reshuffleOrder: null
+      reshuffleOrder: previousRound,
+      sourceOrder: shuffleOrder,
+      roundChange: 'backward'
     };
   }
   let prevIndex: number = currentIndex - 1;
@@ -83,28 +91,4 @@ export function resolvePreviousPlayback(
     prevIndex = queueSize - 1;
   }
   return { index: prevIndex, shuffleCursor: 0, reshuffleOrder: null };
-}
-
-/** @deprecated 保留兼容，内部转发至 resolveNextPlayback */
-export function resolveNextIndex(
-  queue: Object[],
-  currentIndex: number,
-  mode: PlaybackMode,
-  manual: boolean
-): number {
-  const result: PlaybackNavResult = resolveNextPlayback(
-    queue.length,
-    currentIndex,
-    mode,
-    manual,
-    [],
-    0
-  );
-  return result.index;
-}
-
-/** @deprecated 保留兼容，内部转发至 resolvePreviousPlayback */
-export function resolvePreviousIndex(queue: Object[], currentIndex: number): number {
-  const result: PlaybackNavResult = resolvePreviousPlayback(queue.length, currentIndex, 'listLoop', [], 0);
-  return result.index;
 }

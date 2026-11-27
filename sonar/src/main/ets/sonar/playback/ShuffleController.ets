@@ -1,8 +1,3 @@
-export class ShuffleAdvanceResult {
-  nextCursor: number = 0;
-  completedCycle: boolean = false;
-}
-
 export class ShuffleController {
   static buildShuffleOrder(queueSize: number, anchorIndex: number): number[] {
     if (queueSize <= 0) {
@@ -27,11 +22,13 @@ export class ShuffleController {
     return [safeAnchor, ...rest];
   }
 
-  static advance(cursor: number, orderLength: number): ShuffleAdvanceResult {
-    const result: ShuffleAdvanceResult = new ShuffleAdvanceResult();
-    result.nextCursor = cursor + 1;
-    result.completedCycle = result.nextCursor >= orderLength;
-    return result;
+  static buildNextRound(queueSize: number, lastIndex: number): number[] {
+    if (queueSize <= 1) {
+      return ShuffleController.buildShuffleOrder(queueSize, lastIndex);
+    }
+    const draw: number = Math.floor(Math.random() * (queueSize - 1));
+    const first: number = draw >= lastIndex ? draw + 1 : draw;
+    return ShuffleController.buildShuffleOrder(queueSize, first);
   }
 
   static remapAfterInsert(order: number[], insertAt: number, insertAfterCursor: number): number[] {
@@ -70,14 +67,5 @@ export class ShuffleController {
       }
     }
     return result;
-  }
-
-  static findCursorForIndex(order: number[], targetIndex: number): number {
-    for (let i: number = 0; i < order.length; i++) {
-      if (order[i] === targetIndex) {
-        return i;
-      }
-    }
-    return -1;
   }
 }

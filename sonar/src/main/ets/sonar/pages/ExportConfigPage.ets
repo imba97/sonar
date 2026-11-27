@@ -39,9 +39,14 @@ export struct ExportConfigPage {
     }
     this.isGenerating = true;
     this.errorMessage = '';
+    this.exportedBase64 = '';
+    const password: string = this.exportPassword;
     try {
       const info = await AuthStore.getInstance().getRememberedLoginInfo();
-      this.exportedBase64 = await SonarConfigCodec.exportConfig(info, this.exportPassword);
+      const config: string = await SonarConfigCodec.exportConfig(info, password);
+      if (this.exportPassword === password) {
+        this.exportedBase64 = config;
+      }
     } catch (err) {
       if (err instanceof ConfigCodecError) {
         this.errorMessage = err.message;
@@ -83,17 +88,18 @@ export struct ExportConfigPage {
 
         AppTextInput({
           text: this.exportPassword,
-          placeholder: '配置密码 (可选，留空使用默认)',
+          placeholder: '设置配置密码',
           isPassword: true,
           onValueChange: (v: string) => {
             this.exportPassword = v;
+            this.exportedBase64 = '';
           }
         })
 
         PrimaryButton({
           text: '生成配置',
           loading: this.isGenerating,
-          isEnabled: this.hasRememberedInfo && !this.isGenerating,
+          isEnabled: this.hasRememberedInfo && this.exportPassword.trim().length > 0 && !this.isGenerating,
           onPressed: () => {
             void this.generateConfig();
           }

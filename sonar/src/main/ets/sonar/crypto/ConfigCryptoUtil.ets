@@ -14,7 +14,8 @@ export interface ConfigEncryptedBlob {
 }
 
 function stringToUtf8Bytes(str: string): Uint8Array {
-  return new Uint8Array(buffer.from(str, 'utf-8').buffer);
+  const encoded: buffer.Buffer = buffer.from(str, 'utf-8');
+  return new Uint8Array(encoded.buffer, encoded.byteOffset, encoded.length);
 }
 
 function generateRandomBytes(len: number): Uint8Array {

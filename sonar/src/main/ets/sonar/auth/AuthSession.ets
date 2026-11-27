@@ -27,7 +27,11 @@ export class AuthSession {
   static async bootstrap(): Promise<void> {
     return AuthSession.enqueueTransition(async (): Promise<void> => {
       AuthSession.publishSnapshot('booting');
-      await AuthStore.getInstance().ensureReady();
+      try {
+        await AuthStore.getInstance().ensureReady();
+      } catch (err) {
+        Logger.warn('AuthSession', `load credentials failed: ${(err as Error).message}`);
+      }
       let creds: SavedAuth | null = AuthStore.getInstance().getCredentials();
       if (creds === null) {
         await AuthSession.exitAuthenticated();
@@ -42,8 +46,9 @@ export class AuthSession {
     });
   }
 
-  static async signIn(auth: SavedAuth): Promise<void> {
+  static async signIn(auth: SavedAuth, password: string): Promise<void> {
     return AuthSession.enqueueTransition(async (): Promise<void> => {
+      await AuthStore.getInstance().save(auth, password);
       // 账号切换前置清理：拒绝复用旧账号的 in-flight scrobble/nowPlaying Promise，
       // 防止同 songId 在新账号下被旧 Promise 的 endpoint/凭据上下文"劫持"导致跨账号污染。
       SubsonicApi.clearInFlightMaps();
@@ -64,8 +69,12 @@ export class AuthSession {
 
   static async invalidateIfAuthError(err: Error): Promise<boolean> {
     if (err instanceof SubsonicApiError && (err.code === 40 || err.code === 41)) {
-      await AuthSession.signOut();
-      return true;
+      try {
+        await AuthSession.signOut();
+        return true;
+      } catch (signOutError) {
+        Logger.warn('AuthSession', `clear expired session failed: ${(signOutError as Error).message}`);
+      }
     }
     return false;
   }

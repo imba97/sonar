@@ -1,6 +1,7 @@
 import { AuthSession } from '../auth/AuthSession';
 import { CoverCacheStore } from '../cache/CoverCacheStore';
 import { SongCacheStore } from '../cache/SongCacheStore';
+import { ToastUtil } from '../common/ToastUtil';
 import { DangerButton } from '../components/buttons/DangerButton';
 import { OuterScreenPreviewEntry } from '../components/debug/OuterScreenPreviewEntry';
 import { CardContainer } from '../components/layout/CardContainer';
@@ -32,8 +33,12 @@ export struct ProfilePage {
   }
 
   private async handleLogout(): Promise<void> {
-    await AuthSession.signOut();
-    AppStorage.setOrCreate<number>('rootTabIndex', LOGOUT_DESTINATION_TAB_INDEX);
+    try {
+      await AuthSession.signOut();
+      AppStorage.setOrCreate<number>('rootTabIndex', LOGOUT_DESTINATION_TAB_INDEX);
+    } catch (_err) {
+      ToastUtil.show(this, '退出登录失败，请重试');
+    }
   }
 
   @LocalBuilder

@@ -1,6 +1,4 @@
-export const SONAR_CONFIG_VERSION: number = 1;
-
-export const DEFAULT_CONFIG_PASSWORD: string = 'sonar';
+export const SONAR_CONFIG_VERSION: number = 2;
 
 export interface SonarConfigPayload {
   v: number;

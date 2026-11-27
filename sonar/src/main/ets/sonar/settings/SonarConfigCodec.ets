@@ -2,7 +2,6 @@ import { util } from '@kit.ArkTS';
 import { RememberedLoginInfo } from '../auth/AuthStore';
 import { ConfigCryptoUtil, ConfigEncryptedBlob } from '../crypto/ConfigCryptoUtil';
 import {
-  DEFAULT_CONFIG_PASSWORD,
   SONAR_CONFIG_VERSION,
   SonarConfigEnvelope,
   SonarConfigPayload
@@ -16,12 +15,14 @@ export class ConfigCodecError extends Error {
 }
 
 export class SonarConfigCodec {
-  static resolvePassword(input?: string): string {
-    const trimmed = (input ?? '').trim();
-    return trimmed.length > 0 ? trimmed : DEFAULT_CONFIG_PASSWORD;
+  private static requirePassword(password: string): void {
+    if (password.trim().length === 0) {
+      throw new ConfigCodecError('请输入配置密码');
+    }
   }
 
-  static async exportConfig(info: RememberedLoginInfo, password?: string): Promise<string> {
+  static async exportConfig(info: RememberedLoginInfo, password: string): Promise<string> {
+    SonarConfigCodec.requirePassword(password);
     const payload: SonarConfigPayload = {
       v: SONAR_CONFIG_VERSION,
       remoteServerUrl: info.remoteServerUrl,
@@ -29,12 +30,12 @@ export class SonarConfigCodec {
       username: info.username,
       password: info.password
     };
+    SonarConfigCodec.validatePayload(payload);
     const plainJson = JSON.stringify(payload);
     const plainBytes = ConfigCryptoUtil.utf8ToBytes(plainJson);
-    const resolvedPassword = SonarConfigCodec.resolvePassword(password);
     let encrypted: ConfigEncryptedBlob;
     try {
-      encrypted = await ConfigCryptoUtil.encrypt(plainBytes, resolvedPassword);
+      encrypted = await ConfigCryptoUtil.encrypt(plainBytes, password);
     } catch (err) {
       throw new ConfigCodecError(`加密失败: ${(err as Error).message}`);
     }
@@ -50,11 +51,12 @@ export class SonarConfigCodec {
     return base64Helper.encodeToStringSync(ConfigCryptoUtil.utf8ToBytes(envelopeJson));
   }
 
-  static async importConfig(base64Input: string, password?: string): Promise<SonarConfigPayload> {
+  static async importConfig(base64Input: string, password: string): Promise<SonarConfigPayload> {
     const trimmed = base64Input.trim();
     if (trimmed.length === 0) {
       throw new ConfigCodecError('配置内容为空');
     }
+    SonarConfigCodec.requirePassword(password);
     const base64Helper = new util.Base64Helper();
     let envelopeJson: string;
     try {
@@ -69,7 +71,7 @@ export class SonarConfigCodec {
     } catch (_err) {
       throw new ConfigCodecError('配置格式损坏');
     }
-    if (envelope.v !== SONAR_CONFIG_VERSION) {
+    if (envelope === null || envelope.v !== SONAR_CONFIG_VERSION) {
       throw new ConfigCodecError('不支持的配置版本');
     }
     if (!envelope.salt || !envelope.iv || !envelope.tag || !envelope.data) {
@@ -87,10 +89,9 @@ export class SonarConfigCodec {
     } catch (_err) {
       throw new ConfigCodecError('配置字段解码失败');
     }
-    const resolvedPassword = SonarConfigCodec.resolvePassword(password);
     let plainBytes: Uint8Array;
     try {
-      plainBytes = await ConfigCryptoUtil.decrypt(cipher, resolvedPassword, salt, iv, tag);
+      plainBytes = await ConfigCryptoUtil.decrypt(cipher, password, salt, iv, tag);
     } catch (_err) {
       throw new ConfigCodecError('密码错误或配置损坏');
     }
@@ -105,20 +106,20 @@ export class SonarConfigCodec {
   }
 
   private static validatePayload(payload: SonarConfigPayload): void {
-    if (payload.v !== SONAR_CONFIG_VERSION) {
+    if (payload === null || payload.v !== SONAR_CONFIG_VERSION) {
       throw new ConfigCodecError('不支持的配置版本');
     }
-    if (!payload.remoteServerUrl || payload.remoteServerUrl.trim().length === 0) {
+    if (typeof payload.remoteServerUrl !== 'string' || payload.remoteServerUrl.trim().length === 0) {
       throw new ConfigCodecError('缺少服务器地址');
     }
-    if (!payload.username || payload.username.trim().length === 0) {
+    if (typeof payload.username !== 'string' || payload.username.trim().length === 0) {
       throw new ConfigCodecError('缺少用户名');
     }
-    if (!payload.password || payload.password.length === 0) {
+    if (typeof payload.password !== 'string' || payload.password.length === 0) {
       throw new ConfigCodecError('缺少密码');
     }
-    if (payload.localServerUrl === undefined || payload.localServerUrl === null) {
-      payload.localServerUrl = '';
+    if (typeof payload.localServerUrl !== 'string') {
+      throw new ConfigCodecError('本地服务器地址格式错误');
     }
   }
 }

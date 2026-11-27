@@ -1,3 +1,12 @@
 {
-  "allowToBackupRestore": false
+  "allowToBackupRestore": true,
+  "includes": [
+    "/data/storage/el2/base/preferences/sonar_music_tab",
+    "/data/storage/el2/base/preferences/sonar_song_cache",
+    "/data/storage/el2/base/preferences/sonar_cover_cache",
+    "/data/storage/el2/base/haps/sonar/preferences/sonar_music_tab",
+    "/data/storage/el2/base/haps/sonar/preferences/sonar_song_cache",
+    "/data/storage/el2/base/haps/sonar/preferences/sonar_cover_cache"
+  ],
+  "fullBackupOnly": false
 }

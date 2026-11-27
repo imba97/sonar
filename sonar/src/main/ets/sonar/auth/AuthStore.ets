@@ -1,19 +1,23 @@
 import { common } from '@kit.AbilityKit';
-import { preferences } from '@kit.ArkData';
+import { preferences, relationalStore } from '@kit.ArkData';
 import { Logger } from '../common/Logger';
 
-const STORE_NAME: string = 'sonar_auth';
-const KEY_SERVER_URL: string = 'server_url';
-const KEY_REMOTE_SERVER_URL: string = 'remote_server_url';
-const KEY_LOCAL_SERVER_URL: string = 'local_server_url';
-const KEY_ACTIVE_ENDPOINT: string = 'active_endpoint';
-const KEY_USERNAME: string = 'username';
-const KEY_SALT: string = 'salt';
-const KEY_TOKEN: string = 'token';
-const KEY_LAST_REMOTE_SERVER_URL: string = 'last_remote_server_url';
-const KEY_LAST_LOCAL_SERVER_URL: string = 'last_local_server_url';
-const KEY_LAST_USERNAME: string = 'last_username';
-const KEY_LAST_PASSWORD: string = 'last_password';
+const LEGACY_STORE_NAME: string = 'sonar_auth';
+const AUTH_DATABASE: relationalStore.StoreConfig = {
+  name: 'sonar_credentials.db',
+  securityLevel: relationalStore.SecurityLevel.S4,
+  encrypt: true
+};
+const CREATE_CREDENTIALS: string = `CREATE TABLE IF NOT EXISTS credentials (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  remote_url TEXT NOT NULL,
+  local_url TEXT NOT NULL,
+  active_endpoint TEXT NOT NULL,
+  username TEXT NOT NULL,
+  password TEXT NOT NULL,
+  salt TEXT NOT NULL,
+  token TEXT NOT NULL
+)`;
 
 export type EndpointType = 'remote' | 'local';
 
@@ -35,260 +39,129 @@ export interface RememberedLoginInfo {
 }
 
 export class AuthStore {
-  private static instance: AuthStore | null = null;
-  private store: preferences.Preferences | null = null;
-  private cachedAuth: SavedAuth | null = null;
+  private static readonly instance: AuthStore = new AuthStore();
+
+  private db: relationalStore.RdbStore | null = null;
   private context: common.UIAbilityContext | null = null;
+  private initTask: Promise<void> | null = null;
+  private cachedAuth: SavedAuth | null = null;
 
   private constructor() {
   }
 
+  static getInstance(): AuthStore {
+    return AuthStore.instance;
+  }
+
   static resolveEndpointUrl(auth: SavedAuth, endpoint: EndpointType): string {
-    if (endpoint === 'local' && auth.localServerUrl !== undefined && auth.localServerUrl.length > 0) {
+    if (endpoint === 'local' && auth.localServerUrl) {
       return auth.localServerUrl;
     }
     return auth.remoteServerUrl;
   }
 
-  static getInstance(): AuthStore {
-    if (AuthStore.instance === null) {
-      AuthStore.instance = new AuthStore();
-    }
-    return AuthStore.instance;
-  }
-
   async init(context: common.UIAbilityContext): Promise<void> {
     this.context = context;
-    if (this.store !== null) {
-      return;
-    }
-    try {
-      this.store = await preferences.getPreferences(context, { name: STORE_NAME });
-      await this.reload();
-    } catch (err) {
-      Logger.error('AuthStore', `init failed: ${(err as Error).message}`);
-    }
+    await this.ensureReady();
   }
 
   async ensureReady(): Promise<void> {
-    if (this.store !== null) {
+    if (this.db !== null || this.context === null) {
       return;
     }
-    if (this.context === null) {
-      Logger.warn('AuthStore', 'ensureReady skipped: missing UIAbilityContext');
+    if (this.initTask !== null) {
+      await this.initTask;
       return;
     }
-    await this.init(this.context);
+    this.initTask = this.open(this.context);
+    try {
+      await this.initTask;
+    } finally {
+      this.initTask = null;
+    }
   }
 
-  private async reload(): Promise<void> {
-    if (this.store === null) {
-      return;
-    }
+  private async open(context: common.UIAbilityContext): Promise<void> {
     try {
-      const remoteServerUrlNew: string = (await this.store.get(KEY_REMOTE_SERVER_URL, '')) as string;
-      const legacyServerUrl: string = (await this.store.get(KEY_SERVER_URL, '')) as string;
-      const remoteServerUrl: string = remoteServerUrlNew.length > 0 ? remoteServerUrlNew : legacyServerUrl;
-      const localServerUrlRaw: string = (await this.store.get(KEY_LOCAL_SERVER_URL, '')) as string;
-      const activeEndpointRaw: string = (await this.store.get(KEY_ACTIVE_ENDPOINT, 'remote')) as string;
-      const activeEndpoint: EndpointType = activeEndpointRaw === 'local' ? 'local' : 'remote';
-      const username: string = (await this.store.get(KEY_USERNAME, '')) as string;
-      const salt: string = (await this.store.get(KEY_SALT, '')) as string;
-      const token: string = (await this.store.get(KEY_TOKEN, '')) as string;
-      if (remoteServerUrl && username && salt && token) {
-        const localServerUrl: string | undefined =
-          localServerUrlRaw.length > 0 ? localServerUrlRaw : undefined;
-        this.cachedAuth = {
-          remoteServerUrl,
-          localServerUrl,
-          activeEndpoint,
-          username,
-          salt,
-          token,
-          authMode: 'subsonicToken'
-        };
-        if (this.cachedAuth.activeEndpoint === 'local' &&
-          (this.cachedAuth.localServerUrl === undefined || this.cachedAuth.localServerUrl.length === 0)) {
-          this.cachedAuth.activeEndpoint = 'remote';
+      // Purge the previous plaintext store before loading the new credentials.
+      await preferences.deletePreferences(context, { name: LEGACY_STORE_NAME });
+      const db: relationalStore.RdbStore = await relationalStore.getRdbStore(context, AUTH_DATABASE);
+      await db.executeSql(CREATE_CREDENTIALS);
+      const result: relationalStore.ResultSet = await db.querySql(
+        "SELECT remote_url, local_url, active_endpoint, username, salt, token " +
+        "FROM credentials WHERE id = 1 AND token <> ''");
+      let auth: SavedAuth | null = null;
+      try {
+        if (result.goToFirstRow()) {
+          const localUrl: string = result.getString(1);
+          auth = {
+            remoteServerUrl: result.getString(0),
+            localServerUrl: localUrl.length > 0 ? localUrl : undefined,
+            activeEndpoint: localUrl.length > 0 && result.getString(2) === 'local' ? 'local' : 'remote',
+            username: result.getString(3),
+            salt: result.getString(4),
+            token: result.getString(5),
+            authMode: 'subsonicToken'
+          };
         }
-      } else {
-        this.cachedAuth = null;
+      } finally {
+        result.close();
       }
+      this.db = db;
+      this.cachedAuth = auth;
     } catch (err) {
-      Logger.warn('AuthStore', `reload failed: ${(err as Error).message}`);
-      this.cachedAuth = null;
+      throw new Error(`登录存储初始化失败: ${(err as Error).message}`);
     }
   }
 
-  async save(auth: SavedAuth): Promise<void> {
+  async save(auth: SavedAuth, password: string): Promise<void> {
     await this.ensureReady();
-    if (this.store === null) {
-      throw new Error('AuthStore not ready');
+    if (this.db === null) {
+      throw new Error('登录存储未就绪');
     }
     try {
-      await this.store.put(KEY_SERVER_URL, auth.remoteServerUrl);
-      await this.store.put(KEY_REMOTE_SERVER_URL, auth.remoteServerUrl);
-      await this.store.put(KEY_LOCAL_SERVER_URL, auth.localServerUrl ?? '');
-      await this.store.put(KEY_ACTIVE_ENDPOINT, auth.activeEndpoint);
-      await this.store.put(KEY_USERNAME, auth.username);
-      await this.store.put(KEY_SALT, auth.salt);
-      await this.store.put(KEY_TOKEN, auth.token);
-      await this.store.flush();
+      await this.db.executeSql(
+        'INSERT OR REPLACE INTO credentials (id, remote_url, local_url, active_endpoint, username, password, salt, token) ' +
+        'VALUES (1, ?, ?, ?, ?, ?, ?, ?)',
+        [auth.remoteServerUrl, auth.localServerUrl ?? '', auth.activeEndpoint,
+          auth.username, password, auth.salt, auth.token]);
     } catch (err) {
-      throw new Error(`AuthStore save failed: ${(err as Error).message}`);
+      throw new Error(`保存登录信息失败: ${(err as Error).message}`);
     }
-    this.cachedAuth = {
-      remoteServerUrl: auth.remoteServerUrl,
-      localServerUrl: auth.localServerUrl,
-      activeEndpoint: auth.activeEndpoint,
-      username: auth.username,
-      salt: auth.salt,
-      token: auth.token,
-      authMode: auth.authMode ?? 'subsonicToken'
-    };
-  }
-
-  async rememberLoginInfo(info: RememberedLoginInfo): Promise<void> {
-    await this.ensureReady();
-    if (this.store === null) {
-      return;
-    }
-    try {
-      await this.store.put(KEY_LAST_REMOTE_SERVER_URL, info.remoteServerUrl);
-      await this.store.put(KEY_LAST_LOCAL_SERVER_URL, info.localServerUrl);
-      await this.store.put(KEY_LAST_USERNAME, info.username);
-      await this.store.put(KEY_LAST_PASSWORD, info.password);
-      await this.store.flush();
-    } catch (err) {
-      Logger.warn('AuthStore', `rememberLoginInfo failed: ${(err as Error).message}`);
-    }
+    this.cachedAuth = auth;
   }
 
   async getRememberedLoginInfo(): Promise<RememberedLoginInfo> {
-    await this.ensureReady();
-    if (this.store === null) {
-      return {
-        remoteServerUrl: '',
-        localServerUrl: '',
-        username: '',
-        password: ''
-      };
-    }
     try {
-      const remoteServerUrl: string = (await this.store.get(KEY_LAST_REMOTE_SERVER_URL, '')) as string;
-      const localServerUrl: string = (await this.store.get(KEY_LAST_LOCAL_SERVER_URL, '')) as string;
-      const username: string = (await this.store.get(KEY_LAST_USERNAME, '')) as string;
-      const password: string = (await this.store.get(KEY_LAST_PASSWORD, '')) as string;
-      return {
-        remoteServerUrl,
-        localServerUrl,
-        username,
-        password
-      };
-    } catch (err) {
-      Logger.warn('AuthStore', `getRememberedLoginInfo failed: ${(err as Error).message}`);
-      return {
-        remoteServerUrl: '',
-        localServerUrl: '',
-        username: '',
-        password: ''
-      };
-    }
-  }
-
-  /**
-   * BackupExtensionAbility 路径：使用传入的 Context（可以是 BackupExtensionContext、
-   * UIAbilityContext 或其它 common.Context 子类型）独立打开一个 preferences 实例，
-   * 读取 "记住我" 信息。与实例方法不同，这里不修改 this.store / this.context，
-   * 避免 BackupAbility 污染主 Ability 运行时状态。
-   */
-  static async loadRememberedLoginInfoFromContext(context: common.Context): Promise<RememberedLoginInfo> {
-    let store: preferences.Preferences | null = null;
-    try {
-      store = await preferences.getPreferences(context, { name: STORE_NAME });
-      const remoteServerUrl: string = (await store.get(KEY_LAST_REMOTE_SERVER_URL, '')) as string;
-      const localServerUrl: string = (await store.get(KEY_LAST_LOCAL_SERVER_URL, '')) as string;
-      const username: string = (await store.get(KEY_LAST_USERNAME, '')) as string;
-      const password: string = (await store.get(KEY_LAST_PASSWORD, '')) as string;
-      return {
-        remoteServerUrl,
-        localServerUrl,
-        username,
-        password
-      };
-    } catch (err) {
-      Logger.warn('AuthStore', `loadRememberedLoginInfoFromContext failed: ${(err as Error).message}`);
-      return {
-        remoteServerUrl: '',
-        localServerUrl: '',
-        username: '',
-        password: ''
-      };
-    }
-  }
-
-  /**
-   * BackupExtensionAbility 路径：把恢复出的 "记住我" 信息写入独立 preferences 实例，
-   * 主 Ability 启动后 init() 时会自然 reload 到 this.store，因此不必在此直接
-   * 修改主实例缓存。
-   */
-  static async saveRememberedLoginInfoToContext(
-    context: common.Context,
-    info: RememberedLoginInfo
-  ): Promise<void> {
-    try {
-      const store: preferences.Preferences = await preferences.getPreferences(context, { name: STORE_NAME });
-      await store.put(KEY_LAST_REMOTE_SERVER_URL, info.remoteServerUrl);
-      await store.put(KEY_LAST_LOCAL_SERVER_URL, info.localServerUrl);
-      await store.put(KEY_LAST_USERNAME, info.username);
-      await store.put(KEY_LAST_PASSWORD, info.password);
-      await store.flush();
-    } catch (err) {
-      Logger.warn('AuthStore', `saveRememberedLoginInfoToContext failed: ${(err as Error).message}`);
-    }
-  }
-
-  async isLocalUrlPersistedInSession(): Promise<boolean> {
-    await this.ensureReady();
-    if (this.store === null) {
-      return true;
-    }
-    try {
-      const rememberedLocalUrl: string = (await this.store.get(KEY_LAST_LOCAL_SERVER_URL, '')) as string;
-      if (rememberedLocalUrl.trim().length === 0) {
-        return true;
-      }
-      if (this.cachedAuth === null) {
-        return false;
-      }
-      const sessionLocalUrl: string = this.cachedAuth.localServerUrl ?? '';
-      return sessionLocalUrl.trim().length > 0;
-    } catch (err) {
-      Logger.warn('AuthStore', `isLocalUrlPersistedInSession failed: ${(err as Error).message}`);
-      return true;
-    }
-  }
-
-  async clear(keepRememberedLoginInfo: boolean = true): Promise<void> {
-    await this.ensureReady();
-    if (this.store !== null) {
-      try {
-        await this.store.delete(KEY_SERVER_URL);
-        await this.store.delete(KEY_REMOTE_SERVER_URL);
-        await this.store.delete(KEY_LOCAL_SERVER_URL);
-        await this.store.delete(KEY_ACTIVE_ENDPOINT);
-        await this.store.delete(KEY_USERNAME);
-        await this.store.delete(KEY_SALT);
-        await this.store.delete(KEY_TOKEN);
-        if (!keepRememberedLoginInfo) {
-          await this.store.delete(KEY_LAST_REMOTE_SERVER_URL);
-          await this.store.delete(KEY_LAST_LOCAL_SERVER_URL);
-          await this.store.delete(KEY_LAST_USERNAME);
-          await this.store.delete(KEY_LAST_PASSWORD);
+      await this.ensureReady();
+      if (this.db !== null) {
+        const result: relationalStore.ResultSet = await this.db.querySql(
+          'SELECT remote_url, local_url, username, password FROM credentials WHERE id = 1');
+        try {
+          if (result.goToFirstRow()) {
+            return {
+              remoteServerUrl: result.getString(0),
+              localServerUrl: result.getString(1),
+              username: result.getString(2),
+              password: result.getString(3)
+            };
+          }
+        } finally {
+          result.close();
         }
-        await this.store.flush();
+      }
+    } catch (err) {
+      Logger.warn('AuthStore', `read remembered login failed: ${(err as Error).message}`);
+    }
+    return { remoteServerUrl: '', localServerUrl: '', username: '', password: '' };
+  }
+
+  async clear(): Promise<void> {
+    if (this.db !== null) {
+      try {
+        await this.db.executeSql("UPDATE credentials SET salt = '', token = '' WHERE id = 1");
       } catch (err) {
-        Logger.warn('AuthStore', `clear failed: ${(err as Error).message}`);
+        throw new Error(`清除登录会话失败: ${(err as Error).message}`);
       }
     }
     this.cachedAuth = null;
@@ -299,43 +172,28 @@ export class AuthStore {
   }
 
   getActiveEndpoint(): EndpointType {
-    if (this.cachedAuth === null) {
-      return 'remote';
-    }
-    return this.cachedAuth.activeEndpoint;
-  }
-
-  getActiveServerUrl(): string | null {
-    if (this.cachedAuth === null) {
-      return null;
-    }
-    return AuthStore.resolveEndpointUrl(this.cachedAuth, this.cachedAuth.activeEndpoint);
+    return this.cachedAuth?.activeEndpoint ?? 'remote';
   }
 
   hasLocalServerUrl(): boolean {
-    if (this.cachedAuth === null) {
-      return false;
-    }
-    return this.cachedAuth.localServerUrl !== undefined && this.cachedAuth.localServerUrl.length > 0;
+    return (this.cachedAuth?.localServerUrl ?? '').length > 0;
   }
 
   async setActiveEndpoint(endpoint: EndpointType): Promise<void> {
-    if (this.cachedAuth === null) {
+    const auth: SavedAuth | null = this.cachedAuth;
+    if (auth === null || this.db === null) {
       return;
     }
-    let nextEndpoint: EndpointType = endpoint;
-    if (nextEndpoint === 'local' && !this.hasLocalServerUrl()) {
-      nextEndpoint = 'remote';
+    const next: EndpointType = endpoint === 'local' && this.hasLocalServerUrl() ? 'local' : 'remote';
+    if (next === auth.activeEndpoint) {
+      return;
     }
-    this.cachedAuth.activeEndpoint = nextEndpoint;
-    await this.ensureReady();
-    if (this.store !== null) {
-      try {
-        await this.store.put(KEY_ACTIVE_ENDPOINT, nextEndpoint);
-        await this.store.flush();
-      } catch (err) {
-        Logger.warn('AuthStore', `setActiveEndpoint failed: ${(err as Error).message}`);
-      }
+    auth.activeEndpoint = next;
+    try {
+      await this.db.executeSql('UPDATE credentials SET active_endpoint = ? WHERE id = 1 AND salt = ? AND token = ?',
+        [next, auth.salt, auth.token]);
+    } catch (err) {
+      Logger.warn('AuthStore', `save active endpoint failed: ${(err as Error).message}`);
     }
   }
 

@@ -89,21 +89,13 @@ export class LoginViewModel {
         await SubsonicApi.buildLoginAuth(serverUrl, localServerUrl, username, password);
       await EndpointRouter.validateRemoteReachable(loginAuth);
       loginAuth.activeEndpoint = 'remote';
-      const authStore: AuthStore = AuthStore.getInstance();
-      await authStore.save(loginAuth);
-      await authStore.rememberLoginInfo({
-        remoteServerUrl: serverUrl,
-        localServerUrl: localServerUrl ?? '',
-        username,
-        password
-      });
-      await AuthSession.signIn(loginAuth);
+      await AuthSession.signIn(loginAuth, password);
       onSuccess();
     } catch (err) {
       if (err instanceof SubsonicApiError) {
         this.errorMessage = LoginViewModel.describeError(err);
       } else {
-        this.errorMessage = `网络错误: ${(err as Error).message}`;
+        this.errorMessage = `登录失败: ${(err as Error).message}`;
       }
     } finally {
       this.isLoading = false;

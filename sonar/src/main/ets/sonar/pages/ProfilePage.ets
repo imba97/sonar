@@ -79,7 +79,9 @@ export struct ProfilePage {
             .fontSize(16)
             .fontWeight(FontWeight.Medium)
             .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
-          Text(`音乐 ${SongCacheStore.formatBytes(this.songCacheUsedBytes)} · 封面 ${CoverCacheStore.formatBytes(this.coverCacheUsedBytes)}`)
+          Text(this.isLoggedIn ?
+            `音乐 ${SongCacheStore.formatBytes(this.songCacheUsedBytes)} · 封面 ${CoverCacheStore.formatBytes(this.coverCacheUsedBytes)}` :
+            '管理自动缓存和容量上限')
             .fontSize(12)
             .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
         }

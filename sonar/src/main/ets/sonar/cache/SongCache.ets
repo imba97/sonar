@@ -17,12 +17,9 @@ export class SongCache {
     SongCache.context = context;
   }
 
-  static async init(): Promise<void> {
+  private static async initSettings(): Promise<void> {
     if (SongCache.context !== null) {
-      const settings: SongCacheSettingsStore = SongCacheSettingsStore.getInstance();
-      await settings.init(SongCache.context);
-      SongCacheStore.publishLimitGb(settings.getLimitGb());
-      SongCacheStore.publishAutoCacheMode(settings.getAutoCacheMode());
+      await SongCacheSettingsStore.getInstance().init(SongCache.context);
     }
   }
 
@@ -31,7 +28,7 @@ export class SongCache {
       return;
     }
     await SongCache.release();
-    await SongCache.init();
+    await SongCache.initSettings();
     if (scope.isCurrent()) {
       const session: SongCacheSession = new SongCacheSession(scope);
       SongCache.session = session;

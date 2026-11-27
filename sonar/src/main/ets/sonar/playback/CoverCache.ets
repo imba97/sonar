@@ -28,12 +28,9 @@ export class CoverCache {
     CoverCache.context = context;
   }
 
-  static async init(): Promise<void> {
+  private static async initSettings(): Promise<void> {
     if (CoverCache.context !== null) {
-      const settings: CoverCacheSettingsStore = CoverCacheSettingsStore.getInstance();
-      await settings.init(CoverCache.context);
-      CoverCacheStore.publishLimitGb(settings.getLimitGb());
-      CoverCacheStore.publishAutoCacheMode(settings.getAutoCacheMode());
+      await CoverCacheSettingsStore.getInstance().init(CoverCache.context);
     }
   }
 
@@ -42,7 +39,7 @@ export class CoverCache {
       return;
     }
     await CoverCache.releaseAll();
-    await CoverCache.init();
+    await CoverCache.initSettings();
     if (scope.isCurrent()) {
       const session: CoverCacheSession = new CoverCacheSession(scope);
       CoverCache.session = session;

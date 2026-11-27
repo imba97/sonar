@@ -32,20 +32,12 @@ export class CoverCacheSettingsStore {
     return CoverCacheSettingsStore.instance;
   }
 
-  async init(context: common.UIAbilityContext): Promise<void> {
-    await this.prefs.init(context);
-  }
-
-  async ensureReady(): Promise<void> {
-    await this.prefs.ensureReady();
+  init(context: common.UIAbilityContext): Promise<boolean> {
+    return this.prefs.init(context);
   }
 
   getAutoCacheMode(): AutoCacheMode {
     return this.prefs.getAutoCacheMode();
-  }
-
-  getLimitGb(): CacheLimitGb {
-    return this.prefs.getLimitGb();
   }
 
   getLimitBytes(): number {

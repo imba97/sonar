@@ -16,7 +16,7 @@ export interface CacheSettingsPublishHooks {
 export class CacheSettingsPreferences {
   private store: preferences.Preferences | null = null;
   private context: common.UIAbilityContext | null = null;
-  private loadTask: Promise<void> | null = null;
+  private loadTask: Promise<boolean> | null = null;
   private writes: Promise<void> = Promise.resolve();
   private autoCacheMode: AutoCacheMode = 'wifi_only';
   private limitGb: CacheLimitGb = 2;
@@ -30,48 +30,48 @@ export class CacheSettingsPreferences {
     this.hooks = hooks;
   }
 
-  async init(context: common.UIAbilityContext): Promise<void> {
+  init(context: common.UIAbilityContext): Promise<boolean> {
     this.context = context;
-    await this.ensureReady();
+    return this.ensureReady();
   }
 
-  async ensureReady(): Promise<void> {
-    if (this.store !== null || this.context === null) {
-      return;
+  private async ensureReady(): Promise<boolean> {
+    if (this.store !== null) {
+      return true;
     }
     if (this.loadTask !== null) {
-      await this.loadTask;
-      return;
+      return await this.loadTask;
+    }
+    if (this.context === null) {
+      return false;
     }
     this.loadTask = this.open(this.context);
     try {
-      await this.loadTask;
+      return await this.loadTask;
     } finally {
       this.loadTask = null;
     }
   }
 
-  private async open(context: common.UIAbilityContext): Promise<void> {
+  private async open(context: common.UIAbilityContext): Promise<boolean> {
     try {
       const store: preferences.Preferences = await preferences.getPreferences(context, { name: this.storeName });
       const mode: string = (await store.get(MODE_KEY, 'wifi_only')) as string;
       const limit: number = (await store.get(LIMIT_KEY, 2)) as number;
       this.autoCacheMode = CacheAutoModeUtil.normalizeMode(mode);
       this.limitGb = CacheAutoModeUtil.normalizeLimitGb(limit);
-      this.store = store;
       this.hooks.publishLimitGb(this.limitGb);
       this.hooks.publishAutoCacheMode(this.autoCacheMode);
+      this.store = store;
+      return true;
     } catch (err) {
       Logger.warn(this.logTag, `init failed: ${(err as Error).message}`);
+      return false;
     }
   }
 
   getAutoCacheMode(): AutoCacheMode {
     return this.autoCacheMode;
-  }
-
-  getLimitGb(): CacheLimitGb {
-    return this.limitGb;
   }
 
   getLimitBytes(): number {

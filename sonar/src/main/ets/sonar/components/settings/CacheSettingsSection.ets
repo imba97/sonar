@@ -2,12 +2,16 @@ import { SongCacheStore } from '../../cache/SongCacheStore';
 import { AutoCacheMode, CacheLimitGb } from '../../cache/SongCacheTypes';
 import { ToastUtil } from '../../common/ToastUtil';
 import { UiTokens } from '../../ui/tokens/UiTokens';
+import { ErrorState } from '../feedback/ErrorState';
+import { LoadingState } from '../feedback/LoadingState';
 import { CardContainer } from '../layout/CardContainer';
 
 const CACHE_MODES: AutoCacheMode[] = ['off', 'always', 'wifi_only'];
 const CACHE_LIMITS: CacheLimitGb[] = [1, 2, 5, 10];
 const MODE_OPTIONS: SelectOption[] = [{ value: '关闭' }, { value: '开启' }, { value: '仅在 WiFi 下开启' }];
 const LIMIT_OPTIONS: SelectOption[] = CACHE_LIMITS.map((limit: CacheLimitGb): SelectOption => ({ value: `${limit} GB` }));
+
+export type CacheSettingsLoadState = 'loading' | 'ready' | 'error';
 
 interface CacheRowLabel {
   title: string;
@@ -22,6 +26,9 @@ export struct CacheSettingsSection {
   @Prop @Watch('syncMode') mode: AutoCacheMode = 'wifi_only';
   @Prop @Watch('syncLimit') limitGb: CacheLimitGb = 2;
   @Prop usedBytes: number = 0;
+  @Prop showUsage: boolean = false;
+  @Prop loadState: CacheSettingsLoadState = 'loading';
+  onRetryLoad: () => void = () => {};
   onSaveMode: (mode: AutoCacheMode) => Promise<void> = async (_mode: AutoCacheMode): Promise<void> => {};
   onSaveLimit: (limit: CacheLimitGb) => Promise<void> = async (_limit: CacheLimitGb): Promise<void> => {};
 
@@ -92,6 +99,47 @@ export struct CacheSettingsSection {
     .layoutWeight(1)
   }
 
+  @LocalBuilder
+  private buildControls() {
+    Column({ space: 16 }) {
+      Row() {
+        this.rowLabel({ title: this.modeTitle, description: this.modeDescription })
+        Select(MODE_OPTIONS)
+          .selected($$this.modeIndex)
+          .value($$this.modeLabel)
+          .font({ size: 14 })
+          .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
+          .selectedOptionFont({ size: 14, weight: FontWeight.Medium })
+          .optionFont({ size: 14 })
+          .enabled(!this.savingMode)
+          .onSelect((index: number) => { void this.saveMode(index); })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Row() {
+        this.rowLabel({
+          title: '缓存上限',
+          description: this.showUsage ? `已用 ${SongCacheStore.formatBytes(this.usedBytes)} / ${this.limitGb} GB` :
+            '登录后查看当前账号用量'
+        })
+        Select(LIMIT_OPTIONS)
+          .selected($$this.limitIndex)
+          .value($$this.limitLabel)
+          .font({ size: 14 })
+          .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
+          .selectedOptionFont({ size: 14, weight: FontWeight.Medium })
+          .optionFont({ size: 14 })
+          .enabled(!this.savingLimit)
+          .onSelect((index: number) => { void this.saveLimit(index); })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
   build() {
     Column({ space: UiTokens.SECTION_GAP }) {
       Text(this.title)
@@ -102,42 +150,18 @@ export struct CacheSettingsSection {
         .alignSelf(ItemAlign.Start)
 
       CardContainer() {
-        Column({ space: 16 }) {
-          Row() {
-            this.rowLabel({ title: this.modeTitle, description: this.modeDescription })
-            Select(MODE_OPTIONS)
-              .selected($$this.modeIndex)
-              .value($$this.modeLabel)
-              .font({ size: 14 })
-              .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
-              .selectedOptionFont({ size: 14, weight: FontWeight.Medium })
-              .optionFont({ size: 14 })
-              .enabled(!this.savingMode)
-              .onSelect((index: number) => { void this.saveMode(index); })
+        if (this.loadState === 'ready') {
+          this.buildControls()
+        } else {
+          Stack() {
+            if (this.loadState === 'loading') {
+              LoadingState({ message: '正在读取缓存设置…' })
+            } else {
+              ErrorState({ message: '缓存设置读取失败', onRetryPress: () => this.onRetryLoad() })
+            }
           }
           .width('100%')
-          .alignItems(VerticalAlign.Center)
-
-          Row() {
-            this.rowLabel({
-              title: '缓存上限',
-              description: `已用 ${SongCacheStore.formatBytes(this.usedBytes)} / ${this.limitGb} GB`
-            })
-            Select(LIMIT_OPTIONS)
-              .selected($$this.limitIndex)
-              .value($$this.limitLabel)
-              .font({ size: 14 })
-              .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
-              .selectedOptionFont({ size: 14, weight: FontWeight.Medium })
-              .optionFont({ size: 14 })
-              .enabled(!this.savingLimit)
-              .onSelect((index: number) => { void this.saveLimit(index); })
-          }
-          .width('100%')
-          .alignItems(VerticalAlign.Center)
         }
-        .width('100%')
-        .alignItems(HorizontalAlign.Start)
       }
     }
     .width('100%')

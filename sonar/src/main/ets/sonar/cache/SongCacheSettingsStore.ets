@@ -33,12 +33,8 @@ export class SongCacheSettingsStore {
     return SongCacheSettingsStore.instance;
   }
 
-  async init(context: common.UIAbilityContext): Promise<void> {
-    await this.prefs.init(context);
-  }
-
-  async ensureReady(): Promise<void> {
-    await this.prefs.ensureReady();
+  init(context: common.UIAbilityContext): Promise<boolean> {
+    return this.prefs.init(context);
   }
 
   getAutoCacheMode(): AutoCacheMode {
@@ -48,10 +44,6 @@ export class SongCacheSettingsStore {
   subscribeAutoCacheMode(listener: () => void): () => void {
     this.modeListeners.add(listener);
     return (): void => { this.modeListeners.delete(listener); };
-  }
-
-  getLimitGb(): CacheLimitGb {
-    return this.prefs.getLimitGb();
   }
 
   getLimitBytes(): number {

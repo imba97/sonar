@@ -160,14 +160,15 @@ export class PlaybackQueue {
     return this.index + 1 < this.length ? this.index + 1 : this.index - 1;
   }
 
-  setMode(mode: PlaybackMode): PlaybackMode {
-    if (this.mode !== mode) {
-      this.mode = mode;
-      this.resetOrder();
-      this.scheduleSave();
-      this.onChanged?.();
+  setMode(mode: PlaybackMode): boolean {
+    if (this.mode === mode) {
+      return false;
     }
-    return this.mode;
+    this.mode = mode;
+    this.resetOrder();
+    this.scheduleSave();
+    this.onChanged?.();
+    return true;
   }
 
   next(manual: boolean): PlaybackNavResult {

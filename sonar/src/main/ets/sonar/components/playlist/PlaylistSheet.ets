@@ -1,4 +1,5 @@
 import { PlaylistListView } from './PlaylistListView';
+import { ToastUtil } from '../../common/ToastUtil';
 import { PlaybackMode, PlaybackPhase, PlaybackSnapshot } from '../../playback/PlaybackSnapshot';
 import { PlaylistSnapshot } from '../../playback/PlaylistSnapshot';
 import { PlaybackService } from '../../playback/PlaybackService';
@@ -42,7 +43,9 @@ export struct PlaylistSheet {
       items.push({
         value: labelOfMode(mode),
         action: (): void => {
-          PlaybackService.setPlaybackMode(mode);
+          void PlaybackService.setPlaybackMode(mode).catch((): void => {
+            ToastUtil.show(this, '切换播放模式失败，请重试');
+          });
         }
       });
     }

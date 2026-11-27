@@ -110,8 +110,8 @@ export class PlaybackService {
     await PlaybackService.session?.removePlaylistEntry(entryId);
   }
 
-  static setPlaybackMode(mode: PlaybackMode): PlaybackMode {
-    return PlaybackService.session?.setPlaybackMode(mode) ?? 'listLoop';
+  static async setPlaybackMode(mode: PlaybackMode): Promise<void> {
+    await PlaybackService.session?.setPlaybackMode(mode);
   }
 
   static async toggle(): Promise<void> {

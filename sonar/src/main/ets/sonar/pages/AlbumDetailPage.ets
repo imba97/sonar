@@ -75,9 +75,6 @@ export struct AlbumDetailPage {
     try {
       const coverArt: string = this.vm.album.coverArt ?? '';
       await PlaybackService.playQueue(this.vm.songs, 0, coverArt);
-      if (this.belongsToActiveAccount(this.route)) {
-        PlaybackService.setPlaybackMode('listLoop');
-      }
     } catch (err) {
       const message: string = (err as Error).message;
       this.showToast(message.length > 0 ? message : '播放专辑失败');

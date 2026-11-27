@@ -130,7 +130,7 @@ export class PlaybackSession {
         if (loaded.song.length === 0) {
           throw new Error('EMPTY_ALBUM');
         }
-        await this.replaceAndPlay(loaded.song, 0, album.coverArt ?? loaded.coverArt ?? '', 'listLoop');
+        await this.replaceAndPlay(loaded.song, 0, album.coverArt ?? loaded.coverArt ?? '');
       }));
   }
 
@@ -202,10 +202,12 @@ export class PlaybackSession {
     return this.commands.run((): Promise<void> => this.engine.seek(positionMs, generation));
   }
 
-  setPlaybackMode(mode: PlaybackMode): PlaybackMode {
-    const result: PlaybackMode = this.queue.setMode(mode);
-    this.presentation.publish();
-    return result;
+  setPlaybackMode(mode: PlaybackMode): Promise<void> {
+    return this.commands.run(async (): Promise<void> => {
+      if (this.queue.setMode(mode)) {
+        this.presentation.publish();
+      }
+    });
   }
 
   private play(): Promise<void> {
@@ -226,16 +228,13 @@ export class PlaybackSession {
     }
   }
 
-  private async replaceAndPlay(songs: Song[], index: number, coverArtId: string, mode?: PlaybackMode): Promise<void> {
+  private async replaceAndPlay(songs: Song[], index: number, coverArtId: string): Promise<void> {
     if (songs.length === 0 || !this.isUsable()) {
       return;
     }
     const safe: number = Number.isInteger(index) && index >= 0 && index < songs.length ? index : 0;
     await this.engine.prepare(buildNowPlayingTrack(songs[safe], coverArtId));
     if (this.isUsable()) {
-      if (mode !== undefined) {
-        this.queue.setMode(mode);
-      }
       this.queue.replace(songs, safe, coverArtId);
       await this.engine.startSelected();
     }

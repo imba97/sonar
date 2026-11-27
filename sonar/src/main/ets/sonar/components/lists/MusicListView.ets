@@ -1,4 +1,5 @@
 import { Song } from '../../api/SubsonicTypes';
+import { ToastUtil } from '../../common/ToastUtil';
 import { PlaybackService } from '../../playback/PlaybackService';
 import { BarToneSampler } from '../../ui/color/BarToneSampler';
 import { UiTokens } from '../../ui/tokens/UiTokens';
@@ -41,8 +42,8 @@ export struct MusicListView {
   }
 
   private playAt(index: number): void {
-    void PlaybackService.playQueue(this.dataSource.items, index, this.albumCoverArtId).then(() => {
-      PlaybackService.setPlaybackMode('listLoop');
+    void PlaybackService.playQueue(this.dataSource.items, index, this.albumCoverArtId).catch((): void => {
+      ToastUtil.show(this, '播放失败，请重试');
     });
   }
 

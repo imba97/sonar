@@ -15,6 +15,7 @@ import { CoverDecodePriority, CoverDecodeScheduler } from './CoverDecodeSchedule
 const DISK_IMAGE_SIZE: number = 480;
 const MIN_COMPLETE_BYTES: number = 1024;
 const MAX_MEMORY_ENTRIES: number = 32;
+const COVER_DOWNLOAD_CONCURRENCY: number = 3;
 
 export class CoverCacheSession {
   static revision: number = 0;
@@ -22,7 +23,7 @@ export class CoverCacheSession {
   private readonly disk: MediaCacheDisk;
   private readonly loading: Promise<void>;
   private readonly token: CancelToken = new CancelToken();
-  private readonly queue: CacheDownloadQueue = new CacheDownloadQueue();
+  private readonly queue: CacheDownloadQueue = new CacheDownloadQueue(COVER_DOWNLOAD_CONCURRENCY);
   private readonly pixels: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
   private readonly downloads: Map<string, Promise<void>> = new Map<string, Promise<void>>();
   private readonly pixelLoads: Map<string, Promise<image.PixelMap | null>> =
@@ -55,15 +56,18 @@ export class CoverCacheSession {
     return this.disk.resolve(id, true);
   }
 
-  enqueue(id: string): void {
-    if (this.disk.resolve(id, false) !== null || this.downloads.has(id) || !this.queue.enqueue(id)) {
-      return;
+  enqueue(id: string): boolean {
+    if (this.disk.resolve(id, false) !== null) {
+      return false;
     }
-    void this.queue.process(async (next: string): Promise<void> => {
-      if (this.isReady()) {
-        await this.ensureDownloaded(next);
-      }
-    });
+    if (!this.downloads.has(id) && this.queue.enqueue(id)) {
+      void this.queue.process(async (next: string): Promise<void> => {
+        if (this.isReady()) {
+          await this.ensureDownloaded(next);
+        }
+      });
+    }
+    return true;
   }
 
   pin(id: string): void {
@@ -110,7 +114,7 @@ export class CoverCacheSession {
     if (removed.length > 0) {
       await this.disk.flush();
     }
-    this.publishUsage(removed.length > 0);
+    this.publishUsage(removed);
   }
 
   async release(): Promise<void> {
@@ -151,7 +155,7 @@ export class CoverCacheSession {
     if (pixel === null) {
       this.disk.remove(id);
       await this.disk.flush();
-      this.publishUsage(true);
+      this.publishUsage([id]);
       return null;
     }
     this.pixels.set(id, pixel);
@@ -182,6 +186,9 @@ export class CoverCacheSession {
       await task;
     } finally {
       this.downloads.delete(id);
+      if (this.isReady()) {
+        CoverCacheStore.publishCover(id);
+      }
     }
   }
 
@@ -199,9 +206,9 @@ export class CoverCacheSession {
     }
     CacheFileUtil.writeBufferAtomic(this.disk.path(name), content);
     this.disk.record(id, name, content.byteLength);
-    this.evict();
+    const removed: string[] = this.evict();
     await this.disk.flush();
-    this.publishUsage(true);
+    this.publishUsage(removed.filter((removedId: string): boolean => removedId !== id));
   }
 
   private evict(): string[] {
@@ -228,11 +235,11 @@ export class CoverCacheSession {
     }
   }
 
-  private publishUsage(changed: boolean): void {
+  private publishUsage(changed: string[]): void {
     if (this.isReady()) {
       CoverCacheStore.publishUsedBytes(this.disk.getUsedBytes());
-      if (changed) {
-        CoverCacheStore.bumpRevision();
+      for (const id of changed) {
+        CoverCacheStore.publishCover(id);
       }
     }
   }

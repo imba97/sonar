@@ -1,9 +1,9 @@
 import { AlbumDetailRouteParam } from '../api/SubsonicTypes';
 import { AlbumDetailViewModel } from '../viewmodel/AlbumDetailViewModel';
-import { CoverDisplayResolver } from '../cache/CoverDisplayResolver';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { MoreMenuIconButton } from '../components/buttons/MoreMenuIconButton';
+import { CachedCoverImage } from '../components/lists/CachedCoverImage';
 import { MusicListView } from '../components/lists/MusicListView';
 import { SecondaryHdsDestination } from '../components/navigation/SecondaryHdsDestination';
 import { UiTokens } from '../ui/tokens/UiTokens';
@@ -15,7 +15,6 @@ import { ImmersivePageOffsets } from '../ui/layout/ImmersivePageOffsets';
 export struct AlbumDetailPage {
   @Consume('appPathStack') appPathStack: NavPathStack;
   @State vm: AlbumDetailViewModel = new AlbumDetailViewModel();
-  @StorageProp('coverCacheRevision') private coverCacheRevision: number = 0;
   @StorageProp('topRectHeight') private topInset: number = 0;
   @StorageProp('bottomRectHeight') private bottomInset: number = 0;
   @State private albumId: string = '';
@@ -105,26 +104,12 @@ export struct AlbumDetailPage {
     this.vm.cancelLoad();
   }
 
-  private coverUrl(_revision: number): string | undefined {
-    return this.vm.coverUrl(this.vm.album?.coverArt);
-  }
-
   @LocalBuilder
   buildAlbumHeader() {
     Column() {
       Stack({ alignContent: Alignment.TopEnd }) {
         if (this.vm.album !== null && this.vm.album.coverArt !== undefined && this.vm.album.coverArt.length > 0) {
-          Image(this.coverUrl(this.coverCacheRevision))
-            .width(180)
-            .height(180)
-            .borderRadius(18)
-            .objectFit(ImageFit.Cover)
-            .alt('#E5E5EA')
-            .onVisibleAreaChange([0.0, 1.0], (visible: boolean, ratio: number) => {
-              if (visible && ratio >= 1.0 && this.vm.album !== null) {
-                CoverDisplayResolver.enqueueWhenVisible(this.vm.album.coverArt);
-              }
-            })
+          CachedCoverImage({ coverArtId: this.vm.album.coverArt, displaySize: 480, tileSize: 180, radius: 18 })
         } else {
           Column() {
             Text('♪')

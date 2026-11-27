@@ -1,10 +1,15 @@
 import { Logger } from '../common/Logger';
 
-/** Set 去重 + FIFO 串行下载队列，SongCache / CoverCache 共用 */
+/** Set 去重 + FIFO 下载队列，默认并发数为 1 */
 export class CacheDownloadQueue {
   private readonly pending: Set<string> = new Set<string>();
   private readonly queue: string[] = [];
+  private readonly concurrency: number;
   private processing: Promise<void> | null = null;
+
+  constructor(concurrency: number = 1) {
+    this.concurrency = concurrency > 1 ? Math.floor(concurrency) : 1;
+  }
 
   contains(id: string): boolean {
     return this.pending.has(id);
@@ -46,20 +51,30 @@ export class CacheDownloadQueue {
   private async drain(handler: (id: string) => Promise<void>): Promise<void> {
     try {
       while (this.queue.length > 0) {
-        const id: string | undefined = this.queue.shift();
-        if (id === undefined || id.length === 0) {
-          continue;
+        const workers: Promise<void>[] = [];
+        const count: number = Math.min(this.queue.length, this.concurrency);
+        for (let index: number = 0; index < count; index++) {
+          workers.push(this.runWorker(handler));
         }
-        this.pending.delete(id);
-        // 单项 handler 抛错不应中断整条队列；吞掉 + warn，继续处理后续项
-        try {
-          await handler(id);
-        } catch (err) {
-          Logger.warn('CacheDownloadQueue', `handler failed id=${id}: ${(err as Error).message}`);
-        }
+        await Promise.all(workers);
       }
     } finally {
       this.processing = null;
+    }
+  }
+
+  private async runWorker(handler: (id: string) => Promise<void>): Promise<void> {
+    while (this.queue.length > 0) {
+      const id: string | undefined = this.queue.shift();
+      if (id === undefined) {
+        return;
+      }
+      this.pending.delete(id);
+      try {
+        await handler(id);
+      } catch (err) {
+        Logger.warn('CacheDownloadQueue', `handler failed id=${id}: ${(err as Error).message}`);
+      }
     }
   }
 }

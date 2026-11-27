@@ -1,6 +1,5 @@
 import { CoverCache } from '../playback/CoverCache';
 
-/** 列表/曲库封面 URL 解析统一入口（不含入队，入队由 UI onVisibleAreaChange 触发） */
 export class CoverDisplayResolver {
   static resolve(coverArt: string | undefined, displaySize: number): string | undefined {
     if (coverArt === undefined || coverArt.length === 0) {
@@ -9,10 +8,14 @@ export class CoverDisplayResolver {
     return CoverCache.resolveDisplayUrl(coverArt, displaySize);
   }
 
-  static enqueueWhenVisible(coverArt: string | undefined): void {
-    if (coverArt === undefined || coverArt.length === 0) {
-      return;
+  static resolveWhenVisible(id: string, displaySize: number): string | undefined {
+    if (id.length === 0) {
+      return undefined;
     }
-    CoverCache.maybeEnqueue(coverArt);
+    const cached: string | undefined = CoverCache.resolveCachedUrl(id);
+    if (cached !== undefined || CoverCache.maybeEnqueue(id)) {
+      return cached;
+    }
+    return CoverCache.resolveRemoteUrl(id, displaySize);
   }
 }

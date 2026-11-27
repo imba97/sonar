@@ -1,34 +1,24 @@
 import { Album } from '../../api/SubsonicTypes';
-import { CoverDisplayResolver } from '../../cache/CoverDisplayResolver';
 import { CardContainer } from '../layout/CardContainer';
 import { AutoMarqueeText } from '../layout/AutoMarqueeText';
 import { UiTokens } from '../../ui/tokens/UiTokens';
+import { BarToneSampler } from '../../ui/color/BarToneSampler';
+import { CachedCoverImage } from './CachedCoverImage';
 
 @Component
 export struct LibraryAlbumCard {
   @Prop album: Album = { id: '', artist: '', artistId: '' };
-  @StorageProp('coverCacheRevision') private coverCacheRevision: number = 0;
   onPlayAll: (album: Album) => void = (_album: Album) => {};
   onAppend: (album: Album) => void = (_album: Album) => {};
-
-  private coverUrl(_revision: number): string | undefined {
-    return CoverDisplayResolver.resolve(this.album.coverArt, 300);
-  }
 
   @Builder
   private buildAlbumCover() {
     Stack({ alignContent: Alignment.TopEnd }) {
       if (this.album.coverArt !== undefined && this.album.coverArt.length > 0) {
-        Image(this.coverUrl(this.coverCacheRevision))
-          .width('100%')
-          .height('100%')
-          .objectFit(ImageFit.Cover)
-          .alt('#E5E5EA')
-          .onVisibleAreaChange([0.0, 1.0], (visible: boolean, ratio: number) => {
-            if (visible && ratio >= 1.0) {
-              CoverDisplayResolver.enqueueWhenVisible(this.album.coverArt);
-            }
-          })
+        CachedCoverImage({
+          coverArtId: this.album.coverArt,
+          onImageReady: (): void => BarToneSampler.request(1)
+        })
       } else {
         Column() {
           Text('♪')

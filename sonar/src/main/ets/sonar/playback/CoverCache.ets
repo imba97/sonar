@@ -80,18 +80,24 @@ export class CoverCache {
     if (id.length === 0) {
       return undefined;
     }
+    return CoverCache.resolveCachedUrl(id) ?? CoverCache.resolveRemoteUrl(id, displaySize);
+  }
+
+  static resolveCachedUrl(id: string): string | undefined {
     const path: string | null = CoverCache.current()?.resolve(id) ?? null;
-    if (path !== null) {
-      return CacheFileUri.fromAbsolutePath(path);
-    }
+    return path === null ? undefined : CacheFileUri.fromAbsolutePath(path);
+  }
+
+  static resolveRemoteUrl(id: string, displaySize: number): string | undefined {
     return AuthContext.getCredentials() === null ? undefined : MediaResourceService.buildCoverDisplayUrl(id, displaySize);
   }
 
-  static maybeEnqueue(id: string): void {
+  static maybeEnqueue(id: string): boolean {
     const mode = CoverCacheSettingsStore.getInstance().getAutoCacheMode();
     if (id.length > 0 && CacheAutoModeUtil.shouldAutoCacheNow(mode)) {
-      CoverCache.current()?.enqueue(id);
+      return CoverCache.current()?.enqueue(id) ?? false;
     }
+    return false;
   }
 
   static pin(id: string): void {

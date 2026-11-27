@@ -1,5 +1,4 @@
 import { AlbumDetailContainer, Song } from '../api/SubsonicTypes';
-import { CoverDisplayResolver } from '../cache/CoverDisplayResolver';
 import { SubsonicApi } from '../network/api/SubsonicApi';
 import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
 
@@ -40,12 +39,5 @@ export class AlbumDetailViewModel {
   cancelLoad(): void {
     this.requests.cancel();
     this.isLoading = false;
-  }
-
-  coverUrl(coverArt: string | undefined): string | undefined {
-    if (coverArt === undefined || coverArt.length === 0) {
-      return undefined;
-    }
-    return CoverDisplayResolver.resolve(coverArt, 480);
   }
 }

@@ -8,6 +8,29 @@ const KEY_REVISION: string = 'coverCacheRevision';
 
 /** 封面缓存用量 AppStorage 单源，UI 通过 @StorageLink 订阅 */
 export class CoverCacheStore {
+  private static readonly listeners: Map<string, Set<() => void>> = new Map();
+
+  static subscribeCover(id: string, listener: () => void): () => void {
+    const subscribers: Set<() => void> = CoverCacheStore.listeners.get(id) ?? new Set();
+    subscribers.add(listener);
+    CoverCacheStore.listeners.set(id, subscribers);
+    return (): void => {
+      subscribers.delete(listener);
+      if (subscribers.size === 0 && CoverCacheStore.listeners.get(id) === subscribers) {
+        CoverCacheStore.listeners.delete(id);
+      }
+    };
+  }
+
+  static publishCover(id: string): void {
+    const subscribers: Set<() => void> | undefined = CoverCacheStore.listeners.get(id);
+    if (subscribers !== undefined) {
+      for (const listener of Array.from(subscribers)) {
+        listener();
+      }
+    }
+  }
+
   static ensureInitialized(): void {
     if (AppStorage.get<number>(KEY_USED_BYTES) === undefined) {
       AppStorage.setOrCreate<number>(KEY_USED_BYTES, 0);

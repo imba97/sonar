@@ -1,13 +1,14 @@
 import { Song } from '../../api/SubsonicTypes';
-import { CoverDisplayResolver } from '../../cache/CoverDisplayResolver';
 import { SongCache } from '../../cache/SongCache';
 import { SongDownloadRequest } from '../../cache/SongCacheTypes';
 import { ToastUtil } from '../../common/ToastUtil';
 import { PlaybackService } from '../../playback/PlaybackService';
 import { PlaybackPhase } from '../../playback/PlaybackSnapshot';
+import { BarToneSampler } from '../../ui/color/BarToneSampler';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { MoreMenuIconButton } from '../buttons/MoreMenuIconButton';
 import { TagButtonMenuItem } from '../buttons/TagButton';
+import { CachedCoverImage } from './CachedCoverImage';
 import { EMPTY_SONG, formatTrackDuration, SongListTitle } from './SongListText';
 
 const MUSIC_LIST_COVER_SIZE: number = 44;
@@ -16,11 +17,6 @@ const MUSIC_LIST_COVER_RADIUS: number = 8;
 @Component
 struct MusicListCoverThumb {
   @Prop coverArtId: string = '';
-  @StorageProp('coverCacheRevision') private coverCacheRevision: number = 0;
-
-  private coverUrl(_revision: number): string {
-    return CoverDisplayResolver.resolve(this.coverArtId, 120) ?? '';
-  }
 
   build() {
     if (this.coverArtId.length === 0) {
@@ -38,18 +34,15 @@ struct MusicListCoverThumb {
       .flexShrink(0)
       .margin({ right: 12 })
     } else {
-      Image(this.coverUrl(this.coverCacheRevision))
-        .width(MUSIC_LIST_COVER_SIZE)
-        .height(MUSIC_LIST_COVER_SIZE)
-        .borderRadius(MUSIC_LIST_COVER_RADIUS)
-        .objectFit(ImageFit.Cover)
+      CachedCoverImage({
+        coverArtId: this.coverArtId,
+        displaySize: 120,
+        tileSize: MUSIC_LIST_COVER_SIZE,
+        radius: MUSIC_LIST_COVER_RADIUS,
+        onImageReady: (): void => BarToneSampler.request(0)
+      })
         .flexShrink(0)
         .margin({ right: 12 })
-        .onVisibleAreaChange([0.0, 1.0], (visible: boolean, ratio: number) => {
-          if (visible && ratio >= 1.0) {
-            CoverDisplayResolver.enqueueWhenVisible(this.coverArtId);
-          }
-        })
     }
   }
 }

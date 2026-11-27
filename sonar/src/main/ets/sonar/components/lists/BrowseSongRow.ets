@@ -63,7 +63,7 @@ export struct BrowseSongRow {
   @StorageProp('playbackPhase') private playbackPhase: PlaybackPhase = 'idle';
   @State private cacheStatus: SongCacheStatus = 'none';
   onPlay: () => void = () => {};
-  onRemoveFromRecent: (songId: string) => void = (_songId: string) => {};
+  onRemoveFromRecent: (song: Song) => void = (_song: Song) => {};
   private subscribedSongId: string = '';
   private unsubscribeCache: (() => void) | null = null;
 
@@ -144,11 +144,13 @@ export struct BrowseSongRow {
       }
     ];
     if (this.showRemoveFromRecent) {
+      const owner: SavedAuth | null = AuthStore.getInstance().getCredentials();
       items.push({
         value: '移除',
         action: (): void => {
-          this.onRemoveFromRecent(song.id);
-          this.showToast(`已从最近播放移除：${song.title}`);
+          if (owner !== null && owner === AuthStore.getInstance().getCredentials()) {
+            this.onRemoveFromRecent(song);
+          }
         }
       });
     }

@@ -1,4 +1,4 @@
-import { MusicListKind } from '../api/SubsonicTypes';
+import { MusicListKind, Song } from '../api/SubsonicTypes';
 import { AuthPhase } from '../auth/AuthSession';
 import { SuccessButton } from '../components/buttons/SuccessButton';
 import {
@@ -44,6 +44,15 @@ export struct MusicPage {
 
   private retryLoad(): void {
     void this.vm.loadCurrentKind();
+  }
+
+  private async removeFromRecent(song: Song): Promise<void> {
+    const result = await this.vm.removeFromRecent(song.id);
+    if (result === 'removed') {
+      ToastUtil.show(this, `已从最近播放移除：${song.title}`);
+    } else if (result === 'failed') {
+      ToastUtil.show(this, '移除失败，请重试');
+    }
   }
 
   private triggerRefreshSpin(): void {
@@ -147,8 +156,8 @@ export struct MusicPage {
         void this.vm.loadMore();
       },
       onRetryLoadMore: (): void => { void this.vm.loadMore(true); },
-      onRemoveFromRecent: (songId: string) => {
-        void this.vm.removeFromRecent(songId);
+      onRemoveFromRecent: (song: Song) => {
+        void this.removeFromRecent(song);
       }
     })
   }

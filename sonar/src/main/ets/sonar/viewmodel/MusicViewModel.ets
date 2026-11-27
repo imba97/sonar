@@ -2,7 +2,7 @@ import { MusicListKind, Song } from '../api/SubsonicTypes';
 import { AuthStore, SavedAuth } from '../auth/AuthStore';
 import { SubsonicApi } from '../network/api/SubsonicApi';
 import { MusicTabSettingsStore } from '../settings/MusicTabSettingsStore';
-import { RecentPlayEntry, RecentPlayHistoryStore } from '../settings/RecentPlayHistoryStore';
+import { RecentPlayEntry, RecentPlayHistoryStore, RecentPlayRemovalResult } from '../settings/RecentPlayHistoryStore';
 import { ListDataSource } from '../ui/layout/ListDataSource';
 import { MusicListPage, MusicListSource } from './MusicListSource';
 import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
@@ -205,11 +205,15 @@ export class MusicViewModel {
     this.songRows.update(songs, appendOnly);
   }
 
-  async removeFromRecent(songId: string): Promise<void> {
+  async removeFromRecent(songId: string): Promise<RecentPlayRemovalResult> {
     const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
-    const removed: boolean = await RecentPlayHistoryStore.getInstance().removeSong(songId);
-    if (removed && auth === AuthStore.getInstance().getCredentials() && this.kind === 'recent' && !this.isSearchMode) {
+    const result: RecentPlayRemovalResult = await RecentPlayHistoryStore.getInstance().removeSong(songId);
+    if (auth !== AuthStore.getInstance().getCredentials()) {
+      return 'skipped';
+    }
+    if (result === 'removed' && this.kind === 'recent' && !this.isSearchMode) {
       await this.loadFirst('');
     }
+    return auth === AuthStore.getInstance().getCredentials() ? result : 'skipped';
   }
 }

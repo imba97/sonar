@@ -28,7 +28,7 @@ export struct MusicListView {
   scroller: Scroller = new Scroller();
   onReachEnd: () => void = () => {};
   onRetryLoadMore: () => void = () => {};
-  onRemoveFromRecent: (songId: string) => void = (_songId: string) => {};
+  onRemoveFromRecent: (song: Song) => void = (_song: Song) => {};
 
   private requestTone(): void {
     BarToneSampler.request(this.toneTabIndex);
@@ -72,9 +72,7 @@ export struct MusicListView {
                   onPlay: () => {
                     this.playAt(index);
                   },
-                  onRemoveFromRecent: (songId: string) => {
-                    this.onRemoveFromRecent(songId);
-                  }
+                  onRemoveFromRecent: this.onRemoveFromRecent
                 })
 
                 if (index < this.songs.length - 1) {

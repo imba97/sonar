@@ -17,6 +17,8 @@ export interface RecentPlayEntry {
   readonly song?: Song;
 }
 
+export type RecentPlayRemovalResult = 'removed' | 'failed' | 'skipped';
+
 /** 按账号保存最近播放及已知的歌曲信息。 */
 export class RecentPlayHistoryStore {
   private static instance: RecentPlayHistoryStore | null = null;
@@ -28,6 +30,7 @@ export class RecentPlayHistoryStore {
   private accountGeneration: number = 0;
   private persistTimerId: number = -1;
   private pendingWrites: Promise<void> = Promise.resolve();
+  private pendingRemoval: Promise<RecentPlayRemovalResult> | null = null;
 
   private constructor() {
   }
@@ -67,8 +70,12 @@ export class RecentPlayHistoryStore {
   async recordPlay(song: Song, playedAtMs: number): Promise<void> {
     const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
     await this.ensureReady();
+    const generation: number = this.accountGeneration;
+    while (this.pendingRemoval !== null && this.isCurrentAccount(auth, generation)) {
+      await this.pendingRemoval;
+    }
     if (song.id.length === 0 || this.loadedAccountKey.length === 0 ||
-      auth !== AuthStore.getInstance().getCredentials()) {
+      !this.isCurrentAccount(auth, generation)) {
       return;
     }
     const rest: RecentPlayEntry[] = this.entries.filter((entry: RecentPlayEntry) => entry.songId !== song.id);
@@ -77,20 +84,30 @@ export class RecentPlayHistoryStore {
     this.schedulePersist();
   }
 
-  async removeSong(songId: string): Promise<boolean> {
+  async removeSong(songId: string): Promise<RecentPlayRemovalResult> {
     const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
     await this.ensureReady();
-    if (songId.length === 0 || this.loadedAccountKey.length === 0 ||
-      auth !== AuthStore.getInstance().getCredentials()) {
-      return false;
+    const generation: number = this.accountGeneration;
+    if (songId.length === 0 || !this.isCurrentAccount(auth, generation)) {
+      return 'skipped';
     }
-    const before: number = this.entries.length;
-    this.entries = this.entries.filter((entry: RecentPlayEntry) => entry.songId !== songId);
-    if (this.entries.length === before) {
-      return false;
+    const store: preferences.Preferences | null = this.store;
+    const accountKey: string = this.loadedAccountKey;
+    if (store === null || accountKey.length === 0) {
+      return 'failed';
     }
-    this.schedulePersist();
-    return true;
+    // 先写入已排队的播放记录，再按顺序处理移除。
+    const removal: Promise<RecentPlayRemovalResult> = this.flushPending().then((): Promise<RecentPlayRemovalResult> =>
+      this.persistRemoval(store, accountKey, auth, generation, songId));
+    this.pendingRemoval = removal;
+    this.pendingWrites = removal.then((): void => {});
+    try {
+      return await removal;
+    } finally {
+      if (this.pendingRemoval === removal) {
+        this.pendingRemoval = null;
+      }
+    }
   }
 
   async snapshot(): Promise<RecentPlayEntry[]> {
@@ -99,12 +116,13 @@ export class RecentPlayHistoryStore {
     if (auth === null || auth !== AuthStore.getInstance().getCredentials()) {
       return [];
     }
-    const before: number = this.entries.length;
-    this.entries = RecentPlayHistoryStore.trimEntries(this.entries, Date.now());
-    if (this.entries.length !== before && this.loadedAccountKey.length > 0) {
+    const retained: RecentPlayEntry[] = RecentPlayHistoryStore.trimEntries(this.entries, Date.now());
+    if (this.pendingRemoval === null && retained.length !== this.entries.length) {
+      this.entries = retained;
       this.schedulePersist();
+      return retained.slice();
     }
-    return this.entries.slice();
+    return retained;
   }
 
   clearMemory(): void {
@@ -125,7 +143,9 @@ export class RecentPlayHistoryStore {
     const accountKey: string = this.loadedAccountKey;
     const entries: RecentPlayEntry[] = this.entries;
     if (store !== null && accountKey.length > 0) {
-      this.pendingWrites = this.pendingWrites.then((): Promise<void> => this.persist(store, accountKey, entries));
+      this.pendingWrites = this.pendingWrites.then(async (): Promise<void> => {
+        await this.persist(store, accountKey, entries);
+      });
     }
     return this.pendingWrites;
   }
@@ -188,13 +208,41 @@ export class RecentPlayHistoryStore {
     }
   }
 
+  private isCurrentAccount(auth: SavedAuth | null, generation: number): boolean {
+    return auth !== null && auth === AuthStore.getInstance().getCredentials() && generation === this.accountGeneration;
+  }
+
+  private async persistRemoval(store: preferences.Preferences, accountKey: string, auth: SavedAuth | null,
+    generation: number, songId: string): Promise<RecentPlayRemovalResult> {
+    if (!this.isCurrentAccount(auth, generation)) {
+      return 'skipped';
+    }
+    const previous: RecentPlayEntry[] = this.entries;
+    const next: RecentPlayEntry[] = previous.filter((entry: RecentPlayEntry) => entry.songId !== songId);
+    if (next.length === previous.length) {
+      return 'skipped';
+    }
+    if (!(await this.persist(store, accountKey, next))) {
+      // flush 失败时，put 的值可能仍留在 Preferences 的内存中。
+      await this.persist(store, accountKey, previous);
+      return this.isCurrentAccount(auth, generation) ? 'failed' : 'skipped';
+    }
+    if (!this.isCurrentAccount(auth, generation)) {
+      return 'skipped';
+    }
+    this.entries = next;
+    return 'removed';
+  }
+
   private async persist(store: preferences.Preferences, accountKey: string,
-    entries: RecentPlayEntry[]): Promise<void> {
+    entries: RecentPlayEntry[]): Promise<boolean> {
     try {
       await store.put(`${KEY_PREFIX}${accountKey}`, JSON.stringify(entries));
       await store.flush();
+      return true;
     } catch (err) {
       Logger.warn('RecentPlayHistoryStore', `persist failed: ${(err as Error).message}`);
+      return false;
     }
   }
 

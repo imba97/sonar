@@ -105,7 +105,7 @@ export class MediaCenter {
 
   private async publishUpdate(snapshot: PlaybackSnapshot, generation: number): Promise<void> {
     const track: NowPlayingTrack | null = snapshot.track;
-    if (track === null) {
+    if (track === null || snapshot.phase === 'idle') {
       await this.hideSession();
       return;
     }

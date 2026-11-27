@@ -124,10 +124,6 @@ export class PlaybackService {
     await PlaybackService.session?.seekTo(positionMs);
   }
 
-  static togglePlaybackMode(): PlaybackMode {
-    return PlaybackService.session?.togglePlaybackMode() ?? 'listLoop';
-  }
-
   static getSnapshot(): PlaybackSnapshot {
     return PlaybackStore.get();
   }

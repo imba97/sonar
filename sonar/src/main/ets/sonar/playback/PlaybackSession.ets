@@ -157,8 +157,12 @@ export class PlaybackSession {
       if (index < 0) {
         return;
       }
-      if (index !== this.queue.currentIndex || !this.engine.hasStream()) {
+      const removingCurrent: boolean = index === this.queue.currentIndex;
+      if (!removingCurrent || !this.engine.hasStream()) {
         this.queue.remove(index);
+        if (removingCurrent) {
+          this.presentation.publish();
+        }
         return;
       }
       const autoPlay: boolean = this.engine.hasPlaybackIntent();
@@ -190,12 +194,6 @@ export class PlaybackSession {
 
   setPlaybackMode(mode: PlaybackMode): PlaybackMode {
     const result: PlaybackMode = this.queue.setMode(mode);
-    this.presentation.publish();
-    return result;
-  }
-
-  togglePlaybackMode(): PlaybackMode {
-    const result: PlaybackMode = this.queue.toggleMode();
     this.presentation.publish();
     return result;
   }

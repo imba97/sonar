@@ -159,12 +159,6 @@ export class PlaybackQueue {
     return this.mode;
   }
 
-  toggleMode(): PlaybackMode {
-    const next: PlaybackMode = this.mode === 'listLoop' ? 'singleLoop' :
-      this.mode === 'singleLoop' ? 'random' : 'listLoop';
-    return this.setMode(next);
-  }
-
   next(manual: boolean): PlaybackNavResult {
     if (this.index < 0) {
       return { index: 0, shuffleCursor: 0, reshuffleOrder: null };

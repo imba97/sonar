@@ -17,6 +17,7 @@ export struct OuterScreenProgressBar {
 
   private hasSeekableTrack(): boolean {
     return this.playback.showMiniPlayer &&
+      this.playback.phase !== 'idle' &&
       this.playback.track !== null &&
       this.playback.track.durationMs > 0;
   }

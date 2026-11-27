@@ -54,7 +54,7 @@ export class PlaybackPresentation {
 
   publish(): void {
     const track: NowPlayingTrack | null = this.preview ?? this.resolveTrack();
-    const position: number = this.preview !== null || track === null ? 0 : this.positionMs();
+    const position: number = this.preview !== null || this.phase === 'idle' || track === null ? 0 : this.positionMs();
     this.updateArtwork(track?.coverArtId ?? '');
     this.snapshot = new PlaybackSnapshot(track, this.preview !== null ? 'loading' : this.phase,
       position, this.queue.playbackMode, track !== null, this.coverRevision, this.buffering, this.coverLoading);
@@ -70,17 +70,16 @@ export class PlaybackPresentation {
   }
 
   private resolveTrack(): NowPlayingTrack | null {
-    if (this.phase === 'idle') {
-      return null;
-    }
     const song: Song | null = this.queue.current();
     if (song === null) {
       return null;
     }
     const track: NowPlayingTrack = buildNowPlayingTrack(song, this.queue.albumCoverArtId);
-    const duration: number = this.player.getDurationMs();
-    if (this.phase !== 'loading' && duration > 0) {
-      return new NowPlayingTrack(track.id, track.title, track.artist, track.album, track.coverArtId, duration);
+    if (this.phase !== 'idle' && this.phase !== 'loading') {
+      const duration: number = this.player.getDurationMs();
+      if (duration > 0) {
+        return new NowPlayingTrack(track.id, track.title, track.artist, track.album, track.coverArtId, duration);
+      }
     }
     return track;
   }

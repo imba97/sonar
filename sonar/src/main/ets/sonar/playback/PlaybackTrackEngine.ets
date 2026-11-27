@@ -158,7 +158,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
 
   async seek(positionMs: number): Promise<void> {
     const track: NowPlayingTrack | null = this.presentation.snapshot.track;
-    if (track === null || !Number.isFinite(positionMs)) {
+    if (track === null || !this.hasStream() || !Number.isFinite(positionMs)) {
       return;
     }
     const duration: number = track.durationMs > 0 ? track.durationMs : this.player.getDurationMs();

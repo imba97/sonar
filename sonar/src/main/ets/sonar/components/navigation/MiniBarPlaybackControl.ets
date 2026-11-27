@@ -28,7 +28,7 @@ export struct MiniBarPlaybackControl {
   }
 
   private canShowIcon(): boolean {
-    return this.canToggle() && !this.playback.isCoverLoading();
+    return this.canToggle() && (this.playback.phase === 'idle' || !this.playback.isCoverLoading());
   }
 
   private syncControl(): void {

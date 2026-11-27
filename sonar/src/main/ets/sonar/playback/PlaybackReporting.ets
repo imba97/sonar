@@ -14,6 +14,8 @@ export class PlaybackReporting {
   private song: Song | null = null;
   private generation: number = 0;
   private completed: boolean = false;
+  private playedAtMs: number | undefined;
+  private historyWrites: Promise<void> = Promise.resolve();
   private reportedStart: boolean = false;
   private heartbeatTimer: number = -1;
 
@@ -25,6 +27,7 @@ export class PlaybackReporting {
     this.song = song;
     this.generation++;
     this.completed = false;
+    this.playedAtMs = undefined;
     this.reportedStart = false;
   }
 
@@ -71,19 +74,23 @@ export class PlaybackReporting {
     }
     const generation: number = this.generation;
     this.completed = true;
+    const playedAtMs: number = this.playedAtMs ?? Date.now();
+    if (this.playedAtMs === undefined) {
+      this.playedAtMs = playedAtMs;
+      this.historyWrites = Promise.all([this.historyWrites, this.recordHistory(song, playedAtMs)]).then((): void => {});
+    }
     try {
-      const playedAtMs: number = Date.now();
       await SubsonicClient.getInstance().submitScrobble(song.id, playedAtMs);
-      if (this.hasAuth()) {
-        SongMetadataCache.put(song, this.auth);
-        await RecentPlayHistoryStore.getInstance().recordPlay(song.id, playedAtMs);
-      }
     } catch (err) {
       if (generation === this.generation) {
         this.completed = false;
       }
       Logger.warn('PlaybackReporting', `scrobble failed: ${(err as Error).message}`);
     }
+  }
+
+  waitForHistory(): Promise<void> {
+    return this.historyWrites;
   }
 
   clear(): void {
@@ -94,5 +101,14 @@ export class PlaybackReporting {
 
   private hasAuth(): boolean {
     return this.auth === AuthStore.getInstance().getCredentials();
+  }
+
+  private async recordHistory(song: Song, playedAtMs: number): Promise<void> {
+    try {
+      SongMetadataCache.put(song, this.auth);
+      await RecentPlayHistoryStore.getInstance().recordPlay(song.id, playedAtMs);
+    } catch (err) {
+      Logger.warn('PlaybackReporting', `save recent play failed: ${(err as Error).message}`);
+    }
   }
 }

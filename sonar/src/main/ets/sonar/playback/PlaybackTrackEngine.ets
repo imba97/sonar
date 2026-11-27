@@ -181,7 +181,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     try {
       await this.player.release();
     } finally {
-      await BackgroundPlayback.release();
+      await Promise.all([BackgroundPlayback.release(), this.reporting.waitForHistory()]);
     }
   }
 

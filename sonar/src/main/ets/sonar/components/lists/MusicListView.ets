@@ -40,8 +40,8 @@ export struct MusicListView {
     return this.albumCoverArtId;
   }
 
-  private playAt(index: number, song: Song): void {
-    void PlaybackService.playQueue(this.dataSource.items, index, this.coverArtFor(song)).then(() => {
+  private playAt(index: number): void {
+    void PlaybackService.playQueue(this.dataSource.items, index, this.albumCoverArtId).then(() => {
       PlaybackService.setPlaybackMode('listLoop');
     });
   }
@@ -69,7 +69,7 @@ export struct MusicListView {
                   coverArtId: this.coverArtFor(song),
                   showRemoveFromRecent: this.showRemoveFromRecent,
                   onPlay: () => {
-                    this.playAt(index, song);
+                    this.playAt(index);
                   },
                   onRemoveFromRecent: (songId: string) => {
                     this.onRemoveFromRecent(songId);

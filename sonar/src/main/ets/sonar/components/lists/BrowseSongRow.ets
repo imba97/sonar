@@ -171,7 +171,7 @@ export struct BrowseSongRow {
 
   private async enqueueSongNext(song: Song): Promise<void> {
     try {
-      const result: EnqueueNextResult = await PlaybackService.enqueueNext(song);
+      const result: EnqueueNextResult = await PlaybackService.enqueueNext(song, this.coverArtId);
       if (result === 'queued') {
         this.showToast(`已加入下一首：${song.title}`);
       } else if (result === 'unavailable') {
@@ -184,7 +184,7 @@ export struct BrowseSongRow {
 
   private async appendSongToPlaylist(song: Song): Promise<void> {
     try {
-      const result: PlaylistAppendResult = await PlaybackService.appendToPlaylist([song]);
+      const result: PlaylistAppendResult = await PlaybackService.appendToPlaylist([song], this.coverArtId);
       this.showToast(playlistAppendMessage(result, song.title));
     } catch (_err) {
       this.showToast('添加到播放列表失败，请重试');

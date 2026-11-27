@@ -3,6 +3,7 @@ import { Song } from '../api/SubsonicTypes';
 export interface PlaylistEntry {
   readonly id: number;
   readonly song: Song;
+  readonly fallbackCoverArtId: string;
 }
 
 @Observed

@@ -90,16 +90,16 @@ export class PlaybackService {
     await PlaybackService.session?.playQueue(songs, index, albumCoverArtId);
   }
 
-  static async enqueueNext(song: Song): Promise<EnqueueNextResult> {
-    return await PlaybackService.session?.enqueueNext(song) ?? 'unavailable';
+  static async enqueueNext(song: Song, fallbackCoverArtId: string = ''): Promise<EnqueueNextResult> {
+    return await PlaybackService.session?.enqueueNext(song, fallbackCoverArtId) ?? 'unavailable';
   }
 
-  static async appendToPlaylist(songs: Song[]): Promise<PlaylistAppendResult> {
-    return await PlaybackService.session?.appendToPlaylist(songs) ?? 'unavailable';
+  static async appendToPlaylist(songs: Song[], fallbackCoverArtId: string = ''): Promise<PlaylistAppendResult> {
+    return await PlaybackService.session?.appendToPlaylist(songs, fallbackCoverArtId) ?? 'unavailable';
   }
 
-  static async appendAlbumToPlaylist(albumId: string): Promise<PlaylistAppendResult> {
-    return await PlaybackService.session?.appendAlbumToPlaylist(albumId) ?? 'unavailable';
+  static async appendAlbumToPlaylist(album: Album): Promise<PlaylistAppendResult> {
+    return await PlaybackService.session?.appendAlbumToPlaylist(album) ?? 'unavailable';
   }
 
   static async playPlaylistEntry(entryId: number): Promise<void> {

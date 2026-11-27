@@ -58,7 +58,7 @@ export struct AlbumDetailPage {
     }
     const title: string = this.vm.album.title ?? this.vm.album.name ?? '专辑';
     try {
-      const result: PlaylistAppendResult = await PlaybackService.appendToPlaylist(this.vm.songs);
+      const result: PlaylistAppendResult = await PlaybackService.appendToPlaylist(this.vm.songs, this.vm.album.coverArt);
       this.showToast(playlistAppendMessage(result, title));
     } catch (err) {
       const message: string = (err as Error).message;

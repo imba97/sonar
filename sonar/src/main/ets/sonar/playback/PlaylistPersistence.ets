@@ -11,13 +11,13 @@ const SAVE_DELAY_MS: number = 400;
 interface StoredPlaylistNavigation {
   currentIndex: number;
   positionMs: number;
-  albumCoverArtId: string;
   mode: PlaybackMode;
   shuffleOrder: number[];
 }
 
 export interface StoredPlaylist extends StoredPlaylistNavigation {
   songs: Song[];
+  fallbackCoverArtIds: string[];
   playNextIndices: number[];
 }
 
@@ -54,6 +54,8 @@ export class PlaylistPersistence {
         return null;
       }
       const songs: Song[] = [];
+      const fallbackCoverArtIds: string[] = [];
+      const storedCovers: string[] = Array.isArray(stored.fallbackCoverArtIds) ? stored.fallbackCoverArtIds : [];
       const indexMap: Map<number, number> = new Map<number, number>();
       for (let index: number = 0; index < stored.songs.length; index++) {
         const song: Song = stored.songs[index];
@@ -62,14 +64,15 @@ export class PlaylistPersistence {
         }
         indexMap.set(index, songs.length);
         songs.push(song);
+        const cover: string | undefined = storedCovers[index];
+        fallbackCoverArtIds.push(typeof cover === 'string' ? cover : '');
       }
       const currentIndex: number = indexMap.get(stored.currentIndex) ?? -1;
-      const albumCoverArtId: string = typeof stored.albumCoverArtId === 'string' ? stored.albumCoverArtId : '';
       const mode: PlaybackMode = stored.mode === 'random' || stored.mode === 'singleLoop' ? stored.mode : 'listLoop';
       const shuffleOrder: number[] = mode === 'random' ? this.remapIndices(stored.shuffleOrder, indexMap) : [];
       const playNextIndices: number[] = this.remapIndices(stored.playNextIndices, indexMap, currentIndex);
       return {
-        songs, currentIndex, albumCoverArtId, mode, playNextIndices,
+        songs, fallbackCoverArtIds, currentIndex, mode, playNextIndices,
         positionMs: this.restorePosition(stored.positionMs, songs[currentIndex]),
         shuffleOrder: shuffleOrder.length === songs.length ? shuffleOrder : []
       };
@@ -124,9 +127,9 @@ export class PlaylistPersistence {
     return this.enqueue(async (store: preferences.Preferences): Promise<void> => {
       const stored: StoredPlaylist = {
         songs: snapshot.entries.map((entry: PlaylistEntry): Song => entry.song),
+        fallbackCoverArtIds: snapshot.entries.map((entry: PlaylistEntry): string => entry.fallbackCoverArtId),
         currentIndex: snapshot.currentIndex,
         positionMs: snapshot.positionMs,
-        albumCoverArtId: snapshot.albumCoverArtId,
         mode: snapshot.mode,
         shuffleOrder: snapshot.shuffleOrder,
         playNextIndices: this.resolvePlayNextIndices(snapshot)

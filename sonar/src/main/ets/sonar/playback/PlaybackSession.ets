@@ -134,24 +134,25 @@ export class PlaybackSession {
       }));
   }
 
-  enqueueNext(song: Song): Promise<EnqueueNextResult> {
+  enqueueNext(song: Song, fallbackCoverArtId: string): Promise<EnqueueNextResult> {
     return this.commands.runWithFallback<EnqueueNextResult>(async (): Promise<EnqueueNextResult> => {
       if (this.queue.length === 0) {
-        await this.replaceAndPlay([song], 0, song.coverArt ?? '');
+        await this.replaceAndPlay([song], 0, fallbackCoverArtId);
         return this.isUsable() ? 'selected' : 'unavailable';
       }
-      this.queue.insertNext(song);
+      this.queue.insertNext(song, fallbackCoverArtId);
       return 'queued';
     }, 'unavailable');
   }
 
-  appendToPlaylist(songs: Song[]): Promise<PlaylistAppendResult> {
+  appendToPlaylist(songs: Song[], fallbackCoverArtId: string): Promise<PlaylistAppendResult> {
     return this.commands.runWithFallback<PlaylistAppendResult>(async (): Promise<PlaylistAppendResult> =>
-      songs.length === 0 ? 'empty' : this.queue.append(songs), 'unavailable');
+      songs.length === 0 ? 'empty' : this.queue.append(songs, fallbackCoverArtId), 'unavailable');
   }
 
-  appendAlbumToPlaylist(albumId: string): Promise<PlaylistAppendResult> {
-    return this.albums.append(albumId, (songs: Song[]): Promise<PlaylistAppendResult> => this.appendToPlaylist(songs));
+  appendAlbumToPlaylist(album: Album): Promise<PlaylistAppendResult> {
+    return this.albums.append(album.id, (loaded: AlbumDetailContainer): Promise<PlaylistAppendResult> =>
+      this.appendToPlaylist(loaded.song, loaded.coverArt || album.coverArt || ''));
   }
 
   playPlaylistEntry(entryId: number): Promise<void> {
@@ -173,8 +174,10 @@ export class PlaybackSession {
         return;
       }
       const autoPlay: boolean = this.engine.hasPlaybackIntent();
-      const next: Song | null = this.queue.at(this.queue.replacementIndex());
-      const preview: NowPlayingTrack | null = next === null ? null : this.preview(next);
+      const replacement: number = this.queue.replacementIndex();
+      const next: Song | null = this.queue.at(replacement);
+      const preview: NowPlayingTrack | null = next === null ? null :
+        buildNowPlayingTrack(next, this.queue.fallbackCoverArtAt(replacement));
       await this.engine.prepare(preview);
       if (this.isUsable()) {
         this.queue.remove(index);
@@ -249,16 +252,12 @@ export class PlaybackSession {
   private async switchTrack(index: number, apply: () => void): Promise<void> {
     const song: Song | null = this.queue.at(index);
     if (song !== null) {
-      await this.engine.prepare(this.preview(song));
+      await this.engine.prepare(buildNowPlayingTrack(song, this.queue.fallbackCoverArtAt(index)));
       if (this.isUsable()) {
         apply();
         await this.engine.startSelected();
       }
     }
-  }
-
-  private preview(song: Song): NowPlayingTrack {
-    return buildNowPlayingTrack(song, this.queue.albumCoverArtId);
   }
 
   private onTrackCompleted(generation: number): void {

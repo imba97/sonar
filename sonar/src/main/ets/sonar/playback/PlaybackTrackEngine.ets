@@ -88,7 +88,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
       this.presentation.reset();
       return;
     }
-    const track: NowPlayingTrack = buildNowPlayingTrack(song, this.queue.albumCoverArtId);
+    const track: NowPlayingTrack = buildNowPlayingTrack(song, this.queue.fallbackCoverArtAt(this.queue.currentIndex));
     this.presentation.clearPreview();
     this.presentation.phase = 'loading';
     this.presentation.publish();

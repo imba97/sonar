@@ -91,18 +91,14 @@ export class PlaybackSnapshot {
   }
 }
 
-export function buildNowPlayingTrack(song: Song, albumCoverArtId?: string): NowPlayingTrack {
-  let coverArtId: string = song.coverArt ?? '';
-  if (coverArtId.length === 0 && albumCoverArtId !== undefined && albumCoverArtId.length > 0) {
-    coverArtId = albumCoverArtId;
-  }
+export function buildNowPlayingTrack(song: Song, fallbackCoverArtId: string = ''): NowPlayingTrack {
   const durationMs: number = song.duration > 0 ? song.duration * 1000 : 0;
   return new NowPlayingTrack(
     song.id,
     song.title,
     song.artist,
     song.album,
-    coverArtId,
+    song.coverArt || fallbackCoverArtId,
     durationMs
   );
 }

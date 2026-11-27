@@ -21,7 +21,6 @@ export class PlaybackQueue {
   private previousRound: number[] | null = null;
   private nextRound: number[] | null = null;
   private nextPlan: PlaybackNavResult | null = null;
-  private albumCoverId: string = '';
   private readonly persistence: PlaylistPersistence;
   private readonly onChanged?: () => void;
 
@@ -34,7 +33,6 @@ export class PlaybackQueue {
   get currentIndex(): number { return this.index; }
   get resumePositionMs(): number { return this.positionMs; }
   get playbackMode(): PlaybackMode { return this.mode; }
-  get albumCoverArtId(): string { return this.albumCoverId; }
 
   current(): Song | null {
     return this.at(this.index);
@@ -44,6 +42,10 @@ export class PlaybackQueue {
     return this.entries[index]?.song ?? null;
   }
 
+  fallbackCoverArtAt(index: number): string {
+    return this.entries[index]?.fallbackCoverArtId ?? '';
+  }
+
   indexOfEntry(entryId: number): number {
     return this.entries.findIndex((entry: PlaylistEntry): boolean => entry.id === entryId);
   }
@@ -51,11 +53,11 @@ export class PlaybackQueue {
   async restore(): Promise<void> {
     const saved = await this.persistence.load();
     if (saved !== null) {
-      this.entries = saved.songs.map(PlaybackQueue.createEntry);
+      this.entries = saved.songs.map((song: Song, index: number): PlaylistEntry =>
+        PlaybackQueue.createEntry(song, saved.fallbackCoverArtIds[index]));
       this.index = saved.currentIndex;
       this.positionMs = saved.positionMs;
       this.lastCheckpointMs = saved.positionMs;
-      this.albumCoverId = saved.albumCoverArtId;
       this.mode = saved.mode;
       this.playNextIds = saved.playNextIndices.map((index: number): number => this.entries[index].id);
       const savedCursor: number = saved.shuffleOrder.indexOf(this.index);
@@ -71,11 +73,10 @@ export class PlaybackQueue {
   }
 
   replace(songs: Song[], index: number, coverArtId: string): void {
-    this.entries = songs.map(PlaybackQueue.createEntry);
+    this.entries = songs.map((song: Song): PlaylistEntry => PlaybackQueue.createEntry(song, coverArtId));
     this.playNextIds = [];
     this.index = index;
     this.positionMs = 0;
-    this.albumCoverId = coverArtId;
     this.resetOrder();
     this.publish();
   }
@@ -95,9 +96,9 @@ export class PlaybackQueue {
     this.publish();
   }
 
-  insertNext(song: Song): void {
+  insertNext(song: Song, fallbackCoverArtId: string): void {
     const index: number = Math.max(this.index + 1, 0);
-    const entry: PlaylistEntry = PlaybackQueue.createEntry(song);
+    const entry: PlaylistEntry = PlaybackQueue.createEntry(song, fallbackCoverArtId);
     this.entries = this.entries.slice(0, index).concat(entry, this.entries.slice(index));
     this.playNextIds = this.playNextIds.concat(entry.id);
     if (this.order.length > 0) {
@@ -107,13 +108,13 @@ export class PlaybackQueue {
     this.publish();
   }
 
-  append(songs: Song[]): number {
+  append(songs: Song[], fallbackCoverArtId: string): number {
     const ids: Set<string> = new Set<string>();
     this.entries.forEach((entry: PlaylistEntry): void => { ids.add(entry.song.id); });
     const additions: PlaylistEntry[] = [];
     for (const song of songs) {
       if (!ids.has(song.id)) {
-        additions.push(PlaybackQueue.createEntry(song));
+        additions.push(PlaybackQueue.createEntry(song, fallbackCoverArtId));
         ids.add(song.id);
       }
     }
@@ -213,7 +214,6 @@ export class PlaybackQueue {
     this.index = -1;
     this.positionMs = 0;
     this.mode = 'listLoop';
-    this.albumCoverId = '';
     this.resetOrder();
     this.publish(false);
   }
@@ -288,12 +288,12 @@ export class PlaybackQueue {
   private scheduleSave(): void {
     this.lastCheckpointMs = this.positionMs;
     this.persistence.scheduleSave({
-      entries: this.entries, currentIndex: this.index, albumCoverArtId: this.albumCoverId,
+      entries: this.entries, currentIndex: this.index,
       mode: this.mode, shuffleOrder: this.order, playNextIds: this.playNextIds, positionMs: this.positionMs
     });
   }
 
-  private static createEntry(song: Song): PlaylistEntry {
-    return { id: PlaybackQueue.nextEntryId++, song };
+  private static createEntry(song: Song, fallbackCoverArtId: string): PlaylistEntry {
+    return { id: PlaybackQueue.nextEntryId++, song, fallbackCoverArtId };
   }
 }

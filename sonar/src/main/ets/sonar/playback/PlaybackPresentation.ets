@@ -78,7 +78,7 @@ export class PlaybackPresentation {
     if (song === null) {
       return null;
     }
-    const track: NowPlayingTrack = buildNowPlayingTrack(song, this.queue.albumCoverArtId);
+    const track: NowPlayingTrack = buildNowPlayingTrack(song, this.queue.fallbackCoverArtAt(this.queue.currentIndex));
     if (this.phase !== 'idle' && this.phase !== 'loading') {
       const duration: number = this.player.getDurationMs();
       if (duration > 0) {

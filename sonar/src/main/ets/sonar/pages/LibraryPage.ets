@@ -96,7 +96,7 @@ export struct LibraryPage {
 
   private async appendAlbumToPlaylist(album: Album): Promise<void> {
     try {
-      const result: PlaylistAppendResult = await PlaybackService.appendAlbumToPlaylist(album.id);
+      const result: PlaylistAppendResult = await PlaybackService.appendAlbumToPlaylist(album);
       const title: string = album.title ?? album.name ?? '专辑';
       this.showToast(playlistAppendMessage(result, title));
     } catch (err) {

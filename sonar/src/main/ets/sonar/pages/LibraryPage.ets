@@ -47,15 +47,10 @@ export struct LibraryPage {
 
   private submitSearch(): void {
     const keyword: string = this._searchKeyword.trim();
-    if (keyword.length === 0) {
-      if (this.vm.isSearchMode || this.vm.searchQuery.length > 0) {
-        this.requestToneAfter(this.vm.loadNewest());
-      }
+    if (keyword === this.vm.searchQuery) {
       return;
     }
-    if (this.vm.isSearchMode && keyword === this.vm.searchQuery) {
-      return;
-    }
+    this.tabScrollerBridge.scrollerForTab(1).scrollToIndex(0, false);
     this.requestToneAfter(this.vm.searchAlbums(keyword));
   }
 

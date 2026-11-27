@@ -67,7 +67,7 @@ export class SubsonicClient {
 
   async search3(query: string, artistCount: number = 20,
     albumCount: number = 20, songCount: number = 20): Promise<SearchResponse> {
-    return await SubsonicApi.search3(query, artistCount, albumCount, songCount);
+    return await SubsonicApi.search3(query, { artistCount: artistCount, albumCount: albumCount, songCount: songCount });
   }
 
   getCoverArtUrl(coverArtId: string, size: number = 300): string {

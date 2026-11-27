@@ -108,7 +108,9 @@ export class MusicViewModel {
       }
 
       if (query.length > 0) {
-        const response = await SubsonicApi.search3(query, 0, 0, SEARCH_SONGS_SIZE, request.token);
+        const response = await SubsonicApi.search3(query, {
+          artistCount: 0, albumCount: 0, songCount: SEARCH_SONGS_SIZE, cancelToken: request.token
+        });
         if (this.requests.isCurrent(request)) {
           this.updateSongs(response.searchResult3?.song ?? []);
         }

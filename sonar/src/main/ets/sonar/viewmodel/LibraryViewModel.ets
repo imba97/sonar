@@ -60,19 +60,7 @@ export class LibraryViewModel {
     this.offset = 0;
 
     try {
-      let albums: Album[];
-      if (query.length > 0) {
-        const response = await SubsonicApi.search3(query, 0, PAGE_SIZE, 0, request.token);
-        albums = response.searchResult3?.album ?? [];
-      } else {
-        const response = await SubsonicApi.getAlbumList2(type, PAGE_SIZE, 0, request.token);
-        albums = response.albumList2.album ?? [];
-      }
-      if (this.requests.isCurrent(request)) {
-        this.updateAlbums(albums);
-        this.offset = albums.length;
-        this.hasMore = query.length === 0 && type === 'newest' && albums.length >= PAGE_SIZE;
-      }
+      await this.loadPage(request, query, type, 0);
     } catch (err) {
       await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
         this.errorMessage = failure.message;
@@ -90,17 +78,10 @@ export class LibraryViewModel {
       return;
     }
     const request: ViewRequest = this.requests.begin();
-    const offset: number = this.offset;
     this.isLoadingMore = true;
     this.loadMoreFailed = false;
     try {
-      const response = await SubsonicApi.getAlbumList2('newest', PAGE_SIZE, offset, request.token);
-      if (this.requests.isCurrent(request)) {
-        const albums: Album[] = response.albumList2.album ?? [];
-        this.updateAlbums(this.albums.concat(albums), true);
-        this.offset = offset + albums.length;
-        this.hasMore = albums.length >= PAGE_SIZE;
-      }
+      await this.loadPage(request, this.searchQuery, 'newest', this.offset);
     } catch (err) {
       await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
         if (failure.expired) {
@@ -116,6 +97,33 @@ export class LibraryViewModel {
         this.isLoadingMore = false;
       }
     }
+  }
+
+  private async loadPage(request: ViewRequest, query: string, type: string, offset: number): Promise<void> {
+    let albums: Album[];
+    if (query.length > 0) {
+      const response = await SubsonicApi.search3(query, {
+        artistCount: 0, albumCount: PAGE_SIZE, albumOffset: offset, songCount: 0, cancelToken: request.token
+      });
+      albums = response.searchResult3?.album ?? [];
+    } else {
+      const response = await SubsonicApi.getAlbumList2(type, PAGE_SIZE, offset, request.token);
+      albums = response.albumList2.album ?? [];
+    }
+    if (!this.requests.isCurrent(request)) {
+      return;
+    }
+
+    const previous: Album[] = offset === 0 ? [] : this.albums;
+    const seen: Set<string> = new Set<string>(previous.map((album: Album): string => album.id));
+    const added: Album[] = albums.filter((album: Album): boolean => {
+      const isNew: boolean = !seen.has(album.id);
+      seen.add(album.id);
+      return isNew;
+    });
+    this.updateAlbums(previous.concat(added), offset > 0);
+    this.offset = offset + albums.length;
+    this.hasMore = type === 'newest' && albums.length >= PAGE_SIZE && added.length > 0;
   }
 
   private updateAlbums(albums: Album[], appendOnly: boolean = false): void {

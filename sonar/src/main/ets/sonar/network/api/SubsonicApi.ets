@@ -38,6 +38,14 @@ interface EnvelopeRequestOptions {
   cancelToken?: CancelToken;
 }
 
+interface SearchOptions {
+  artistCount?: number;
+  albumCount?: number;
+  albumOffset?: number;
+  songCount?: number;
+  cancelToken?: CancelToken;
+}
+
 export class SubsonicApi {
   // 同 song 的 scrobble 提交去重：相同 songId 在前一次请求未完成（含成功/失败/超时）时，
   // 复用同一个 Promise，避免并发或重投产生重复 last.fm 写入。
@@ -165,14 +173,14 @@ export class SubsonicApi {
     return resp.song;
   }
 
-  static async search3(query: string, artistCount: number = 20,
-    albumCount: number = 20, songCount: number = 20, cancelToken?: CancelToken): Promise<SearchResponse> {
+  static async search3(query: string, options: SearchOptions = {}): Promise<SearchResponse> {
     const resp: SearchResponse = await SubsonicApi.requestEnvelope<SearchResponse>('search3.view', [
       'query', query,
-      'artistCount', String(artistCount),
-      'albumCount', String(albumCount),
-      'songCount', String(songCount)
-    ], { cancelToken: cancelToken });
+      'artistCount', String(options.artistCount ?? 20),
+      'albumCount', String(options.albumCount ?? 20),
+      'albumOffset', String(options.albumOffset ?? 0),
+      'songCount', String(options.songCount ?? 20)
+    ], { cancelToken: options.cancelToken });
     if (resp.searchResult3 !== undefined) {
       resp.searchResult3.artist = SubsonicApi.toArray(resp.searchResult3.artist);
       resp.searchResult3.album = SubsonicApi.toArray(resp.searchResult3.album);

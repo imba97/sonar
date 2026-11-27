@@ -13,7 +13,6 @@ import { HttpTransport } from '../network/transport/HttpTransport';
 import { CoverDecodePriority, CoverDecodeScheduler } from './CoverDecodeScheduler';
 
 const DISK_IMAGE_SIZE: number = 480;
-const MIN_COMPLETE_BYTES: number = 1024;
 const MAX_MEMORY_ENTRIES: number = 32;
 const COVER_DOWNLOAD_CONCURRENCY: number = 3;
 
@@ -38,7 +37,7 @@ export class CoverCacheSession {
 
   constructor(scope: MediaCacheScope) {
     this.scope = scope;
-    this.disk = new MediaCacheDisk(`${scope.directory}/cover`, '.jpg', MIN_COMPLETE_BYTES);
+    this.disk = new MediaCacheDisk(`${scope.directory}/cover`, '.jpg', 1);
     this.loading = this.disk.load();
   }
 
@@ -223,7 +222,19 @@ export class CoverCacheSession {
       profile: 'binarySmall',
       cancelToken: token
     });
-    if (token.isCancelled || !this.isReady() || content.byteLength < MIN_COMPLETE_BYTES) {
+    if (token.isCancelled || !this.isReady() || content.byteLength === 0) {
+      return;
+    }
+    const source: image.ImageSource = image.createImageSource(content);
+    try {
+      const info: image.ImageInfo = await source.getImageInfo();
+      if (info.size.width <= 0 || info.size.height <= 0) {
+        return;
+      }
+    } finally {
+      await source.release();
+    }
+    if (token.isCancelled || !this.isReady()) {
       return;
     }
     CacheFileUtil.writeBufferAtomic(this.disk.path(name), content);

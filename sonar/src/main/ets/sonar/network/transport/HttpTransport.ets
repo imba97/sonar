@@ -30,16 +30,17 @@ export class HttpTransport {
   }
 
   static async requestWithFallback(req: FallbackRequest): Promise<string> {
-    return await HttpTransport.withFallback<string>(req,
+    return await HttpTransport.withFallback<string>(req, true,
       (url: string) => HttpTransport.executeTextRequest(url, req.profile, req.cancelToken));
   }
 
   static async requestBufferWithFallback(req: FallbackRequest): Promise<ArrayBuffer> {
-    return await HttpTransport.withFallback<ArrayBuffer>(req,
+    return await HttpTransport.withFallback<ArrayBuffer>(req, false,
       (url: string) => HttpTransport.executeBufferRequest(url, req.profile, req.cancelToken));
   }
 
-  private static async withFallback<T>(req: FallbackRequest, execute: (url: string) => Promise<T>): Promise<T> {
+  private static async withFallback<T>(req: FallbackRequest, switchEndpoint: boolean,
+    execute: (url: string) => Promise<T>): Promise<T> {
     const store: AuthStore = AuthStore.getInstance();
     const auth = store.getCredentials();
     const preferred: EndpointType = EndpointRouter.getActiveEndpoint();
@@ -59,7 +60,9 @@ export class HttpTransport {
         throw apiErr;
       }
       Logger.warn('HttpTransport', `local request failed, fallback remote: ${apiErr.message}`);
-      EndpointRouter.handBackToRemote('request_fallback');
+      if (switchEndpoint) {
+        EndpointRouter.handBackToRemote('request_fallback');
+      }
       HttpTransport.throwIfCancelled(req.cancelToken);
       if (auth !== store.getCredentials()) {
         throw apiErr;

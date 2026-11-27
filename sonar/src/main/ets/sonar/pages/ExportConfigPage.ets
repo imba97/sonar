@@ -1,9 +1,11 @@
 import { pasteboard } from '@kit.BasicServicesKit';
-import { AuthStore } from '../auth/AuthStore';
+import { AuthPhase } from '../auth/AuthSession';
+import { AuthStore, SavedAuth } from '../auth/AuthStore';
 import { AppTextArea } from '../components/forms/AppTextArea';
 import { AppTextInput } from '../components/forms/AppTextInput';
 import { PrimaryButton } from '../components/buttons/PrimaryButton';
 import { SecondaryButton } from '../components/buttons/SecondaryButton';
+import { LoadingState } from '../components/feedback/LoadingState';
 import { CardContainer } from '../components/layout/CardContainer';
 import { ToastUtil } from '../common/ToastUtil';
 import { ConfigCodecError, SonarConfigCodec } from '../settings/SonarConfigCodec';
@@ -11,133 +13,158 @@ import { UiTokens } from '../ui/tokens/UiTokens';
 
 @Component
 export struct ExportConfigPage {
-  @State exportPassword: string = '';
-  @State exportedBase64: string = '';
-  @State isGenerating: boolean = false;
-  @State errorMessage: string = '';
-  @State hasRememberedInfo: boolean = false;
+  @StorageProp('authPhase') @Watch('resetDraft') private authPhase: AuthPhase = 'booting';
+  @State private exportPassword: string = '';
+  @State private exportedBase64: string = '';
+  @State private isGenerating: boolean = false;
+  @State private errorMessage: string = '';
+  private generation: number = 0;
+  private resultOwner: SavedAuth | null = null;
+  private isCopying: boolean = false;
 
-  aboutToAppear(): void {
-    void this.checkRememberedInfo();
+  aboutToDisappear(): void {
+    this.resetDraft();
   }
 
-  private async checkRememberedInfo(): Promise<void> {
-    const info = await AuthStore.getInstance().getRememberedLoginInfo();
-    this.hasRememberedInfo =
-      info.remoteServerUrl.trim().length > 0 &&
-      info.username.trim().length > 0 &&
-      info.password.length > 0;
+  private resetDraft(): void {
+    this.exportPassword = '';
+    this.invalidateOutput();
+  }
+
+  private invalidateOutput(): void {
+    this.generation++;
+    this.resultOwner = null;
+    this.exportedBase64 = '';
+    this.errorMessage = '';
+    this.isGenerating = false;
+  }
+
+  private updatePassword(value: string): void {
+    if (value !== this.exportPassword) {
+      this.exportPassword = value;
+      this.invalidateOutput();
+    }
+  }
+
+  private currentOwner(): SavedAuth | null {
+    return this.authPhase === 'authenticated' ? AuthStore.getInstance().getCredentials() : null;
+  }
+
+  private isCurrent(owner: SavedAuth, generation: number): boolean {
+    return generation === this.generation && owner === this.currentOwner();
   }
 
   private async generateConfig(): Promise<void> {
-    if (this.isGenerating) {
-      return;
-    }
-    if (!this.hasRememberedInfo) {
-      this.errorMessage = '请在我的 > 服务器完成登录';
-      return;
-    }
-    this.isGenerating = true;
-    this.errorMessage = '';
-    this.exportedBase64 = '';
+    const owner: SavedAuth | null = this.currentOwner();
     const password: string = this.exportPassword;
+    if (owner === null || this.isGenerating || password.trim().length === 0) {
+      return;
+    }
+    this.invalidateOutput();
+    const generation: number = this.generation;
+    this.isGenerating = true;
     try {
       const info = await AuthStore.getInstance().getRememberedLoginInfo();
+      if (!this.isCurrent(owner, generation)) {
+        return;
+      }
+      if (info.remoteServerUrl !== owner.remoteServerUrl || info.username !== owner.username) {
+        throw new ConfigCodecError('无法读取当前账号的登录配置，请重新登录');
+      }
       const config: string = await SonarConfigCodec.exportConfig(info, password);
-      if (this.exportPassword === password) {
+      if (this.isCurrent(owner, generation)) {
+        this.resultOwner = owner;
         this.exportedBase64 = config;
       }
     } catch (err) {
-      if (err instanceof ConfigCodecError) {
-        this.errorMessage = err.message;
-      } else {
-        this.errorMessage = `导出失败: ${(err as Error).message}`;
+      if (this.isCurrent(owner, generation)) {
+        this.errorMessage = err instanceof ConfigCodecError ? err.message : '导出失败，请重试';
       }
     } finally {
-      this.isGenerating = false;
+      if (generation === this.generation) {
+        this.isGenerating = false;
+      }
     }
   }
 
   private async copyToClipboard(): Promise<void> {
-    if (this.exportedBase64.length === 0) {
+    const owner: SavedAuth | null = this.resultOwner;
+    const generation: number = this.generation;
+    const config: string = this.exportedBase64;
+    if (this.isCopying || config.length === 0 || owner === null || !this.isCurrent(owner, generation)) {
       return;
     }
+    this.isCopying = true;
     try {
-      const pasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.exportedBase64);
+      const pasteData = pasteboard.createPlainTextData(config);
       await pasteboard.getSystemPasteboard().setData(pasteData);
-      ToastUtil.show(this, '已复制到剪贴板，请妥善保管');
+      if (this.isCurrent(owner, generation)) {
+        ToastUtil.show(this, '已复制到剪贴板，请妥善保管');
+      }
     } catch (_err) {
-      ToastUtil.show(this, '复制失败');
+      if (this.isCurrent(owner, generation)) {
+        ToastUtil.show(this, '复制失败');
+      }
+    } finally {
+      this.isCopying = false;
     }
+  }
+
+  @LocalBuilder
+  buildExportForm() {
+    Column({ space: 10 }) {
+      Text('用配置密码加密登录信息，可在登录页的「导入」恢复。')
+        .fontSize(13)
+        .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
+
+      AppTextInput({
+        text: this.exportPassword,
+        placeholder: '设置配置密码',
+        isPassword: true,
+        onValueChange: (value: string): void => this.updatePassword(value)
+      })
+
+      PrimaryButton({
+        text: '生成配置',
+        loading: this.isGenerating,
+        isEnabled: this.exportPassword.trim().length > 0,
+        onPressed: (): void => { void this.generateConfig(); }
+      })
+
+      if (this.exportedBase64.length > 0) {
+        AppTextArea({ text: this.exportedBase64, areaHeight: 140, readOnly: true })
+
+        SecondaryButton({
+          text: '复制到剪贴板',
+          onPressed: (): void => { void this.copyToClipboard(); }
+        })
+
+        Text('请妥善保管导出内容和配置密码。')
+          .fontSize(12)
+          .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
+      }
+
+      if (this.errorMessage.length > 0) {
+        Text(this.errorMessage)
+          .fontSize(13)
+          .fontColor(UiTokens.COLOR_ERROR)
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 
   build() {
     CardContainer() {
-      Column({ space: 10 }) {
-        Text('导出服务器登录配置为 Base64，可在登录页「导入」Tab 恢复。')
+      if (this.authPhase === 'authenticated') {
+        this.buildExportForm()
+      } else if (this.authPhase === 'booting') {
+        LoadingState({ message: '正在恢复登录状态…' })
+      } else {
+        Text('请在「我的」→「服务器」登录后导出配置。')
           .fontSize(13)
           .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
-          .alignSelf(ItemAlign.Start)
-
-        if (!this.hasRememberedInfo) {
-          Text('请在我的 > 服务器完成登录')
-            .fontSize(13)
-            .fontColor(UiTokens.COLOR_ERROR)
-            .alignSelf(ItemAlign.Start)
-        }
-
-        AppTextInput({
-          text: this.exportPassword,
-          placeholder: '设置配置密码',
-          isPassword: true,
-          onValueChange: (v: string) => {
-            this.exportPassword = v;
-            this.exportedBase64 = '';
-          }
-        })
-
-        PrimaryButton({
-          text: '生成配置',
-          loading: this.isGenerating,
-          isEnabled: this.hasRememberedInfo && this.exportPassword.trim().length > 0 && !this.isGenerating,
-          onPressed: () => {
-            void this.generateConfig();
-          }
-        })
-
-        if (this.exportedBase64.length > 0) {
-          AppTextArea({
-            text: this.exportedBase64,
-            placeholder: '',
-            areaHeight: 140,
-            readOnly: true,
-            onValueChange: (_v: string) => {
-            }
-          })
-
-          SecondaryButton({
-            text: '复制到剪贴板',
-            onPressed: () => {
-              void this.copyToClipboard();
-            }
-          })
-            .alignSelf(ItemAlign.Start)
-
-          Text('配置含登录密码，请勿分享给不可信的人')
-            .fontSize(12)
-            .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
-            .alignSelf(ItemAlign.Start)
-        }
-
-        if (this.errorMessage.length > 0) {
-          Text(this.errorMessage)
-            .fontSize(13)
-            .fontColor(UiTokens.COLOR_ERROR)
-            .alignSelf(ItemAlign.Start)
-        }
       }
-      .width('100%')
-      .alignItems(HorizontalAlign.Start)
     }
   }
 }

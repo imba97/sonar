@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "harmony-next": {
+      "source": "linhay/harmony-next.skills",
+      "commit": "da7a2f01e004fc9be74b1b787f44eb81f83d12c6",
+      "sourceType": "github",
+      "skillPath": "harmony-next/SKILL.md",
+      "computedHash": "2fc940811d9c88e4529c398f0267cfb6ceff38c1a762935b8e1be28124038bf6"
+    }
+  }
+}

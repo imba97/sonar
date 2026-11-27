@@ -118,7 +118,12 @@ export class PlaybackSession {
   }
 
   playQueue(songs: Song[], index: number, coverArtId: string): Promise<void> {
-    return this.runPlayback((): Promise<void> => this.replaceAndPlay(songs, index, coverArtId));
+    if (songs.length === 0) {
+      return Promise.resolve();
+    }
+    this.albums.cancelPlay();
+    return this.commands.runLatestSelection((selection: CancelToken): Promise<void> =>
+      this.replaceAndPlay(songs, index, coverArtId, selection));
   }
 
   playAlbumAll(album: Album): Promise<void> {
@@ -228,13 +233,13 @@ export class PlaybackSession {
     }
   }
 
-  private async replaceAndPlay(songs: Song[], index: number, coverArtId: string): Promise<void> {
+  private async replaceAndPlay(songs: Song[], index: number, coverArtId: string, selection?: CancelToken): Promise<void> {
     if (songs.length === 0 || !this.isUsable()) {
       return;
     }
     const safe: number = Number.isInteger(index) && index >= 0 && index < songs.length ? index : 0;
     await this.engine.prepare(buildNowPlayingTrack(songs[safe], coverArtId));
-    if (this.isUsable()) {
+    if (this.isUsable() && !selection?.isCancelled) {
       this.queue.replace(songs, safe, coverArtId);
       await this.engine.startSelected();
     }

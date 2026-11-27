@@ -160,12 +160,13 @@ export class PlaybackSession {
         this.queue.remove(index);
         return;
       }
+      const autoPlay: boolean = this.engine.hasPlaybackIntent();
       const next: Song | null = this.queue.at(this.queue.replacementIndex());
       const preview: NowPlayingTrack | null = next === null ? null : this.preview(next);
       await this.engine.prepare(preview);
       if (this.isUsable()) {
         this.queue.remove(index);
-        await this.engine.startSelected();
+        await this.engine.startSelected(autoPlay);
       }
     });
   }

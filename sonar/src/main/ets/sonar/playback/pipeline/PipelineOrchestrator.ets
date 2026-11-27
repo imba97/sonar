@@ -93,7 +93,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     return this.standby.cancel(resource);
   }
 
-  async promoteStandbyToActive(songId: string): Promise<boolean> {
+  async promoteStandbyToActive(songId: string, autoPlay: boolean): Promise<boolean> {
     const slot: PlayerSlot | null = this.standby.takeReady(songId);
     if (slot === null) {
       return false;
@@ -102,14 +102,18 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     this.invalidateActive();
     const generation: number = this.generation;
     this.active = slot;
-    this.wantsPlay = true;
+    this.wantsPlay = autoPlay;
     this.allowLocal = true;
     slot.sink.setListener(this);
     await previous.release();
     if (generation !== this.generation) {
       return false;
     }
-    await slot.sink.play();
+    if (this.wantsPlay) {
+      await slot.sink.setPlaying(true);
+    } else {
+      this.onPhaseChanged('paused');
+    }
     PipelineMetrics.recordTrackStart();
     return true;
   }
@@ -146,18 +150,18 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
       this.beginRecovery(positionMs);
       await this.openActive(positionMs);
     } else {
-      await this.active.sink.play();
+      await this.active.sink.setPlaying(true);
     }
   }
 
   pause(): Promise<void> {
     this.wantsPlay = false;
-    return this.active.sink.pause();
+    return this.active.sink.setPlaying(false);
   }
 
-  isPlaybackRequested(): boolean {
+  isPlaybackRequested(includeFailed: boolean = false): boolean {
     return this.wantsPlay && this.active.streamResource !== null &&
-      (this.recovery.active || this.failedPosition === null);
+      (includeFailed || this.recovery.active || this.failedPosition === null);
   }
 
   getPositionMs(): number {
@@ -243,11 +247,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     try {
       await slot.open(positionMs, autoPlay, this.allowLocal);
       if (generation === this.generation && autoPlay !== this.wantsPlay) {
-        if (this.wantsPlay) {
-          await slot.sink.play();
-        } else {
-          await slot.sink.pause();
-        }
+        await slot.sink.setPlaying(this.wantsPlay);
       }
     } catch (err) {
       if (generation === this.generation) {

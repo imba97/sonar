@@ -87,7 +87,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     PlaybackPipeline.onTrackStopped();
   }
 
-  async startSelected(): Promise<void> {
+  async startSelected(autoPlay: boolean = true): Promise<void> {
     this.preparing = false;
     const song: Song | null = this.queue.current();
     if (song === null) {
@@ -107,9 +107,9 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     this.reporting.bindSong(song);
     try {
       const isLocal: boolean = SongCache.resolveLocalPath(song.id) !== null;
-      const promoted: boolean = !isLocal && await this.player.promoteStandbyToActive(song.id);
+      const promoted: boolean = !isLocal && await this.player.promoteStandbyToActive(song.id, autoPlay);
       if (!promoted) {
-        await this.player.startTrack(new StreamResource(song.id, this.auth), track.durationMs, true);
+        await this.player.startTrack(new StreamResource(song.id, this.auth), track.durationMs, autoPlay);
       }
       if (this.player.getPhase() !== 'error') {
         SongCache.enqueueAutoDownload(song.id);
@@ -140,6 +140,10 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
 
   isPlaying(): boolean {
     return this.player.isPlaybackRequested();
+  }
+
+  hasPlaybackIntent(): boolean {
+    return this.player.isPlaybackRequested(true);
   }
 
   hasStream(): boolean {

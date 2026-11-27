@@ -56,12 +56,8 @@ export class AudioRenderSink {
     return this.open(path, true, positionMs, autoPlay);
   }
 
-  play(): Promise<void> {
-    return this.current?.setPlaying(true) ?? Promise.resolve();
-  }
-
-  pause(): Promise<void> {
-    return this.current?.setPlaying(false) ?? Promise.resolve();
+  setPlaying(playing: boolean): Promise<void> {
+    return this.current?.setPlaying(playing) ?? Promise.resolve();
   }
 
   seek(positionMs: number): boolean {

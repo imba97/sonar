@@ -47,9 +47,17 @@ export struct LibraryPage {
     void load.finally((): void => BarToneSampler.request(1));
   }
 
-  private submitSearch(): void {
-    const keyword: string = this._searchKeyword.trim();
-    if (keyword === this.vm.searchQuery) {
+  private updateSearchDraft(value: string): void {
+    this._searchKeyword = value;
+    if (value.length === 0 && this.vm.isSearchMode) {
+      this.submitSearch('');
+    }
+  }
+
+  private submitSearch(value: string): void {
+    const keyword: string = value.trim();
+    this._searchKeyword = keyword;
+    if (keyword === this.vm.searchQuery && (this.vm.isLoading || this.vm.errorMessage.length === 0)) {
       return;
     }
     this.tabScrollerBridge.scrollerForTab(1).scrollToIndex(0, false);
@@ -57,11 +65,7 @@ export struct LibraryPage {
   }
 
   private retryLoad(): void {
-    if (this.vm.isSearchMode) {
-      this.requestToneAfter(this.vm.searchAlbums(this.vm.searchQuery));
-      return;
-    }
-    this.requestToneAfter(this.vm.loadNewest());
+    this.requestToneAfter(this.vm.searchAlbums(this.vm.searchQuery));
   }
 
   private showToast(message: string): void {
@@ -110,14 +114,9 @@ export struct LibraryPage {
     Column() {
       GlassSearchBar({
         keyword: this._searchKeyword,
-        onKeywordChange: (value: string) => {
-          this._searchKeyword = value;
-        },
         placeholder: '搜索专辑',
-        sidePadding: 0,
-        onSubmit: () => {
-          this.submitSearch();
-        }
+        onKeywordChange: (value: string): void => this.updateSearchDraft(value),
+        onSubmit: (value: string): void => this.submitSearch(value)
       })
     }
     .width('100%')
@@ -167,7 +166,7 @@ export struct LibraryPage {
           ListItem() {
             EmptyState({
               title: this.vm.isSearchMode ? '未找到结果' : '暂无数据',
-              subtitle: this.vm.isSearchMode ? '试试更换关键词后再回车搜索' : '还没有专辑'
+              subtitle: this.vm.isSearchMode ? '试试其他关键词' : '还没有专辑'
             })
           }
         } else {
@@ -225,21 +224,10 @@ export struct LibraryPage {
 
   private onAuthSnapshotChanged(): void {
     if (this.authPhase === 'authenticated') {
-      this.activateLibrary();
+      this.requestToneAfter(this.vm.ensureLoaded());
     } else {
       this.vm.reset();
       this._searchKeyword = '';
-    }
-  }
-
-  private activateLibrary(): void {
-    this._searchKeyword = this.vm.searchQuery;
-    if (this.vm.albums.length === 0) {
-      if (this._searchKeyword.length > 0) {
-        this.requestToneAfter(this.vm.searchAlbums(this._searchKeyword));
-      } else {
-        this.requestToneAfter(this.vm.loadNewest());
-      }
     }
   }
 

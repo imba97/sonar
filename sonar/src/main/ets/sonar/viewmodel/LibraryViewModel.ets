@@ -10,47 +10,46 @@ export class LibraryViewModel {
   albums: Album[] = [];
   readonly albumRows: ListDataSource<Album> = new ListDataSource<Album>();
   searchQuery: string = '';
-  isSearchMode: boolean = false;
   isLoading: boolean = false;
   isLoadingMore: boolean = false;
   loadMoreFailed: boolean = false;
   hasMore: boolean = false;
   errorMessage: string = '';
   authExpired: boolean = false;
+  private firstPageRequested: boolean = false;
   private offset: number = 0;
   private readonly requests: ViewRequestGate = new ViewRequestGate();
+
+  get isSearchMode(): boolean {
+    return this.searchQuery.length > 0;
+  }
 
   reset(): void {
     this.requests.cancel();
     this.updateAlbums([]);
     this.searchQuery = '';
-    this.isSearchMode = false;
     this.isLoading = false;
     this.isLoadingMore = false;
     this.loadMoreFailed = false;
     this.hasMore = false;
     this.errorMessage = '';
     this.authExpired = false;
+    this.firstPageRequested = false;
     this.offset = 0;
   }
 
-  async loadNewest(): Promise<void> {
-    await this.loadFirst('', 'newest');
+  async ensureLoaded(): Promise<void> {
+    if (!this.firstPageRequested) {
+      await this.searchAlbums('');
+    }
   }
 
-  async loadRandom(): Promise<void> {
-    await this.loadFirst('', 'random');
-  }
-
-  async searchAlbums(query: string): Promise<void> {
-    await this.loadFirst(query.trim(), 'newest');
-  }
-
-  private async loadFirst(query: string, type: string): Promise<void> {
+  async searchAlbums(keyword: string): Promise<void> {
+    const query: string = keyword.trim();
     const request: ViewRequest = this.requests.begin();
+    this.firstPageRequested = true;
     this.updateAlbums([]);
     this.searchQuery = query;
-    this.isSearchMode = query.length > 0;
     this.isLoading = true;
     this.isLoadingMore = false;
     this.loadMoreFailed = false;
@@ -60,10 +59,10 @@ export class LibraryViewModel {
     this.offset = 0;
 
     try {
-      await this.loadPage(request, query, type, 0);
+      await this.loadPage(request, query, 0);
     } catch (err) {
       await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
-        this.errorMessage = failure.message;
+        this.errorMessage = failure.message || (query.length > 0 ? '搜索专辑失败' : '获取专辑失败');
         this.authExpired = failure.expired;
       });
     } finally {
@@ -81,7 +80,7 @@ export class LibraryViewModel {
     this.isLoadingMore = true;
     this.loadMoreFailed = false;
     try {
-      await this.loadPage(request, this.searchQuery, 'newest', this.offset);
+      await this.loadPage(request, this.searchQuery, this.offset);
     } catch (err) {
       await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
         if (failure.expired) {
@@ -99,7 +98,7 @@ export class LibraryViewModel {
     }
   }
 
-  private async loadPage(request: ViewRequest, query: string, type: string, offset: number): Promise<void> {
+  private async loadPage(request: ViewRequest, query: string, offset: number): Promise<void> {
     let albums: Album[];
     if (query.length > 0) {
       const response = await SubsonicApi.search3(query, {
@@ -107,7 +106,7 @@ export class LibraryViewModel {
       });
       albums = response.searchResult3?.album ?? [];
     } else {
-      const response = await SubsonicApi.getAlbumList2(type, PAGE_SIZE, offset, request.token);
+      const response = await SubsonicApi.getAlbumList2('newest', PAGE_SIZE, offset, request.token);
       albums = response.albumList2.album ?? [];
     }
     if (!this.requests.isCurrent(request)) {
@@ -123,7 +122,7 @@ export class LibraryViewModel {
     });
     this.updateAlbums(previous.concat(added), offset > 0);
     this.offset = offset + albums.length;
-    this.hasMore = type === 'newest' && albums.length >= PAGE_SIZE && added.length > 0;
+    this.hasMore = albums.length >= PAGE_SIZE && added.length > 0;
   }
 
   private updateAlbums(albums: Album[], appendOnly: boolean = false): void {

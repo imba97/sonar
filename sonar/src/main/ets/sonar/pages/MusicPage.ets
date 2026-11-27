@@ -1,4 +1,5 @@
 import { MusicListKind } from '../api/SubsonicTypes';
+import { AuthPhase } from '../auth/AuthSession';
 import { SuccessButton } from '../components/buttons/SuccessButton';
 import {
   MUSIC_KIND_INDEX_RANDOM,
@@ -20,8 +21,7 @@ import { MusicViewModel } from '../viewmodel/MusicViewModel';
 export struct MusicPage {
   @Consume('appPathStack') appPathStack: NavPathStack;
   @Consume('tabScrollerBridge') tabScrollerBridge: TabScrollerBridge = new TabScrollerBridge();
-  @StorageLink('authPhase') @Watch('onAuthSnapshotChanged') authPhase: string = 'booting';
-  @StorageLink('isLoggedIn') isLoggedIn: boolean = false;
+  @StorageProp('authPhase') @Watch('onAuthSnapshotChanged') authPhase: AuthPhase = 'booting';
   @StorageLink('rootTabActive') rootTabActive: boolean = false;
   @StorageProp('topRectHeight') topInset: number = 0;
   @StorageProp('bottomRectHeight') bottomInset: number = 0;
@@ -34,9 +34,9 @@ export struct MusicPage {
   }
 
   private onAuthSnapshotChanged(): void {
-    if (this.authPhase === 'authenticated' && this.isLoggedIn) {
+    if (this.authPhase === 'authenticated') {
       void this.vm.activate();
-    } else if (this.authPhase === 'anonymous') {
+    } else {
       this.vm.reset();
     }
   }
@@ -116,7 +116,7 @@ export struct MusicPage {
       EmptyState({
         icon: '',
         title: '暂无歌曲',
-        subtitle: this.isLoggedIn ? '还没有可展示的曲目' : '请在我的 > 服务器完成登录',
+        subtitle: '还没有可展示的曲目',
         contentPaddingTop: 56
       })
     }
@@ -168,7 +168,7 @@ export struct MusicPage {
   }
 
   build() {
-    if (this.authPhase === 'authenticated' && this.isLoggedIn) {
+    if (this.authPhase === 'authenticated') {
       Column() {
         this.buildSongsList()
       }

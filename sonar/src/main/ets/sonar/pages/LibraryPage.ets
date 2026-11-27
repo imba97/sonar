@@ -1,5 +1,6 @@
 import { LibraryViewModel } from '../viewmodel/LibraryViewModel';
 import { Album, AlbumDetailRouteParam } from '../api/SubsonicTypes';
+import { AuthPhase } from '../auth/AuthSession';
 import { SuccessButton } from '../components/buttons/SuccessButton';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { EmptyState } from '../components/feedback/EmptyState';
@@ -24,8 +25,7 @@ import { PlaybackService } from '../playback/PlaybackService';
 export struct LibraryPage {
   @Consume('appPathStack') appPathStack: NavPathStack;
   @Consume('tabScrollerBridge') tabScrollerBridge: TabScrollerBridge = new TabScrollerBridge();
-  @StorageLink('authPhase') @Watch('onAuthSnapshotChanged') authPhase: string = 'booting';
-  @StorageLink('isLoggedIn') isLoggedIn: boolean = false;
+  @StorageProp('authPhase') @Watch('onAuthSnapshotChanged') authPhase: AuthPhase = 'booting';
   @StorageLink('rootTabActive') rootTabActive: boolean = false;
   @StorageProp('topRectHeight') topInset: number = 0;
   @StorageProp('bottomRectHeight') bottomInset: number = 0;
@@ -232,8 +232,9 @@ export struct LibraryPage {
   private onAuthSnapshotChanged(): void {
     if (this.authPhase === 'authenticated') {
       this.activateLibrary();
-    } else if (this.authPhase === 'anonymous') {
+    } else {
       this.vm.reset();
+      this._searchKeyword = '';
     }
   }
 
@@ -288,7 +289,7 @@ export struct LibraryPage {
   }
 
   build() {
-    if (this.authPhase === 'authenticated' && this.isLoggedIn) {
+    if (this.authPhase === 'authenticated') {
       this.buildAuthenticatedScaffold()
     } else {
       this.buildUnauthenticatedScaffold()

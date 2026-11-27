@@ -1,6 +1,7 @@
 import { Song } from '../../api/SubsonicTypes';
 import { SongCache } from '../../cache/SongCache';
-import { SongDownloadRequest } from '../../cache/SongCacheTypes';
+import { SongCacheStore } from '../../cache/SongCacheStore';
+import { SongCacheStatus, SongDownloadRequest } from '../../cache/SongCacheTypes';
 import { ToastUtil } from '../../common/ToastUtil';
 import { PlaybackService } from '../../playback/PlaybackService';
 import { PlaybackPhase } from '../../playback/PlaybackSnapshot';
@@ -49,15 +50,46 @@ struct MusicListCoverThumb {
 
 @Component
 export struct BrowseSongRow {
-  @Prop song: Song = EMPTY_SONG;
+  @Prop @Watch('bindCacheStatus') song: Song = EMPTY_SONG;
   @Prop showArtist: boolean = false;
   @Prop showCover: boolean = false;
   @Prop coverArtId: string = '';
   @Prop showRemoveFromRecent: boolean = false;
   @StorageProp('playbackTrackId') private playbackTrackId: string = '';
   @StorageProp('playbackPhase') private playbackPhase: PlaybackPhase = 'idle';
+  @State private cacheStatus: SongCacheStatus = 'none';
   onPlay: () => void = () => {};
   onRemoveFromRecent: (songId: string) => void = (_songId: string) => {};
+  private subscribedSongId: string = '';
+  private unsubscribeCache: (() => void) | null = null;
+
+  aboutToAppear(): void {
+    this.bindCacheStatus();
+  }
+
+  aboutToDisappear(): void {
+    this.unsubscribeCache?.();
+    this.unsubscribeCache = null;
+    this.subscribedSongId = '';
+  }
+
+  private bindCacheStatus(): void {
+    const id: string = this.song.id;
+    if (id === this.subscribedSongId) {
+      return;
+    }
+    this.unsubscribeCache?.();
+    this.unsubscribeCache = null;
+    this.subscribedSongId = id;
+    this.cacheStatus = SongCache.getStatus(id);
+    if (id.length > 0) {
+      this.unsubscribeCache = SongCacheStore.subscribeSong(id, (): void => {
+        if (this.subscribedSongId === id) {
+          this.cacheStatus = SongCache.getStatus(id);
+        }
+      });
+    }
+  }
 
   private isHighlighted(): boolean {
     return this.playbackTrackId.length > 0 && this.playbackTrackId === this.song.id;
@@ -66,6 +98,15 @@ export struct BrowseSongRow {
   private trailingMetaText(): string {
     return this.isHighlighted() && this.playbackPhase === 'playing' ?
       '正在播放' : formatTrackDuration(this.song.duration);
+  }
+
+  private cacheStatusLabel(): string {
+    switch (this.cacheStatus) {
+      case 'queued': return '排队中';
+      case 'downloading': return '下载中';
+      case 'cached': return '可离线';
+      default: return '';
+    }
   }
 
   private showToast(message: string): void {
@@ -88,7 +129,8 @@ export struct BrowseSongRow {
         }
       },
       {
-        value: '下载',
+        value: this.cacheStatus === 'none' ? '下载到本地' : this.cacheStatusLabel(),
+        enabled: this.cacheStatus === 'none',
         action: (): void => { void this.requestDownload(song); }
       },
       {
@@ -161,12 +203,21 @@ export struct BrowseSongRow {
         .flexShrink(1)
         .margin({ right: UiTokens.MUSIC_LIST_TEXT_TRAILING_GAP })
 
-      Text(this.trailingMetaText())
-        .fontSize(11)
-        .fontColor(UiTokens.COLOR_TEXT_TERTIARY)
-        .maxLines(1)
-        .flexShrink(0)
-        .margin({ right: 4 })
+      Column({ space: 2 }) {
+        Text(this.trailingMetaText())
+          .fontSize(11)
+          .fontColor(UiTokens.COLOR_TEXT_TERTIARY)
+          .maxLines(1)
+        if (this.cacheStatus !== 'none') {
+          Text(this.cacheStatusLabel())
+            .fontSize(11)
+            .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
+            .maxLines(1)
+        }
+      }
+      .alignItems(HorizontalAlign.End)
+      .flexShrink(0)
+      .margin({ right: 4 })
 
       MoreMenuIconButton({ menuItems: this.menuItemsFor(this.song) })
         .flexShrink(0)

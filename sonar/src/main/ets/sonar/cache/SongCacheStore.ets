@@ -6,6 +6,35 @@ const KEY_AUTO_CACHE_MODE: string = 'songCacheAutoMode';
 
 /** 缓存用量 AppStorage 单源，UI 通过 @StorageLink 订阅 */
 export class SongCacheStore {
+  private static readonly songListeners: Map<string, Set<() => void>> = new Map();
+
+  static subscribeSong(id: string, listener: () => void): () => void {
+    const listeners: Set<() => void> = SongCacheStore.songListeners.get(id) ?? new Set();
+    listeners.add(listener);
+    SongCacheStore.songListeners.set(id, listeners);
+    return (): void => {
+      listeners.delete(listener);
+      if (listeners.size === 0 && SongCacheStore.songListeners.get(id) === listeners) {
+        SongCacheStore.songListeners.delete(id);
+      }
+    };
+  }
+
+  static publishSong(id: string): void {
+    const listeners: Set<() => void> | undefined = SongCacheStore.songListeners.get(id);
+    if (listeners !== undefined) {
+      for (const listener of Array.from(listeners)) {
+        listener();
+      }
+    }
+  }
+
+  static publishSessionChange(): void {
+    for (const id of Array.from(SongCacheStore.songListeners.keys())) {
+      SongCacheStore.publishSong(id);
+    }
+  }
+
   static ensureInitialized(): void {
     if (AppStorage.get<number>(KEY_USED_BYTES) === undefined) {
       AppStorage.setOrCreate<number>(KEY_USED_BYTES, 0);

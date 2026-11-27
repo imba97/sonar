@@ -30,6 +30,10 @@ export class MediaCacheDisk {
     return `${this.directory}/${fileName}`;
   }
 
+  hasEntry(id: string): boolean {
+    return this.entries.has(id);
+  }
+
   async load(): Promise<void> {
     try {
       const result: CacheIndexResult = await TaskPoolRunner.loadMediaIndex(

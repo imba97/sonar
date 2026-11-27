@@ -6,7 +6,7 @@ import { MediaCacheScope } from './MediaCacheScope';
 import { SongCacheSession } from './SongCacheSession';
 import { SongCacheSettingsStore } from './SongCacheSettingsStore';
 import { SongCacheStore } from './SongCacheStore';
-import { MIN_CACHED_AUDIO_BYTES, SongDownloadRequest } from './SongCacheTypes';
+import { MIN_CACHED_AUDIO_BYTES, SongCacheStatus, SongDownloadRequest } from './SongCacheTypes';
 
 export class SongCache {
   private static context: common.UIAbilityContext | null = null;
@@ -36,6 +36,9 @@ export class SongCache {
       const session: SongCacheSession = new SongCacheSession(scope);
       SongCache.session = session;
       await session.initialize();
+      if (SongCache.session === session && session.isReady()) {
+        SongCacheStore.publishSessionChange();
+      }
     }
   }
 
@@ -50,6 +53,7 @@ export class SongCache {
     }
     SongCache.session = null;
     SongCacheStore.publishUsedBytes(0);
+    SongCacheStore.publishSessionChange();
     SongCache.releaseTask = session.release();
     try {
       await SongCache.releaseTask;
@@ -69,6 +73,10 @@ export class SongCache {
 
   static isComplete(id: string): boolean {
     return SongCache.current()?.resolve(id, false) != null;
+  }
+
+  static getStatus(id: string): SongCacheStatus {
+    return SongCache.current()?.getStatus(id) ?? 'none';
   }
 
   static shouldAutoCacheNow(): boolean {

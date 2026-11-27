@@ -11,7 +11,7 @@ import { MediaCacheDisk } from './MediaCacheDisk';
 import { MediaCacheScope } from './MediaCacheScope';
 import { SongCacheSettingsStore } from './SongCacheSettingsStore';
 import { SongCacheStore } from './SongCacheStore';
-import { MIN_CACHED_AUDIO_BYTES, SongDownloadOutcome, SongDownloadRequest } from './SongCacheTypes';
+import { MIN_CACHED_AUDIO_BYTES, SongCacheStatus, SongDownloadOutcome, SongDownloadRequest } from './SongCacheTypes';
 import { SongCacheWriter } from './SongCacheWriter';
 
 const MAX_DOWNLOAD_ATTEMPTS: number = 2;
@@ -62,7 +62,22 @@ export class SongCacheSession {
   }
 
   resolve(id: string, touch: boolean): string | null {
-    return this.disk.resolve(id, touch);
+    const indexed: boolean = this.disk.hasEntry(id);
+    const path: string | null = this.disk.resolve(id, touch);
+    if (indexed && path === null) {
+      this.publishUsage([id]);
+    }
+    return path;
+  }
+
+  getStatus(id: string): SongCacheStatus {
+    if (this.runningDownload(id)?.manual) {
+      return 'downloading';
+    }
+    if (this.manualRequests.has(id)) {
+      return 'queued';
+    }
+    return this.disk.hasEntry(id) ? 'cached' : 'none';
   }
 
   pin(id: string): void {
@@ -108,6 +123,7 @@ export class SongCacheSession {
       this.schedule(id, true);
       this.yieldAutomaticDownload();
     }
+    SongCacheStore.publishSong(id);
     return { state: 'queued', completion };
   }
 
@@ -139,15 +155,20 @@ export class SongCacheSession {
       manual?.settle('cancelled');
     } else if (this.resolve(id, false) !== null) {
       manual?.settle('completed');
+      SongCacheStore.publishSong(id);
     } else if (manual !== null || this.canAutoDownload()) {
       const download: SongDownload = { id, token: new CancelToken(), manual, committing: false };
       this.activeDownload = download;
+      if (manual !== null) {
+        SongCacheStore.publishSong(id);
+      }
       let outcome: SongDownloadOutcome = 'failed';
       try {
         outcome = await this.download(download);
       } finally {
         this.activeDownload = null;
         download.manual?.settle(outcome);
+        SongCacheStore.publishSong(id);
       }
     }
   }
@@ -161,15 +182,16 @@ export class SongCacheSession {
     this.manualRequests.delete(id);
     this.disk.remove(id);
     await this.disk.flush();
-    this.publishUsage();
+    this.publishUsage([id]);
   }
 
   async evictIfNeeded(): Promise<void> {
     const limit: number = this.settings.getLimitBytes();
-    if (this.disk.evict(limit, this.pinnedId).length > 0) {
+    const evicted: string[] = this.disk.evict(limit, this.pinnedId);
+    if (evicted.length > 0) {
       await this.disk.flush();
     }
-    this.publishUsage();
+    this.publishUsage(evicted);
   }
 
   async release(): Promise<void> {
@@ -186,9 +208,12 @@ export class SongCacheSession {
     await this.disk.close();
   }
 
-  private publishUsage(): void {
+  private publishUsage(changed: string[]): void {
     if (this.isReady()) {
       SongCacheStore.publishUsedBytes(this.disk.getUsedBytes());
+      for (const id of changed) {
+        SongCacheStore.publishSong(id);
+      }
     }
   }
 
@@ -242,7 +267,7 @@ export class SongCacheSession {
       this.disk.record(id, name, size);
       const evicted: string[] = this.disk.evict(limit, this.pinnedId);
       await this.disk.flush();
-      this.publishUsage();
+      this.publishUsage(evicted);
       if (!this.isReady() || download.token.isCancelled) {
         return 'cancelled';
       }

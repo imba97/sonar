@@ -3,6 +3,7 @@ import { GlassSurfaceHelper } from '../../ui/material/GlassSurfaceHelper';
 
 export interface TagButtonMenuItem {
   value: string;
+  enabled?: boolean;
   action: () => void;
 }
 

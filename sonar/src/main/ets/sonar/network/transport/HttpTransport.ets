@@ -53,7 +53,7 @@ export class HttpTransport {
         throw apiErr;
       }
       Logger.warn('HttpTransport', `local request failed, fallback remote: ${apiErr.message}`);
-      await EndpointRouter.handBackToRemote('request_fallback');
+      EndpointRouter.handBackToRemote('request_fallback');
       HttpTransport.throwIfCancelled(req.cancelToken);
       if (auth !== store.getCredentials()) {
         throw apiErr;

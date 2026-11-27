@@ -2,6 +2,7 @@ import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want 
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { display, window } from '@kit.ArkUI';
 import { AuthStore } from '../sonar/auth/AuthStore';
+import { NetworkCoordinator } from '../sonar/network/coordinator/NetworkCoordinator';
 import { EndpointRouter } from '../sonar/network/routing/EndpointRouter';
 import { PlaybackService } from '../sonar/playback/PlaybackService';
 import { ScreenProfileStore } from '../sonar/ui/adaptation/ScreenProfileStore';
@@ -37,6 +38,8 @@ export default class SonarAbility extends UIAbility {
   }
 
   async onDestroy(): Promise<void> {
+    EndpointRouter.stop();
+    NetworkCoordinator.shutdown();
     await PlaybackService.shutdown();
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onDestroy');
   }

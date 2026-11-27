@@ -88,7 +88,7 @@ export class AuthStore {
       const db: relationalStore.RdbStore = await relationalStore.getRdbStore(context, AUTH_DATABASE);
       await db.executeSql(CREATE_CREDENTIALS);
       const result: relationalStore.ResultSet = await db.querySql(
-        "SELECT remote_url, local_url, active_endpoint, username, salt, token " +
+        "SELECT remote_url, local_url, username, salt, token " +
         "FROM credentials WHERE id = 1 AND token <> ''");
       let auth: SavedAuth | null = null;
       try {
@@ -97,10 +97,10 @@ export class AuthStore {
           auth = {
             remoteServerUrl: result.getString(0),
             localServerUrl: localUrl.length > 0 ? localUrl : undefined,
-            activeEndpoint: localUrl.length > 0 && result.getString(2) === 'local' ? 'local' : 'remote',
-            username: result.getString(3),
-            salt: result.getString(4),
-            token: result.getString(5),
+            activeEndpoint: 'remote',
+            username: result.getString(2),
+            salt: result.getString(3),
+            token: result.getString(4),
             authMode: 'subsonicToken'
           };
         }
@@ -123,7 +123,7 @@ export class AuthStore {
       await this.db.executeSql(
         'INSERT OR REPLACE INTO credentials (id, remote_url, local_url, active_endpoint, username, password, salt, token) ' +
         'VALUES (1, ?, ?, ?, ?, ?, ?, ?)',
-        [auth.remoteServerUrl, auth.localServerUrl ?? '', auth.activeEndpoint,
+        [auth.remoteServerUrl, auth.localServerUrl ?? '', 'remote',
           auth.username, password, auth.salt, auth.token]);
     } catch (err) {
       throw new Error(`保存登录信息失败: ${(err as Error).message}`);
@@ -179,22 +179,12 @@ export class AuthStore {
     return (this.cachedAuth?.localServerUrl ?? '').length > 0;
   }
 
-  async setActiveEndpoint(endpoint: EndpointType): Promise<void> {
+  setActiveEndpoint(endpoint: EndpointType): void {
     const auth: SavedAuth | null = this.cachedAuth;
     if (auth === null || this.db === null) {
       return;
     }
-    const next: EndpointType = endpoint === 'local' && this.hasLocalServerUrl() ? 'local' : 'remote';
-    if (next === auth.activeEndpoint) {
-      return;
-    }
-    auth.activeEndpoint = next;
-    try {
-      await this.db.executeSql('UPDATE credentials SET active_endpoint = ? WHERE id = 1 AND salt = ? AND token = ?',
-        [next, auth.salt, auth.token]);
-    } catch (err) {
-      Logger.warn('AuthStore', `save active endpoint failed: ${(err as Error).message}`);
-    }
+    auth.activeEndpoint = endpoint === 'local' && this.hasLocalServerUrl() ? 'local' : 'remote';
   }
 
   isLoggedIn(): boolean {

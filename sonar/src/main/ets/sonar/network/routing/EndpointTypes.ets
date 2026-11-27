@@ -3,12 +3,10 @@ import { EndpointType } from '../../auth/AuthStore';
 export type { EndpointType };
 
 export type SwitchReason =
-  | 'bootstrap'
   | 'bootstrap_local'
-  | 'wifi_available'
+  | 'network_change'
   | 'cellular'
   | 'probe_success'
-  | 'probe_failed'
   | 'request_fallback'
   | 'manual';
 

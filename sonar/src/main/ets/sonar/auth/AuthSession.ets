@@ -127,10 +127,9 @@ export class AuthSession {
         Logger.warn('AuthSession', `initialize playback failed: ${(err as Error).message}`);
       }
     }
-    EndpointRouter.start();
     NetworkCoordinator.init();
     PlaybackPipeline.initialize();
-    void EndpointRouter.bootstrap(auth);
+    EndpointRouter.start();
   }
 
   private static clearAccountMemory(): void {

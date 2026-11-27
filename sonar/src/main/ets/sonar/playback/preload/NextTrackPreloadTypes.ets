@@ -7,11 +7,6 @@ import { PlaybackPhase } from '../PlaybackSnapshot';
 export const NEXT_PRELOAD_REMAINING_MS: number = 30_000;
 export const STREAM_WARMUP_TARGET_BYTES: number = 512 * 1024;
 
-export enum PreloadPhase {
-  Idle = 'idle',
-  Running = 'running'
-}
-
 export interface PreloadContext {
   currentSongId: string;
   nextSong: Song;
@@ -21,7 +16,7 @@ export interface PreloadContext {
   endpoint: EndpointType;
 }
 
-export type PreloadHandleKind = 'skip' | 'download' | 'standby' | 'streamWarmup';
+export type PreloadHandleKind = 'download' | 'standby' | 'streamWarmup';
 
 export interface PreloadHandle {
   kind: PreloadHandleKind;

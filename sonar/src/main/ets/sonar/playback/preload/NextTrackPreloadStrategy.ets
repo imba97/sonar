@@ -9,7 +9,6 @@ export interface PreloadDeps {
   isComplete: (songId: string) => boolean;
   shouldAutoCacheNow: () => boolean;
   isStandbyCapable: () => boolean;
-  onStandbyPrepareFailed: (songId: string) => void;
 }
 
 export interface NextTrackPreloadStrategy {

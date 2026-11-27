@@ -1,28 +1,47 @@
+import { EndpointType } from '../../auth/AuthStore';
+import { SongCache } from '../../cache/SongCache';
 import { StreamResource } from '../../network/media/StreamResource';
 import { AudioRenderSink } from './AudioRenderSink';
 
-type PlaybackSource = 'local' | 'remote';
-
-/** 单路 AVPlayer 槽位，active / standby 共用 */
 export class PlayerSlot {
   readonly sink: AudioRenderSink = new AudioRenderSink();
   streamResource: StreamResource | null = null;
-  songId: string = '';
-  playbackSource: PlaybackSource = 'remote';
-  localPath: string = '';
-  standbyReady: boolean = false;
+  localPath: string | null = null;
+  durationHint: number = 0;
+  private openedEndpoint: EndpointType | null = null;
 
-  async release(): Promise<void> {
-    if (this.streamResource !== null) {
-      this.streamResource.cancelToken.cancel();
-      this.streamResource = null;
+  async open(positionMs: number, autoPlay: boolean, allowLocal: boolean = true): Promise<void> {
+    const stream: StreamResource | null = this.streamResource;
+    if (stream === null || stream.cancelToken.isCancelled) {
+      return;
     }
-    this.sink.setStandbyPreparedCallback(null);
-    this.sink.setStandbyFailedCallback(null);
-    await this.sink.release();
-    this.songId = '';
-    this.localPath = '';
-    this.playbackSource = 'remote';
-    this.standbyReady = false;
+    this.localPath = allowLocal ? SongCache.resolveLocalPath(stream.songId) : null;
+    if (this.localPath !== null) {
+      this.openedEndpoint = null;
+      await this.sink.openLocalFile(this.localPath, positionMs, autoPlay);
+    } else {
+      stream.timeOffsetMs = 0;
+      stream.byteOffset = 0;
+      this.openedEndpoint = stream.getEndpoint();
+      await this.sink.openUrl(stream.resolveRequest().url, positionMs, autoPlay);
+    }
+  }
+
+  isOnCurrentEndpoint(): boolean {
+    return this.localPath !== null || this.openedEndpoint === this.streamResource?.getEndpoint();
+  }
+
+  clearStream(): void {
+    this.streamResource?.cancelToken.cancel();
+    this.streamResource = null;
+    this.localPath = null;
+    this.openedEndpoint = null;
+    this.durationHint = 0;
+  }
+
+  release(): Promise<void> {
+    this.clearStream();
+    this.sink.setListener(null);
+    return this.sink.release();
   }
 }

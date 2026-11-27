@@ -1,16 +1,12 @@
-import { common } from '@kit.AbilityKit';
-import { AuthStore, EndpointType } from '../../auth/AuthStore';
-import { AuthContext } from '../../network/auth/AuthContext';
 import { SongCache } from '../../cache/SongCache';
 import { Logger } from '../../common/Logger';
-import { HttpTransport } from '../../network/transport/HttpTransport';
 import { StreamResource } from '../../network/media/StreamResource';
 import { EndpointChangeEvent } from '../../network/routing/EndpointTypes';
-import { AudioRenderSink, AudioRenderSinkListener, PlaySinkPhase } from './AudioRenderSink';
+import { AudioRenderSinkListener, PlaySinkPhase } from './AudioRenderSink';
 import { PipelineMetrics } from './PipelineMetrics';
+import { PlaybackRecovery } from './PlaybackRecovery';
 import { PlayerSlot } from './PlayerSlot';
-
-type PlaybackSource = 'local' | 'remote';
+import { StandbyPlayer } from './StandbyPlayer';
 
 export interface PipelineOrchestratorCallbacks {
   onEnterBuffering(frozenPositionMs: number): void;
@@ -20,473 +16,186 @@ export interface PipelineOrchestratorCallbacks {
   onDurationChanged(durationMs: number): void;
   onCompleted(): void;
   onError(message: string): void;
-  getAuthoritativePositionMs(): number;
-  getCurrentPhase(): string;
 }
 
-const MAX_REPLAY_RETRIES: number = 3;
-
-/**
- * AVPlayer-only 播放编排：active / standby 双槽；首播 / 切网 / seek 共用 replayAt(HTTP URL)。
- */
 export class PipelineOrchestrator implements AudioRenderSinkListener {
   private callbacks: PipelineOrchestratorCallbacks | null = null;
-  private activeSlot: PlayerSlot = new PlayerSlot();
-  private standbySlot: PlayerSlot | null = null;
-  private migrating: boolean = false;
-  private bufferingActive: boolean = false;
-  private frozenPositionMs: number = 0;
-  private wasPlayingBeforeBuffer: boolean = false;
-  private durationMs: number = 0;
-  private replayRetryTimerId: number = -1;
-  private replayRetryCount: number = 0;
-  private lastReplayUrl: string = '';
-  private lastReplayLocalPath: string = '';
-  private lastReplaySeekMs: number = 0;
-  private lastReplayAutoPlay: boolean = false;
-  private playbackSource: PlaybackSource = 'remote';
-  /** replayAt(seek>0)：等 onReplayReady 再 exitBuffering */
-  private awaitReplayReady: boolean = false;
-  private standbyPrepareFailedCb: ((songId: string) => void) | null = null;
+  private active: PlayerSlot = new PlayerSlot();
+  private readonly standby: StandbyPlayer = new StandbyPlayer();
+  private readonly recovery: PlaybackRecovery = new PlaybackRecovery();
+  private generation: number = 0;
+  private wantsPlay: boolean = false;
+  private allowLocal: boolean = true;
+  private failedPosition: number | null = null;
+  private released: boolean = false;
 
   constructor() {
-    this.activeSlot.sink.setListener(this);
-  }
-
-  setContext(_context: common.UIAbilityContext): void {
+    this.active.sink.setListener(this);
   }
 
   setCallbacks(callbacks: PipelineOrchestratorCallbacks | null): void {
     this.callbacks = callbacks;
   }
 
-  setStandbyPrepareFailedCallback(callback: ((songId: string) => void) | null): void {
-    this.standbyPrepareFailedCb = callback;
+  setStandbyPrepareFailedCallback(callback: ((resource: StreamResource) => void) | null): void {
+    this.standby.setFailureCallback(callback);
   }
 
-  async initialize(): Promise<void> {
-    await this.activeSlot.sink.initialize();
+  initialize(): Promise<void> {
+    return this.active.sink.initialize();
   }
 
   async release(): Promise<void> {
-    await this.cancel(false);
-    await this.cancelStandby();
-    await this.activeSlot.release();
+    this.released = true;
+    this.callbacks = null;
+    this.standby.setFailureCallback(null);
+    this.invalidateActive();
+    await Promise.all([this.active.release(), this.standby.cancel()]);
   }
 
   getActiveStreamResource(): StreamResource | null {
-    return this.activeSlot.streamResource;
+    return this.active.streamResource;
   }
 
-  setActiveStreamResource(resource: StreamResource | null): void {
-    this.activeSlot.streamResource = resource;
-  }
-
-  async startTrack(streamResource: StreamResource, durationMs: number, autoPlay: boolean): Promise<void> {
-    await this.cancel(false);
-    this.activeSlot.streamResource = streamResource;
-    this.activeSlot.songId = streamResource.songId;
-    this.durationMs = durationMs;
-    await this.replayAtCurrentTarget(0, autoPlay);
+  async startTrack(resource: StreamResource, durationMs: number, autoPlay: boolean): Promise<void> {
+    const retiring: Promise<void> =
+      this.active.streamResource === null ? Promise.resolve() : this.cancel();
+    const generation: number = ++this.generation;
+    await retiring;
+    if (this.released || generation !== this.generation) {
+      resource.cancelToken.cancel();
+      return;
+    }
+    this.active.streamResource = resource;
+    this.active.durationHint = durationMs;
+    this.wantsPlay = autoPlay;
+    this.allowLocal = true;
+    await this.openActive(0);
     PipelineMetrics.recordTrackStart();
   }
 
-  async cancel(keepStreamResource: boolean = false): Promise<void> {
-    this.clearReplayRetry();
-    if (this.activeSlot.streamResource !== null && !keepStreamResource) {
-      this.activeSlot.streamResource.cancelToken.cancel();
-    }
-    await this.activeSlot.sink.stop();
-    this.bufferingActive = false;
-    this.awaitReplayReady = false;
-    this.migrating = false;
-    this.replayRetryCount = 0;
-    if (!keepStreamResource) {
-      this.activeSlot.streamResource = null;
-      this.activeSlot.songId = '';
-    }
+  cancel(): Promise<void> {
+    this.invalidateActive();
+    this.active.clearStream();
+    return this.active.sink.stop();
   }
 
-  async prepareStandby(streamResource: StreamResource, _durationMs: number): Promise<boolean> {
-    await this.cancelStandby();
-    const slot: PlayerSlot = new PlayerSlot();
-    slot.streamResource = streamResource;
-    slot.songId = streamResource.songId;
-    slot.sink.setStandbyPreparedCallback((): void => {
-      slot.standbyReady = true;
-    });
-    slot.sink.setStandbyFailedCallback((): void => {
-      this.standbyPrepareFailedCb?.(slot.songId);
-      if (this.standbySlot === slot) {
-        this.standbySlot = null;
-      }
-      void slot.release();
-    });
-    await slot.sink.initialize();
-    const localPath: string | null = SongCache.resolveLocalPath(streamResource.songId);
-    try {
-      if (localPath !== null) {
-        slot.playbackSource = 'local';
-        slot.localPath = localPath;
-        await slot.sink.openLocalFile(localPath, 0, false);
-      } else {
-        slot.playbackSource = 'remote';
-        const url: string = streamResource.resolveRequest().url;
-        await slot.sink.openUrl(url, 0, false);
-      }
-    } catch (err) {
-      Logger.warn('PipelineOrchestrator', `prepareStandby failed: ${(err as Error).message}`);
-      await slot.release();
-      return false;
+  prepareStandby(resource: StreamResource, durationMs: number): Promise<void> {
+    if (this.released) {
+      resource.cancelToken.cancel();
+      return Promise.resolve();
     }
-    if (slot.sink.getPhase() === 'error') {
-      await slot.release();
-      return false;
-    }
-    this.standbySlot = slot;
-    return true;
+    return this.standby.prepare(resource, durationMs);
   }
 
-  isStandbyReady(songId: string): boolean {
-    if (this.standbySlot === null || this.standbySlot.songId !== songId) {
-      return false;
-    }
-    if (!this.standbySlot.standbyReady) {
-      return false;
-    }
-    const phase: PlaySinkPhase = this.standbySlot.sink.getPhase();
-    return phase === 'paused';
+  cancelStandby(resource?: StreamResource): Promise<void> {
+    return this.standby.cancel(resource);
   }
 
-  async promoteStandbyToActive(autoPlay: boolean): Promise<boolean> {
-    if (this.standbySlot === null || !this.standbySlot.standbyReady) {
+  async promoteStandbyToActive(songId: string): Promise<boolean> {
+    const slot: PlayerSlot | null = this.standby.takeReady(songId);
+    if (slot === null) {
       return false;
     }
-    const promoted: PlayerSlot = this.standbySlot;
-    this.standbySlot = null;
-    promoted.sink.setStandbyPreparedCallback(null);
-    promoted.sink.setStandbyFailedCallback(null);
-
-    const oldActive: PlayerSlot = this.activeSlot;
-    oldActive.sink.setListener(null);
-    await oldActive.sink.release();
-
-    this.activeSlot = promoted;
-    promoted.sink.setListener(this);
-    this.playbackSource = promoted.playbackSource;
-    const fromSink: number = promoted.sink.getDurationMs();
-    if (fromSink > 0) {
-      this.durationMs = fromSink;
+    const previous: PlayerSlot = this.active;
+    this.invalidateActive();
+    const generation: number = this.generation;
+    this.active = slot;
+    this.wantsPlay = true;
+    this.allowLocal = true;
+    slot.sink.setListener(this);
+    await previous.release();
+    if (generation !== this.generation) {
+      return false;
     }
-
-    if (autoPlay) {
-      await promoted.sink.play();
-    }
+    await slot.sink.play();
     PipelineMetrics.recordTrackStart();
     return true;
-  }
-
-  async cancelStandby(): Promise<void> {
-    if (this.standbySlot === null) {
-      return;
-    }
-    const slot: PlayerSlot = this.standbySlot;
-    this.standbySlot = null;
-    await slot.release();
-  }
-
-  async migrateInPlace(frozenPositionMs: number, wasPlaying: boolean): Promise<void> {
-    if (this.activeSlot.streamResource === null || this.migrating) {
-      return;
-    }
-    if (this.playbackSource === 'local') {
-      return;
-    }
-    this.migrating = true;
-    this.clearReplayRetry();
-    this.frozenPositionMs = frozenPositionMs;
-    this.wasPlayingBeforeBuffer = wasPlaying;
-    this.replayRetryCount = 0;
-    this.enterBuffering(frozenPositionMs);
-    await this.activeSlot.sink.stop();
-    try {
-      await PipelineOrchestrator.probeStreamEndpoint(this.activeSlot.streamResource.getEndpoint());
-    } catch (err) {
-      Logger.warn('PipelineOrchestrator', `endpoint probe: ${(err as Error).message}`);
-    }
-    this.activeSlot.streamResource.timeOffsetMs = 0;
-    this.activeSlot.streamResource.byteOffset = 0;
-    const url: string = this.resolveStreamUrl();
-    await this.replayAt(url, frozenPositionMs, wasPlaying);
-    PipelineMetrics.recordMigrate();
-    this.migrating = false;
   }
 
   async onNetworkPathChanged(event: EndpointChangeEvent): Promise<void> {
-    if (this.activeSlot.streamResource !== null) {
-      this.activeSlot.streamResource.migrate(event.to);
+    const resource: StreamResource | null = this.active.streamResource;
+    resource?.migrate(event.to);
+    void this.standby.cancel();
+    if (resource !== null && !this.active.isOnCurrentEndpoint()) {
+      const positionMs: number = this.resumePositionMs();
+      this.beginRecovery(positionMs);
+      await this.openActive(positionMs);
+      PipelineMetrics.recordMigrate();
     }
-    if (this.standbySlot !== null) {
-      await this.cancelStandby();
-    }
-    const frozenMs: number = this.callbacks?.getAuthoritativePositionMs() ?? this.frozenPositionMs;
-    const phase: string = this.callbacks?.getCurrentPhase() ?? 'idle';
-    const wasPlaying: boolean = phase === 'playing' || this.wasPlayingBeforeBuffer;
-    if (this.activeSlot.streamResource === null) {
-      return;
-    }
-    await this.migrateInPlace(frozenMs, wasPlaying);
   }
 
   async seek(positionMs: number): Promise<void> {
-    if (this.activeSlot.streamResource === null) {
+    if (this.active.streamResource === null) {
       return;
     }
-    if (this.activeSlot.sink.canSeekInPlace()) {
-      await this.activeSlot.sink.seek(positionMs);
-      this.frozenPositionMs = positionMs;
-      PipelineMetrics.recordSeek();
-      return;
+    if (this.recovery.active || !this.active.sink.seek(positionMs)) {
+      this.beginRecovery(positionMs);
+      await this.openActive(positionMs);
     }
-    const wasPlaying: boolean = this.callbacks?.getCurrentPhase() === 'playing';
-    await this.replayAtCurrentTarget(positionMs, wasPlaying);
     PipelineMetrics.recordSeek();
   }
 
   async play(): Promise<void> {
-    const sinkPhase: PlaySinkPhase = this.activeSlot.sink.getPhase();
-    if (sinkPhase === 'error' || sinkPhase === 'stopped' || sinkPhase === 'idle') {
-      await this.resumeAfterError();
+    if (this.active.streamResource === null) {
       return;
     }
-    await this.activeSlot.sink.play();
-  }
-
-  async resumeAfterError(): Promise<void> {
-    if (this.activeSlot.streamResource === null) {
-      return;
+    this.wantsPlay = true;
+    const phase: PlaySinkPhase = this.getPhase();
+    if (phase === 'error' || phase === 'stopped' || phase === 'idle') {
+      const positionMs: number = this.getPositionMs();
+      this.beginRecovery(positionMs);
+      await this.openActive(positionMs);
+    } else {
+      await this.active.sink.play();
     }
-    const frozenMs: number = this.callbacks?.getAuthoritativePositionMs() ?? this.frozenPositionMs;
-    await this.replayAtCurrentTarget(frozenMs > 0 ? frozenMs : this.activeSlot.sink.getPositionMs(), true);
   }
 
-  async pause(): Promise<void> {
-    await this.activeSlot.sink.pause();
+  pause(): Promise<void> {
+    this.wantsPlay = false;
+    return this.active.sink.pause();
+  }
+
+  isPlaybackRequested(): boolean {
+    return this.wantsPlay && this.active.streamResource !== null &&
+      (this.recovery.active || this.failedPosition === null);
   }
 
   getPositionMs(): number {
-    if (this.bufferingActive) {
-      return this.frozenPositionMs;
-    }
-    return this.activeSlot.sink.getPositionMs();
+    return this.recovery.active ? this.recovery.positionMs : this.failedPosition ?? this.active.sink.getPositionMs();
   }
 
   getDurationMs(): number {
-    const fromSink: number = this.activeSlot.sink.getDurationMs();
-    return fromSink > 0 ? fromSink : this.durationMs;
+    const native: number = this.active.sink.getDurationMs();
+    return native > 0 ? native : this.active.durationHint;
   }
 
   getPhase(): PlaySinkPhase {
-    return this.activeSlot.sink.getPhase();
+    return this.failedPosition !== null && !this.recovery.active ? 'error' : this.active.sink.getPhase();
   }
 
   isBuffering(): boolean {
-    return this.bufferingActive;
-  }
-
-  isAwaitingReplayReady(): boolean {
-    return this.awaitReplayReady;
-  }
-
-  private async replayAtCurrentTarget(seekMs: number, shouldResumeAfterLoad: boolean): Promise<void> {
-    if (this.activeSlot.streamResource === null) {
-      return;
-    }
-    const localPath: string | null = SongCache.resolveLocalPath(this.activeSlot.streamResource.songId);
-    if (localPath !== null) {
-      this.playbackSource = 'local';
-      this.activeSlot.playbackSource = 'local';
-      this.activeSlot.localPath = localPath;
-      await this.replayAtLocal(localPath, seekMs, shouldResumeAfterLoad);
-      return;
-    }
-    this.playbackSource = 'remote';
-    this.activeSlot.playbackSource = 'remote';
-    const url: string = this.resolveStreamUrl();
-    await this.replayAt(url, seekMs, shouldResumeAfterLoad);
-  }
-
-  /** open → prepare → play → seek(切网) → 退出 buffering 后按需恢复播放 */
-  private async replayAt(url: string, seekMs: number, shouldResumeAfterLoad: boolean): Promise<void> {
-    this.lastReplayUrl = url;
-    this.lastReplayLocalPath = '';
-    this.lastReplaySeekMs = seekMs;
-    this.lastReplayAutoPlay = shouldResumeAfterLoad;
-    this.awaitReplayReady = seekMs > 0;
-    if (seekMs > 0 && !this.bufferingActive) {
-      this.wasPlayingBeforeBuffer = shouldResumeAfterLoad;
-      this.enterBuffering(seekMs);
-    }
-    const autoPlayDuringLoad: boolean = seekMs === 0 && shouldResumeAfterLoad && !this.bufferingActive;
-    try {
-      await this.activeSlot.sink.openUrl(url, seekMs, autoPlayDuringLoad);
-    } catch (err) {
-      Logger.warn('PipelineOrchestrator', `replayAt failed: ${(err as Error).message}`);
-      this.callbacks?.onError((err as Error).message);
-    }
-  }
-
-  private async replayAtLocal(localPath: string, seekMs: number, shouldResumeAfterLoad: boolean): Promise<void> {
-    this.lastReplayLocalPath = localPath;
-    this.lastReplayUrl = '';
-    this.lastReplaySeekMs = seekMs;
-    this.lastReplayAutoPlay = shouldResumeAfterLoad;
-    this.awaitReplayReady = seekMs > 0;
-    if (seekMs > 0 && !this.bufferingActive) {
-      this.wasPlayingBeforeBuffer = shouldResumeAfterLoad;
-      this.enterBuffering(seekMs);
-    }
-    const autoPlayDuringLoad: boolean = seekMs === 0 && shouldResumeAfterLoad && !this.bufferingActive;
-    try {
-      await this.activeSlot.sink.openLocalFile(localPath, seekMs, autoPlayDuringLoad);
-    } catch (err) {
-      const error: Error = err as Error;
-      Logger.warn('PipelineOrchestrator', `replayAtLocal failed: ${error.message}`);
-      if (this.activeSlot.streamResource !== null &&
-        SongCache.shouldInvalidateLocalCache(localPath, error)) {
-        await SongCache.removeEntry(this.activeSlot.streamResource.songId);
-      }
-      this.playbackSource = 'remote';
-      this.activeSlot.playbackSource = 'remote';
-      const url: string = this.resolveStreamUrl();
-      await this.replayAt(url, seekMs, shouldResumeAfterLoad);
-    }
-  }
-
-  private static async probeStreamEndpoint(endpoint: EndpointType): Promise<void> {
-    const creds = AuthStore.getInstance().getCredentials();
-    if (creds === null) {
-      return;
-    }
-    const pingUrl: string = AuthContext.buildRestUrl('ping.view', [], creds, endpoint);
-    await HttpTransport.probeRest(pingUrl);
-  }
-
-  private resolveStreamUrl(): string {
-    if (this.activeSlot.streamResource === null) {
-      return '';
-    }
-    return this.activeSlot.streamResource.resolveRequest().url;
-  }
-
-  private enterBuffering(frozenPositionMs: number): void {
-    this.bufferingActive = true;
-    this.frozenPositionMs = frozenPositionMs;
-    this.callbacks?.onEnterBuffering(frozenPositionMs);
-  }
-
-  private exitBuffering(): void {
-    if (!this.bufferingActive) {
-      return;
-    }
-    const shouldResume: boolean = this.wasPlayingBeforeBuffer;
-    const targetMs: number = this.frozenPositionMs;
-    this.bufferingActive = false;
-    this.wasPlayingBeforeBuffer = false;
-    this.replayRetryCount = 0;
-    this.callbacks?.onExitBuffering();
-    void this.resumeAfterBufferingExit(shouldResume, targetMs);
-  }
-
-  private async resumeAfterBufferingExit(shouldResume: boolean, targetMs: number): Promise<void> {
-    if (targetMs > 0) {
-      const currentMs: number = this.activeSlot.sink.getPositionMs();
-      if (Math.abs(currentMs - targetMs) > 1500) {
-        await this.activeSlot.sink.seek(targetMs);
-      }
-    }
-    if (shouldResume) {
-      await this.activeSlot.sink.play();
-    }
-  }
-
-  private clearReplayRetry(): void {
-    if (this.replayRetryTimerId >= 0) {
-      clearTimeout(this.replayRetryTimerId);
-      this.replayRetryTimerId = -1;
-    }
-  }
-
-  private scheduleReplayRetry(): void {
-    if (!this.bufferingActive ||
-      (this.lastReplayUrl.length === 0 && this.lastReplayLocalPath.length === 0)) {
-      return;
-    }
-    if (this.replayRetryCount >= MAX_REPLAY_RETRIES) {
-      Logger.warn('PipelineOrchestrator', 'replay retries exhausted');
-      this.bufferingActive = false;
-      this.callbacks?.onError('replay retries exhausted');
-      return;
-    }
-    this.replayRetryCount++;
-    const delayMs: number = 1500 * this.replayRetryCount;
-    this.clearReplayRetry();
-    this.replayRetryTimerId = setTimeout((): void => {
-      this.replayRetryTimerId = -1;
-      if (!this.bufferingActive ||
-        (this.lastReplayUrl.length === 0 && this.lastReplayLocalPath.length === 0)) {
-        return;
-      }
-      Logger.info('PipelineOrchestrator',
-        `retry replay attempt=${this.replayRetryCount} pos=${this.frozenPositionMs}`);
-      void this.retryReplayAfterError();
-    }, delayMs);
-  }
-
-  private retryReplayAfterError(): void {
-    if (!this.bufferingActive || this.activeSlot.streamResource === null) {
-      return;
-    }
-    this.activeSlot.streamResource.timeOffsetMs = 0;
-    const seekMs: number = this.frozenPositionMs > 0 ? this.frozenPositionMs : this.lastReplaySeekMs;
-    void this.replayAtCurrentTarget(seekMs, this.lastReplayAutoPlay);
+    return this.recovery.active;
   }
 
   onPhaseChanged(phase: PlaySinkPhase): void {
-    if (this.bufferingActive && !this.awaitReplayReady) {
-      const replayDone: boolean =
-        phase === 'playing' ||
-        (phase === 'paused' && !this.lastReplayAutoPlay);
-      if (replayDone) {
-        this.exitBuffering();
-      }
+    if (phase === 'error' || this.active.streamResource === null) {
+      return;
+    }
+    if (this.recovery.active && (phase === 'playing' || phase === 'paused')) {
+      this.failedPosition = null;
+      this.endRecovery();
     }
     this.callbacks?.onPhaseChanged(phase);
   }
 
-  onReplayReady(positionMs: number): void {
-    this.awaitReplayReady = false;
-    if (this.activeSlot.streamResource !== null) {
-      this.activeSlot.streamResource.timeOffsetMs = 0;
-    }
-    const reportPos: number =
-      this.bufferingActive && this.frozenPositionMs > 0 ? this.frozenPositionMs : positionMs;
-    if (this.bufferingActive) {
-      this.exitBuffering();
-    }
-    this.callbacks?.onPositionChanged(reportPos);
-  }
-
   onPositionChanged(positionMs: number): void {
-    if (!this.bufferingActive) {
+    if (!this.recovery.active) {
       this.callbacks?.onPositionChanged(positionMs);
     }
   }
 
   onDurationChanged(durationMs: number): void {
-    if (durationMs > 0) {
-      this.durationMs = durationMs;
-    }
     this.callbacks?.onDurationChanged(durationMs);
   }
 
@@ -494,11 +203,87 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     this.callbacks?.onCompleted();
   }
 
-  onError(message: string): void {
-    Logger.warn('PipelineOrchestrator', message);
-    if (this.bufferingActive) {
-      this.scheduleReplayRetry();
+  onError(error: Error): void {
+    const resource: StreamResource | null = this.active.streamResource;
+    if (resource === null) {
+      return;
     }
-    this.callbacks?.onError(message);
+    const generation: number = this.generation;
+    const localPath: string | null = this.active.localPath;
+    if (localPath !== null && this.allowLocal) {
+      this.allowLocal = false;
+      void this.fallbackFromLocal(resource, localPath, error, generation);
+      return;
+    }
+    if (!this.recovery.schedule((): void => {
+      if (generation === this.generation) {
+        void this.openActive(this.recovery.positionMs);
+      }
+    })) {
+      this.failedPosition = this.resumePositionMs();
+      this.endRecovery();
+      this.callbacks?.onError(error.message);
+    }
+  }
+
+  private async openActive(positionMs: number): Promise<void> {
+    const generation: number = ++this.generation;
+    const slot: PlayerSlot = this.active;
+    const autoPlay: boolean = this.wantsPlay;
+    try {
+      await slot.open(positionMs, autoPlay, this.allowLocal);
+      if (generation === this.generation && autoPlay !== this.wantsPlay) {
+        if (this.wantsPlay) {
+          await slot.sink.play();
+        } else {
+          await slot.sink.pause();
+        }
+      }
+    } catch (err) {
+      if (generation === this.generation) {
+        this.onError(err as Error);
+      }
+    }
+  }
+
+  private async fallbackFromLocal(resource: StreamResource, localPath: string, error: Error,
+    generation: number): Promise<void> {
+    const positionMs: number = this.resumePositionMs();
+    if (!this.recovery.active) {
+      this.beginRecovery(positionMs);
+    }
+    if (SongCache.shouldInvalidateLocalCache(localPath, error)) {
+      try {
+        await SongCache.removeEntry(resource.songId);
+      } catch (err) {
+        Logger.warn('PipelineOrchestrator', `cache removal failed: ${(err as Error).message}`);
+      }
+    }
+    if (generation === this.generation) {
+      await this.openActive(positionMs);
+    }
+  }
+
+  private beginRecovery(positionMs: number): void {
+    this.recovery.begin(positionMs);
+    this.callbacks?.onEnterBuffering(positionMs);
+  }
+
+  private resumePositionMs(): number {
+    return this.recovery.active ? this.recovery.positionMs : this.failedPosition ?? this.active.sink.getResumePositionMs();
+  }
+
+  private endRecovery(): void {
+    if (this.recovery.active) {
+      this.recovery.clear();
+      this.callbacks?.onExitBuffering();
+    }
+  }
+
+  private invalidateActive(): void {
+    this.generation++;
+    this.recovery.clear();
+    this.wantsPlay = false;
+    this.failedPosition = null;
   }
 }

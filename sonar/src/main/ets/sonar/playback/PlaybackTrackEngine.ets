@@ -2,6 +2,7 @@ import { Song } from '../api/SubsonicTypes';
 import { Logger } from '../common/Logger';
 import { SongCache } from '../cache/SongCache';
 import { MediaResourceService } from '../network/media/MediaResourceService';
+import { StreamResource } from '../network/media/StreamResource';
 import { EndpointChangeEvent } from '../network/routing/EndpointTypes';
 import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { BackgroundPlayback } from './BackgroundPlayback';
@@ -42,15 +43,14 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
       enqueueDownload: (id: string): void => { void SongCache.enqueueDownload(id); },
       isComplete: (id: string): boolean => SongCache.isComplete(id),
       shouldAutoCacheNow: (): boolean => SongCache.shouldAutoCacheNow(),
-      isStandbyCapable: (): boolean => PreloadDeviceCapability.isStandbyCapable(),
-      onStandbyPrepareFailed: (songId: string): void => { this.preload.handleStandbyPrepareFailed(songId); }
+      isStandbyCapable: (): boolean => PreloadDeviceCapability.isStandbyCapable()
     });
   }
 
   async initialize(): Promise<void> {
     this.player.setCallbacks(this);
-    this.player.setStandbyPrepareFailedCallback((songId: string): void => {
-      this.preload.handleStandbyPrepareFailed(songId);
+    this.player.setStandbyPrepareFailedCallback((resource: StreamResource): void => {
+      this.preload.handleStandbyPrepareFailed(resource);
     });
     await this.player.initialize();
     await PreloadDeviceCapability.probe();
@@ -106,8 +106,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     this.reporting.bindSong(song);
     try {
       const isLocal: boolean = SongCache.resolveLocalPath(song.id) !== null;
-      const promoted: boolean = !isLocal && this.player.isStandbyReady(song.id) &&
-        await this.player.promoteStandbyToActive(true);
+      const promoted: boolean = !isLocal && await this.player.promoteStandbyToActive(song.id);
       if (!promoted) {
         await this.player.startTrack(MediaResourceService.openStream(song.id), track.durationMs, true);
       }
@@ -126,10 +125,6 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     if (sink === 'playing' || this.player.getActiveStreamResource() === null) {
       return;
     }
-    if (sink === 'error' || sink === 'loading') {
-      await this.player.resumeAfterError();
-      return;
-    }
     if (sink === 'paused' || this.presentation.phase === 'paused') {
       this.presentation.phase = 'loading';
       this.presentation.publish();
@@ -143,7 +138,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
   }
 
   isPlaying(): boolean {
-    return this.presentation.phase === 'playing' || this.player.getPhase() === 'playing';
+    return this.player.isPlaybackRequested();
   }
 
   hasStream(): boolean {
@@ -169,8 +164,8 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
 
   async onNetworkPathChanged(event: EndpointChangeEvent): Promise<void> {
     if (this.hasStream() && this.presentation.phase !== 'idle') {
-      await this.player.onNetworkPathChanged(event);
       this.preload.onEndpointChanged();
+      await this.player.onNetworkPathChanged(event);
     }
   }
 
@@ -194,10 +189,6 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
 
   onPhaseChanged(sink: PlaySinkPhase): void {
     if (this.preparing || !this.hasStream()) {
-      return;
-    }
-    if (sink === 'error') {
-      this.onError('player error');
       return;
     }
     const phase: PlaybackPhase = PlaybackPresentation.fromSink(sink);
@@ -266,14 +257,6 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
       this.presentation.publish();
     }
     BackgroundPlayback.sync(this.presentation.snapshot);
-  }
-
-  getAuthoritativePositionMs(): number {
-    return this.presentation.positionMs();
-  }
-
-  getCurrentPhase(): string {
-    return this.presentation.snapshot.phase;
   }
 
   private finishTrack(): void {

@@ -16,14 +16,13 @@ export class PlayerStandbyPreloadStrategy implements NextTrackPreloadStrategy {
     const resource = deps.openStream(ctx.nextSong.id);
     const durationMs: number = ctx.nextSong.duration > 0 ? ctx.nextSong.duration * 1000 : 0;
     Logger.debug('PlayerStandbyPreloadStrategy', `prepareStandby songId=${ctx.nextSong.id}`);
-    void deps.orchestrator.prepareStandby(resource, durationMs).then((ok: boolean): void => {
-      if (!ok) {
-        deps.onStandbyPrepareFailed(ctx.nextSong.id);
-      }
-    });
+    void deps.orchestrator.prepareStandby(resource, durationMs);
     return { kind: 'standby', songId: ctx.nextSong.id, streamResource: resource };
   }
 
-  cancel(_handle: PreloadHandle, _deps: PreloadDeps): void {
+  cancel(handle: PreloadHandle, deps: PreloadDeps): void {
+    if (handle.streamResource !== undefined) {
+      void deps.orchestrator.cancelStandby(handle.streamResource);
+    }
   }
 }

@@ -11,7 +11,7 @@ class PlaybackPipelineNetworkBridge implements PlaybackPipelineNetworkHandler {
 }
 
 /**
- * 播放管线门面：endpoint 变更 → PipelineOrchestrator.migrateInPlace。
+ * 播放管线门面：endpoint 变更 → PipelineOrchestrator.onNetworkPathChanged。
  */
 export class PlaybackPipeline {
   private static networkHandler: NetworkPathChangedHandler | null = null;

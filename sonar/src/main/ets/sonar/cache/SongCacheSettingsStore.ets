@@ -16,6 +16,7 @@ class SongCachePublishHooks implements CacheSettingsPublishHooks {
 export class SongCacheSettingsStore {
   private static instance: SongCacheSettingsStore | null = null;
   private readonly prefs: CacheSettingsPreferences;
+  private readonly modeListeners: Set<() => void> = new Set();
 
   private constructor() {
     this.prefs = new CacheSettingsPreferences(
@@ -44,6 +45,11 @@ export class SongCacheSettingsStore {
     return this.prefs.getAutoCacheMode();
   }
 
+  subscribeAutoCacheMode(listener: () => void): () => void {
+    this.modeListeners.add(listener);
+    return (): void => { this.modeListeners.delete(listener); };
+  }
+
   getLimitGb(): CacheLimitGb {
     return this.prefs.getLimitGb();
   }
@@ -54,6 +60,9 @@ export class SongCacheSettingsStore {
 
   async setAutoCacheMode(mode: AutoCacheMode): Promise<void> {
     await this.prefs.setAutoCacheMode(mode);
+    for (const listener of this.modeListeners) {
+      listener();
+    }
   }
 
   async setLimitGb(limitGb: CacheLimitGb): Promise<void> {

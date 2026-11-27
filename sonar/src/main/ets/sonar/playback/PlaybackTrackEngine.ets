@@ -41,7 +41,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     this.preload = new NextTrackPreloadCoordinator({
       orchestrator: player,
       openStream: (id: string) => new StreamResource(id, auth),
-      enqueueDownload: (id: string): void => { void SongCache.enqueueDownload(id); },
+      enqueueDownload: (id: string): void => SongCache.enqueueAutoDownload(id),
       isComplete: (id: string): boolean => SongCache.isComplete(id),
       shouldAutoCacheNow: (): boolean => SongCache.shouldAutoCacheNow(),
       isStandbyCapable: (): boolean => PreloadDeviceCapability.isStandbyCapable()
@@ -67,7 +67,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     }
     const activeId: string = this.player.getActiveStreamResource()?.songId ?? '';
     if (activeId.length > 0) {
-      SongCache.cancelActiveDownload(activeId);
+      SongCache.cancelAutomaticDownload(activeId);
     }
     SongCache.unpin();
     try {
@@ -111,8 +111,8 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
       if (!promoted) {
         await this.player.startTrack(new StreamResource(song.id, this.auth), track.durationMs, true);
       }
-      if (this.player.getPhase() !== 'error' && SongCache.shouldAutoCacheNow() && !SongCache.isComplete(song.id)) {
-        void SongCache.enqueueDownload(song.id);
+      if (this.player.getPhase() !== 'error') {
+        SongCache.enqueueAutoDownload(song.id);
       }
     } catch (err) {
       this.onError(`play failed: ${(err as Error).message}`);

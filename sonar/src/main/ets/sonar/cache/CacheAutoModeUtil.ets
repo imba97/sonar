@@ -1,18 +1,18 @@
-import { NetworkStatus } from '../common/NetworkStatus';
+import { NetworkStatus, NetworkType } from '../common/NetworkStatus';
 import { AutoCacheMode, CacheLimitGb } from './SongCacheTypes';
 
 const DEFAULT_AUTO_CACHE_MODE: AutoCacheMode = 'wifi_only';
 const DEFAULT_LIMIT_GB: CacheLimitGb = 2;
 
 export class CacheAutoModeUtil {
-  static shouldAutoCacheNow(mode: AutoCacheMode): boolean {
+  static shouldAutoCacheNow(mode: AutoCacheMode, networkType?: NetworkType): boolean {
     if (mode === 'off') {
       return false;
     }
     if (mode === 'always') {
       return true;
     }
-    return NetworkStatus.isOnWifi();
+    return (networkType ?? NetworkStatus.getNetworkType()) === 'wifi';
   }
 
   static normalizeMode(raw: string): AutoCacheMode {

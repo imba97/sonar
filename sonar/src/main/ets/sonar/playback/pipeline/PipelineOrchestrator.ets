@@ -49,8 +49,8 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     const retiring: Promise<void> =
       this.active.streamResource === null ? Promise.resolve() : this.cancel();
     const generation: number = ++this.generation;
-    await retiring;
-    if (this.released || generation !== this.generation) {
+    await Promise.all([retiring, this.standby.cancel()]);
+    if (this.released || generation !== this.generation || !resource.isCurrent()) {
       resource.cancelToken.cancel();
       return;
     }
@@ -81,7 +81,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
   }
 
   async promoteStandbyToActive(songId: string, autoPlay: boolean): Promise<boolean> {
-    const slot: PlayerSlot | null = this.standby.takeReady(songId);
+    const slot: PlayerSlot | null = this.standby.takeForPlayback(songId);
     if (slot === null) {
       return false;
     }
@@ -94,11 +94,12 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     slot.sink.setListener(this);
     await previous.release();
     if (generation !== this.generation) {
-      return false;
+      // Recovery or another transition already owns the transferred slot.
+      return true;
     }
     if (this.wantsPlay) {
       await slot.sink.setPlaying(true);
-    } else {
+    } else if (slot.sink.getPhase() === 'paused') {
       this.onPhaseChanged('paused');
     }
     PipelineMetrics.recordTrackStart();

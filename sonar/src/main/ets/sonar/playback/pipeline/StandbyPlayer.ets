@@ -41,10 +41,14 @@ export class StandbyPlayer {
     }
   }
 
-  takeReady(songId: string): PlayerSlot | null {
+  takeForPlayback(songId: string): PlayerSlot | null {
     const slot: PlayerSlot | null = this.slot;
     if (slot === null || slot.streamResource?.songId !== songId || !slot.streamResource.isCurrent() ||
-      slot.sink.getPhase() !== 'paused' || !slot.isOnCurrentEndpoint()) {
+      !slot.isOnCurrentEndpoint() || !slot.sink.hasSource()) {
+      return null;
+    }
+    const phase = slot.sink.getPhase();
+    if (phase !== 'loading' && phase !== 'paused') {
       return null;
     }
     this.slot = null;

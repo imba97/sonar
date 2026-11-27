@@ -22,6 +22,10 @@ export class AudioRenderSink {
     return this.phase;
   }
 
+  hasSource(): boolean {
+    return this.current !== null;
+  }
+
   getPositionMs(): number {
     return this.current?.getPositionMs() ?? 0;
   }

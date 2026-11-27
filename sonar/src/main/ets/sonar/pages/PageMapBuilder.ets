@@ -2,6 +2,7 @@ import { LoginPage } from './LoginPage';
 import { AlbumDetailPage } from './AlbumDetailPage';
 import { CacheSettingsPage } from './CacheSettingsPage';
 import { ExportConfigPage } from './ExportConfigPage';
+import { SongDetailPage } from './SongDetailPage';
 import { ServerSettingsContent } from '../components/settings/ServerSettingsContent';
 import { SecondaryHdsDestination } from '../components/navigation/SecondaryHdsDestination';
 
@@ -72,6 +73,8 @@ export function PageMap(name: string) {
     .hideTitleBar(true)
   } else if (name === 'AlbumDetailPage') {
     AlbumDetailPage()
+  } else if (name === 'SongDetailPage') {
+    SongDetailPage()
   } else if (name === 'CacheSettingsPage') {
     CacheSettingsNavPage()
   } else if (name === 'ExportConfigPage') {

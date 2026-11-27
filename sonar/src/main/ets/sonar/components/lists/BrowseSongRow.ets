@@ -1,4 +1,5 @@
-import { Song } from '../../api/SubsonicTypes';
+import { Song, SongDetailRouteParam } from '../../api/SubsonicTypes';
+import { AuthStore, SavedAuth } from '../../auth/AuthStore';
 import { SongCache } from '../../cache/SongCache';
 import { SongCacheStore } from '../../cache/SongCacheStore';
 import { SongCacheStatus, SongDownloadRequest } from '../../cache/SongCacheTypes';
@@ -50,6 +51,7 @@ struct MusicListCoverThumb {
 
 @Component
 export struct BrowseSongRow {
+  @Consume('appPathStack') appPathStack: NavPathStack;
   @Prop @Watch('bindCacheStatus') song: Song = EMPTY_SONG;
   @Prop showArtist: boolean = false;
   @Prop showCover: boolean = false;
@@ -136,7 +138,7 @@ export struct BrowseSongRow {
       {
         value: '详情',
         action: (): void => {
-          this.showToast(`跳转音乐详情：${song.title}`);
+          this.openDetails(song);
         }
       }
     ];
@@ -150,6 +152,20 @@ export struct BrowseSongRow {
       });
     }
     return items;
+  }
+
+  private openDetails(song: Song): void {
+    const owner: SavedAuth | null = AuthStore.getInstance().getCredentials();
+    if (owner === null || song.id.length === 0) {
+      return;
+    }
+    const route: SongDetailRouteParam = {
+      song,
+      coverArtId: song.coverArt || this.coverArtId,
+      ownerServer: owner.remoteServerUrl,
+      ownerUsername: owner.username
+    };
+    this.appPathStack.pushPathByName('SongDetailPage', route);
   }
 
   private async appendSongToPlaylist(song: Song): Promise<void> {

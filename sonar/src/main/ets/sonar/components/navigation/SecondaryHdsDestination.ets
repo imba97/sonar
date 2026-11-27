@@ -19,6 +19,7 @@ export struct SecondaryHdsDestination {
   @Prop contentOwnsScroll: boolean = false;
   @StorageLink('currentColorMode') currentColorMode: number = 0;
   scroller: Scroller = new Scroller();
+  onDestinationReady: (context: NavDestinationContext) => void = (_context: NavDestinationContext) => {};
   @BuilderParam content: () => void = emptySecondaryContent;
   @BuilderParam floatingLayer: () => void = emptySecondaryFloatingLayer;
 
@@ -62,6 +63,7 @@ export struct SecondaryHdsDestination {
     .hideBackButton(false)
     .titleMode(HdsNavDestinationTitleMode.MINI)
     .titleBar(HdsPageTitleBar.buildSecondary(this.title))
+    .onReady(this.onDestinationReady)
     .systemBarStyle(
       HdsPageTitleBar.buildSecondarySystemBarOriginalStyle(),
       HdsPageTitleBar.buildSecondarySystemBarScrollStyle()

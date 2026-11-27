@@ -110,6 +110,13 @@ export interface AlbumDetailRouteParam {
   albumId: string;
 }
 
+export interface SongDetailRouteParam {
+  song: Song;
+  coverArtId: string;
+  ownerServer: string;
+  ownerUsername: string;
+}
+
 export interface AlbumDetailContainer {
   id: string;
   name: string;

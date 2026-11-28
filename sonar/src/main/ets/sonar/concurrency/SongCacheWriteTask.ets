@@ -1,6 +1,6 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { SubsonicApiError } from '../api/SubsonicTypes';
-import { MIN_CACHED_AUDIO_BYTES, SongCacheLimitError } from '../cache/SongCacheTypes';
+import { MIN_CACHED_AUDIO_BYTES } from '../cache/SongCacheTypes';
 import { CacheFileUtil } from '../common/CacheFileUtil';
 import { Logger } from '../common/Logger';
 import { CancelToken } from '../network/transport/CancelToken';
@@ -15,22 +15,31 @@ export interface SongCacheWriteResult {
 
 @Concurrent
 export async function writeSongCachePart(
-  url: string, partPath: string, cancellation: Int32Array, maxBytes: number
+  url: string, partPath: string, sharedLimit: BigInt64Array
 ): Promise<SongCacheWriteResult> {
   const isIdentityEncoding = (headers: Record<string, string>): boolean =>
     (headers['content-encoding'] ?? 'identity').trim().toLowerCase() === 'identity';
   const cancelToken: CancelToken = new CancelToken();
-  const cancelIfRequested = (): void => {
-    if (Atomics.load(cancellation, 0) !== 0) {
+  let declaredBytes: number = 0;
+  let buffered: number = 0;
+  let written: number = 0;
+  let exceedsLimit: boolean = false;
+  const checkTransfer = (incomingBytes: number = 0): boolean => {
+    const maxBytes: number = Number(Atomics.load(sharedLimit, 0));
+    if (maxBytes >= 0 && (maxBytes < MIN_CACHED_AUDIO_BYTES ||
+      Math.max(declaredBytes, written + buffered + incomingBytes) > maxBytes)) {
+      exceedsLimit = true;
+    }
+    if (maxBytes < 0 || exceedsLimit) {
       cancelToken.cancel();
     }
+    return !cancelToken.isCancelled;
   };
-  // Check the shared flag while the network is idle between chunks.
-  const cancelTimer: number = setInterval(cancelIfRequested, 80);
+  // Settings changes can invalidate a download while the network is idle.
+  const cancelTimer: number = setInterval((): void => { checkTransfer(); }, 80);
   let openFile: fileIo.File | null = null;
   try {
-    cancelIfRequested();
-    if (cancelToken.isCancelled) {
+    if (!checkTransfer()) {
       throw new Error('Download cancelled');
     }
     CacheFileUtil.ensureParentDir(partPath);
@@ -38,8 +47,6 @@ export async function writeSongCachePart(
       fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
     openFile = file;
     const buffer: Uint8Array = new Uint8Array(256 * 1024);
-    let buffered: number = 0;
-    let written: number = 0;
     const flush = (): void => {
       const count: number = fileIo.writeSync(file.fd, buffer.buffer, { offset: written, length: buffered });
       if (count !== buffered) {
@@ -52,17 +59,15 @@ export async function writeSongCachePart(
       url: url,
       cancelToken: cancelToken,
       onHeaders: (received: Record<string, string>): void => {
-        if (isIdentityEncoding(received) && Number(received['content-length']) > maxBytes) {
-          throw new SongCacheLimitError();
+        if (isIdentityEncoding(received)) {
+          const size: number = Number(received['content-length']);
+          declaredBytes = Number.isFinite(size) ? size : 0;
         }
+        checkTransfer();
       },
       onChunk: (chunk: ArrayBuffer): void => {
-        cancelIfRequested();
-        if (cancelToken.isCancelled) {
+        if (!checkTransfer(chunk.byteLength)) {
           return;
-        }
-        if (chunk.byteLength + written + buffered > maxBytes) {
-          throw new SongCacheLimitError();
         }
         const bytes: Uint8Array = new Uint8Array(chunk);
         let offset: number = 0;
@@ -77,8 +82,7 @@ export async function writeSongCachePart(
         }
       }
     });
-    cancelIfRequested();
-    if (cancelToken.isCancelled) {
+    if (!checkTransfer()) {
       throw new Error('Download cancelled');
     }
     const byteCount: number = written + buffered;
@@ -102,7 +106,7 @@ export async function writeSongCachePart(
     return { written: written };
   } catch (err) {
     const error: Error = err as Error;
-    if (error instanceof SongCacheLimitError) {
+    if (exceedsLimit) {
       return { written: 0, exceedsLimit: true };
     }
     const result: SongCacheWriteResult = { written: 0, errorMessage: error.message };

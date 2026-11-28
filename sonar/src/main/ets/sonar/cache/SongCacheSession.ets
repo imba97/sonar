@@ -1,25 +1,19 @@
-import { EndpointType } from '../auth/AuthStore';
 import { CacheFileUtil } from '../common/CacheFileUtil';
-import { Logger } from '../common/Logger';
-import { AuthContext } from '../network/auth/AuthContext';
 import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { CancelToken } from '../network/transport/CancelToken';
-import { isRetryableStreamError } from '../network/transport/HttpStreamTransport';
 import { CacheAutoModeUtil } from './CacheAutoModeUtil';
 import { CacheDownloadQueue } from './CacheDownloadQueue';
 import { MediaCacheDisk } from './MediaCacheDisk';
 import { MediaCacheScope } from './MediaCacheScope';
 import { SongCacheSettingsStore } from './SongCacheSettingsStore';
 import { SongCacheStore } from './SongCacheStore';
-import { MIN_CACHED_AUDIO_BYTES, SongCacheLimitError, SongCacheStatus, SongDownloadOutcome,
-  SongDownloadRequest } from './SongCacheTypes';
-import { SongCacheWriter } from './SongCacheWriter';
-
-const MAX_DOWNLOAD_ATTEMPTS: number = 2;
+import { MIN_CACHED_AUDIO_BYTES, SongCacheStatus, SongDownloadOutcome, SongDownloadRequest } from './SongCacheTypes';
+import { SongCacheTransferControl, SongCacheWriter } from './SongCacheWriter';
 
 interface SongDownload {
   id: string;
   token: CancelToken;
+  control: SongCacheTransferControl;
   manual: ManualDownload | null;
   committing: boolean;
 }
@@ -66,6 +60,7 @@ export class SongCacheSession {
     const indexed: boolean = this.disk.hasEntry(id);
     const path: string | null = this.disk.resolve(id, touch);
     if (indexed && path === null) {
+      this.updateDownloadLimit();
       this.publishUsage([id]);
     }
     return path;
@@ -84,6 +79,7 @@ export class SongCacheSession {
   pin(id: string): void {
     this.pinnedId = id;
     this.disk.touch(id);
+    this.updateDownloadLimit();
   }
 
   cancelAutomatic(id: string): void {
@@ -175,7 +171,9 @@ export class SongCacheSession {
       manual?.settle('completed');
       SongCacheStore.publishSong(id);
     } else if (manual !== null || this.canAutoDownload()) {
-      const download: SongDownload = { id, token: new CancelToken(), manual, committing: false };
+      const control: SongCacheTransferControl = new SongCacheTransferControl(
+        this.disk.availableFor(id, this.settings.getLimitBytes(), this.pinnedId));
+      const download: SongDownload = { id, token: new CancelToken(), control, manual, committing: false };
       this.activeDownload = download;
       if (manual !== null) {
         SongCacheStore.publishSong(id);
@@ -199,11 +197,13 @@ export class SongCacheSession {
     this.manualRequests.get(id)?.settle('cancelled');
     this.manualRequests.delete(id);
     this.disk.remove(id);
+    this.updateDownloadLimit();
     await this.disk.flush();
     this.publishUsage([id]);
   }
 
   async evictIfNeeded(): Promise<void> {
+    this.updateDownloadLimit();
     const limit: number = this.settings.getLimitBytes();
     const evicted: string[] = this.disk.evict(limit, this.pinnedId);
     if (evicted.length > 0) {
@@ -250,51 +250,39 @@ export class SongCacheSession {
     return this.isReady() && !download.token.isCancelled && (download.manual !== null || this.canAutoDownload());
   }
 
+  private updateDownloadLimit(): void {
+    const download: SongDownload | null = this.activeDownload;
+    if (download !== null && !download.committing) {
+      download.control.updateLimit(this.disk.availableFor(download.id, this.settings.getLimitBytes(), this.pinnedId));
+    }
+  }
+
   private async download(download: SongDownload): Promise<SongDownloadOutcome> {
     const id: string = download.id;
     const name: string = this.disk.fileName(id);
     const path: string = this.disk.path(name);
-    let endpoint: EndpointType = this.scope.auth.activeEndpoint;
-    for (let attempt: number = 1; attempt <= MAX_DOWNLOAD_ATTEMPTS && this.canContinue(download); attempt++) {
-      let size: number;
-      try {
-        const url: string = AuthContext.buildMediaUrl('stream', ['id', id], this.scope.auth, endpoint);
-        const budget: number = this.disk.availableFor(id, this.settings.getLimitBytes(), this.pinnedId);
-        size = await SongCacheWriter.streamToFile(url, path, download.token, budget);
-      } catch (err) {
-        if (!this.canContinue(download)) {
-          return 'cancelled';
-        }
-        const error: Error = err as Error;
-        if (error instanceof SongCacheLimitError) {
-          return 'cacheFull';
-        }
-        Logger.warn('SongCache', `download ${id} via ${endpoint} failed: ${error.message}`);
-        if (!isRetryableStreamError(error)) {
-          return 'failed';
-        }
-        endpoint = 'remote';
-        continue;
-      }
-      if (!this.canContinue(download)) {
-        CacheFileUtil.removeIfExists(path);
-        return 'cancelled';
-      }
-      const limit: number = this.settings.getLimitBytes();
-      if (size > this.disk.availableFor(id, limit, this.pinnedId)) {
-        CacheFileUtil.removeIfExists(path);
-        return 'cacheFull';
-      }
-      download.committing = true;
-      this.disk.record(id, name, size);
-      const evicted: string[] = this.disk.evict(limit, this.pinnedId);
-      await this.disk.flush();
-      this.publishUsage(evicted);
-      if (!this.isReady() || download.token.isCancelled) {
-        return 'cancelled';
-      }
-      return evicted.includes(id) ? 'cacheFull' : 'completed';
+    const result: number | SongDownloadOutcome = await SongCacheWriter.download(
+      this.scope.auth, id, path, download.token, download.control, (): boolean => this.canContinue(download));
+    if (typeof result !== 'number') {
+      return result;
     }
-    return this.canContinue(download) ? 'failed' : 'cancelled';
+    if (!this.canContinue(download)) {
+      CacheFileUtil.removeIfExists(path);
+      return 'cancelled';
+    }
+    const limit: number = this.settings.getLimitBytes();
+    if (result > this.disk.availableFor(id, limit, this.pinnedId)) {
+      CacheFileUtil.removeIfExists(path);
+      return 'cacheFull';
+    }
+    download.committing = true;
+    this.disk.record(id, name, result);
+    const evicted: string[] = this.disk.evict(limit, this.pinnedId);
+    await this.disk.flush();
+    this.publishUsage(evicted);
+    if (!this.isReady() || download.token.isCancelled) {
+      return 'cancelled';
+    }
+    return evicted.includes(id) ? 'cacheFull' : 'completed';
   }
 }

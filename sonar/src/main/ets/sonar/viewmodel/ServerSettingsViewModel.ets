@@ -29,6 +29,15 @@ export class ServerSettingsViewModel {
     this.editing = this.owner !== null;
   }
 
+  applyScannedAddresses(auth: SavedAuth): void {
+    if (!this.editing || this.saving || this.owner !== AuthStore.getInstance().getCredentials()) {
+      return;
+    }
+    this.remoteAddress = auth.remoteServerUrl;
+    this.localAddress = auth.localServerUrl ?? '';
+    this.errorMessage = '';
+  }
+
   cancelPendingSave(): void {
     this.attempt?.cancel();
   }

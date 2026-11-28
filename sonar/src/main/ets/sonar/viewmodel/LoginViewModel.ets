@@ -21,6 +21,7 @@ export class LoginViewModel {
   phase: LoginPhase = 'idle';
   errorMessage: string = '';
   private importedInputs: RememberedLoginInfo | null = null;
+  private scannedAuth: SavedAuth | null = null;
   private rememberedLoaded: boolean = false;
   private activeAttempt: CancelToken | null = null;
 
@@ -30,6 +31,33 @@ export class LoginViewModel {
 
   get canEditImportedInputs(): boolean {
     return this.importedInputs !== null && !this.isLoading;
+  }
+
+  get hasScannedLogin(): boolean {
+    return this.currentScannedAuth() !== null;
+  }
+
+  private currentScannedAuth(): SavedAuth | null {
+    const auth: SavedAuth | null = this.scannedAuth;
+    if (auth !== null && this.password.length === 0 && this.serverUrl === auth.remoteServerUrl &&
+      this.localServerUrl === (auth.localServerUrl ?? '') && this.username === auth.username) {
+      return auth;
+    }
+    return null;
+  }
+
+  applyScannedConfig(auth: SavedAuth): boolean {
+    if (this.isLoading) {
+      return false;
+    }
+    this.importedInputs = null;
+    this.scannedAuth = auth;
+    this.serverUrl = auth.remoteServerUrl;
+    this.localServerUrl = auth.localServerUrl ?? '';
+    this.username = auth.username;
+    this.password = '';
+    this.errorMessage = '';
+    return true;
   }
 
   updateImportDraft(base64: string, password: string): void {
@@ -47,6 +75,7 @@ export class LoginViewModel {
     if (inputs === null || this.isLoading) {
       return false;
     }
+    this.scannedAuth = null;
     this.serverUrl = inputs.remoteServerUrl;
     this.localServerUrl = inputs.localServerUrl;
     this.username = inputs.username;
@@ -87,7 +116,7 @@ export class LoginViewModel {
     }
     this.rememberedLoaded = true;
     const info = await AuthStore.getInstance().getRememberedLoginInfo();
-    if (this.isLoading) {
+    if (this.isLoading || this.scannedAuth !== null) {
       return;
     }
     if (this.serverUrl.length === 0) {
@@ -102,6 +131,11 @@ export class LoginViewModel {
   }
 
   submit(onSuccess: () => void): Promise<void> {
+    const scannedAuth: SavedAuth | null = this.currentScannedAuth();
+    if (scannedAuth !== null) {
+      return this.runAttempt((attempt: CancelToken): Promise<void> =>
+        this.signInWithAuth(scannedAuth, '', attempt, onSuccess));
+    }
     const inputs: RememberedLoginInfo = {
       remoteServerUrl: this.serverUrl, localServerUrl: this.localServerUrl,
       username: this.username, password: this.password
@@ -133,15 +167,20 @@ export class LoginViewModel {
     const localServerUrl: string | undefined = localServerUrlInput.length > 0 ?
       SubsonicUrlUtil.normalizeServerUrl(localServerUrlInput) : undefined;
     const loginAuth: SavedAuth = await SubsonicApi.buildLoginAuth(serverUrl, localServerUrl, username, password);
+    await this.signInWithAuth(loginAuth, password, attempt, onSuccess);
+  }
+
+  private async signInWithAuth(auth: SavedAuth, password: string, attempt: CancelToken,
+    onSuccess: () => void): Promise<void> {
     if (attempt.isCancelled) {
       return;
     }
-    await EndpointRouter.validateRemoteReachable(loginAuth, attempt);
+    await EndpointRouter.validateRemoteReachable(auth, attempt);
     if (attempt.isCancelled) {
       return;
     }
     this.phase = 'saving';
-    await AuthSession.signIn(loginAuth, this.rememberPassword ? password : '', attempt);
+    await AuthSession.signIn(auth, this.rememberPassword ? password : '', attempt);
     if (!attempt.isCancelled) {
       onSuccess();
     }

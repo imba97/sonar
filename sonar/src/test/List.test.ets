@@ -11,6 +11,7 @@ import offlinePlaybackTest from './OfflinePlayback.test';
 import playbackSelectionTest from './PlaybackSelection.test';
 import playbackStallTest from './PlaybackStall.test';
 import scrobbleRequestsTest from './ScrobbleRequests.test';
+import serverConfigQrTest from './ServerConfigQr.test';
 
 export default function testsuite() {
   localUnitTest();
@@ -26,4 +27,5 @@ export default function testsuite() {
   offlinePlaybackTest();
   offlineAudioChecksTest();
   scrobbleRequestsTest();
+  serverConfigQrTest();
 }

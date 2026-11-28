@@ -1,3 +1,4 @@
+import { SavedAuth } from '../auth/AuthStore';
 import { LoginViewModel } from '../viewmodel/LoginViewModel';
 import { AppTextInput } from '../components/forms/AppTextInput';
 import { AppTextArea } from '../components/forms/AppTextArea';
@@ -5,6 +6,7 @@ import { LoginModeSegment } from '../components/forms/LoginModeSegment';
 import { AppButton } from '../components/buttons/AppButton';
 import { CardContainer } from '../components/layout/CardContainer';
 import { SonarPageLayout } from '../components/layout/SonarPageLayout';
+import { ServerConfigScanButton } from '../components/settings/ServerConfigScanButton';
 import { ImmersiveMaterialHelper } from '../ui/material/ImmersiveMaterialHelper';
 import {
   SonarPageLayoutOptions,
@@ -96,7 +98,7 @@ export struct LoginPage {
     AppTextInput({
       text: this.vm.password,
       isEnabled: !this.vm.isLoading,
-      placeholder: '密码',
+      placeholder: this.vm.hasScannedLogin ? '已读取二维码，可直接登录' : '密码',
       isPassword: true,
       onValueChange: (v: string) => {
         this.vm.password = v;
@@ -104,7 +106,9 @@ export struct LoginPage {
     })
       .margin({ bottom: 10 })
 
-    this.buildRememberPassword()
+    if (!this.vm.hasScannedLogin) {
+      this.buildRememberPassword()
+    }
 
     AppButton({
       fullWidth: true,
@@ -181,14 +185,29 @@ export struct LoginPage {
 
   @LocalBuilder
   buildLoginFormCard() {
-    LoginModeSegment({
-      selectedIndex: this.loginTabIndex,
-      isEnabled: this.vm.phase !== 'saving',
-      onSelect: (index: number) => {
-        this.selectLoginTab(index);
+    Row({ space: 8 }) {
+      Column() {
+        LoginModeSegment({
+          selectedIndex: this.loginTabIndex,
+          isEnabled: this.vm.phase !== 'saving',
+          onSelect: (index: number) => {
+            this.selectLoginTab(index);
+          }
+        })
       }
-    })
-      .margin({ bottom: 16 })
+      .layoutWeight(1)
+
+      ServerConfigScanButton({
+        isEnabled: !this.vm.isLoading,
+        onScanned: (auth: SavedAuth): void => {
+          if (this.vm.applyScannedConfig(auth)) {
+            this.selectLoginTab(0);
+          }
+        }
+      })
+    }
+    .width('100%')
+    .margin({ bottom: 16 })
 
     Column() {
       if (this.loginTabIndex === 0) {

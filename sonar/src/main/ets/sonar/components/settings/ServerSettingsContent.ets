@@ -1,9 +1,12 @@
 import { AuthPhase } from '../../auth/AuthSession';
+import { SavedAuth } from '../../auth/AuthStore';
 import { ToastUtil } from '../../common/ToastUtil';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { ServerSettingsViewModel } from '../../viewmodel/ServerSettingsViewModel';
 import { AppButton } from '../buttons/AppButton';
 import { CardContainer } from '../layout/CardContainer';
+import { ServerConfigScanButton } from './ServerConfigScanButton';
+import { ServerConfigShareButton } from './ServerConfigShareButton';
 
 @Component
 export struct ServerSettingsContent {
@@ -117,7 +120,12 @@ export struct ServerSettingsContent {
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
-        if (!this.vm.editing) {
+        if (this.vm.editing) {
+          ServerConfigScanButton({
+            isEnabled: !this.vm.saving,
+            onScanned: (auth: SavedAuth): void => this.vm.applyScannedAddresses(auth)
+          })
+        } else {
           AppButton({
             text: '编辑',
             variant: 'text',
@@ -125,6 +133,7 @@ export struct ServerSettingsContent {
             isEnabled: !this.vm.signingOut,
             onPressed: (): void => this.vm.beginEditing()
           })
+          ServerConfigShareButton({ isEnabled: !this.vm.signingOut })
         }
       }
       .width('100%')

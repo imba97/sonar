@@ -1,6 +1,5 @@
 import { image } from '@kit.ImageKit';
 import { CacheAutoModeUtil } from '../cache/CacheAutoModeUtil';
-import { CacheDownloadQueue } from '../cache/CacheDownloadQueue';
 import { CoverCacheSettingsStore } from '../cache/CoverCacheSettingsStore';
 import { CoverCacheStore } from '../cache/CoverCacheStore';
 import { MediaCacheDisk } from '../cache/MediaCacheDisk';
@@ -11,24 +10,18 @@ import { Logger } from '../common/Logger';
 import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { CancelToken } from '../network/transport/CancelToken';
 import { CoverDecodeScheduler } from './CoverDecodeScheduler';
-import { downloadCoverImage, encodeCoverSource, readCoverMimeType } from './CoverImageDownload';
+import { CoverDisplaySources } from './CoverDisplaySources';
+import { downloadCoverImage, readCoverMimeType } from './CoverImageDownload';
 import { CoverRequests } from './CoverRequests';
 
 const MAX_MEMORY_ENTRIES: number = 32;
-const COVER_DOWNLOAD_CONCURRENCY: number = 3;
-
-interface BufferedCover {
-  content: ArrayBuffer;
-  source: string;
-}
 
 export class CoverCacheSession {
   readonly scope: MediaCacheScope;
   private readonly disk: MediaCacheDisk;
   private readonly loading: Promise<void>;
-  private readonly queue: CacheDownloadQueue = new CacheDownloadQueue(COVER_DOWNLOAD_CONCURRENCY);
+  private readonly displays: CoverDisplaySources;
   private readonly pixels: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
-  private readonly bufferedCovers: Map<string, BufferedCover> = new Map();
   private readonly downloads: CoverRequests<ArrayBuffer> = new CoverRequests<ArrayBuffer>();
   private readonly pixelLoads: CoverRequests<image.PixelMap> = new CoverRequests<image.PixelMap>();
   private pinnedId: string = '';
@@ -37,6 +30,7 @@ export class CoverCacheSession {
 
   constructor(scope: MediaCacheScope) {
     this.scope = scope;
+    this.displays = new CoverDisplaySources(scope, async (id: string): Promise<void> => { await this.fetchImage(id); });
     this.disk = new MediaCacheDisk(`${scope.directory}/cover`, '.jpg', 1);
     this.loading = this.disk.load();
   }
@@ -60,25 +54,30 @@ export class CoverCacheSession {
     return this.disk.resolve(id, true);
   }
 
-  resolveDisplay(id: string): string | undefined {
+  resolveDisplay(id: string, size: number): string | undefined {
     const path: string | null = this.resolve(id);
-    return path === null ? this.bufferedCovers.get(id)?.source : CacheFileUri.fromAbsolutePath(path);
+    if (path !== null) {
+      return CacheFileUri.fromAbsolutePath(path);
+    }
+    const source: string | undefined = this.displays.resolve(id, size);
+    if (source !== undefined || this.downloads.hasActive(id)) {
+      return source;
+    }
+    if (this.allowsDiskCache()) {
+      this.displays.requestCached(id);
+    } else {
+      this.displays.requestVisible(id, size);
+    }
+    return undefined;
   }
 
-  enqueue(id: string): boolean {
-    if (!this.allowsDiskCache() || this.disk.resolve(id, false) !== null) {
-      return false;
-    }
-    if (!this.downloads.hasActive(id) && this.queue.enqueue(id)) {
-      void this.queue.process(async (next: string): Promise<void> => { await this.fetchImage(next); });
-    }
-    return true;
+  retainDisplay(id: string, size: number): () => void {
+    return this.displays.retain(id, size);
   }
 
   discardUnobserved(id: string): void {
     if (!CoverCacheStore.hasCoverObservers(id)) {
-      this.bufferedCovers.delete(id);
-      this.queue.remove(id);
+      this.displays.discardUnobserved(id);
       if (id !== this.pinnedId) {
         this.downloads.cancel(id);
       }
@@ -121,8 +120,7 @@ export class CoverCacheSession {
 
   async release(): Promise<void> {
     this.closed = true;
-    this.bufferedCovers.clear();
-    await Promise.all([this.pixelLoads.clear(), this.downloads.clear(), this.queue.clear()]);
+    await Promise.all([this.pixelLoads.clear(), this.downloads.clear(), this.displays.clear()]);
     await this.loading;
     await this.disk.close();
     const pixels: image.PixelMap[] = Array.from(this.pixels.values());
@@ -164,7 +162,7 @@ export class CoverCacheSession {
       }
       await this.removeCorrupt(id);
     }
-    const input: string | ArrayBuffer | null = this.bufferedCovers.get(id)?.content ??
+    const input: string | ArrayBuffer | null = this.displays.contentForPlayback(id) ??
       await this.fetchImage(id, token) ?? this.resolve(id);
     if (input === null || !this.canLoadPixel(token)) {
       return null;
@@ -228,22 +226,10 @@ export class CoverCacheSession {
         Logger.warn('CoverCache', `save failed ${id}: ${(err as Error).message}`);
       }
     }
-    if (mimeType.startsWith('image/') && mimeType !== 'image/svg+xml' && this.canBufferCover(id, token)) {
-      try {
-        const source: string = await encodeCoverSource(content, mimeType);
-        if (this.canBufferCover(id, token)) {
-          this.bufferedCovers.set(id, { content, source });
-        }
-      } catch (err) {
-        Logger.warn('CoverCache', `prepare visible cover failed ${id}: ${(err as Error).message}`);
-      }
+    if (this.disk.resolve(id, false) === null) {
+      await this.displays.bufferDownload(id, content, mimeType, token);
     }
     return !token.isCancelled && this.isReady() ? content : null;
-  }
-
-  private canBufferCover(id: string, token: CancelToken): boolean {
-    return !token.isCancelled && this.isReady() && CoverCacheStore.hasCoverObservers(id) &&
-      this.disk.resolve(id, false) === null;
   }
 
   private async saveImage(id: string, content: ArrayBuffer): Promise<void> {

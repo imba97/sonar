@@ -5,12 +5,13 @@ import { AuthContext } from '../network/auth/AuthContext';
 import { CancelToken } from '../network/transport/CancelToken';
 import { HttpTransport } from '../network/transport/HttpTransport';
 
-const COVER_REQUEST_SIZE: number = 480;
+export const COVER_REQUEST_SIZE: number = 480;
 
-export function downloadCoverImage(id: string, auth: SavedAuth, token: CancelToken): Promise<ArrayBuffer> {
+export function downloadCoverImage(id: string, auth: SavedAuth, token: CancelToken,
+  size: number = COVER_REQUEST_SIZE): Promise<ArrayBuffer> {
   return HttpTransport.requestBufferWithFallback({
     buildUrl: (endpoint: EndpointType): string =>
-      AuthContext.buildMediaUrl('getCoverArt', ['id', id, 'size', String(COVER_REQUEST_SIZE)], auth, endpoint),
+      AuthContext.buildMediaUrl('getCoverArt', ['id', id, 'size', String(size)], auth, endpoint),
     profile: 'binarySmall',
     cancelToken: token
   });
@@ -26,7 +27,10 @@ export async function readCoverMimeType(content: ArrayBuffer): Promise<string | 
   }
 }
 
-export async function encodeCoverSource(content: ArrayBuffer, mimeType: string): Promise<string> {
+export async function encodeCoverSource(content: ArrayBuffer, mimeType: string): Promise<string | undefined> {
+  if (!mimeType.startsWith('image/') || mimeType === 'image/svg+xml') {
+    return undefined;
+  }
   const encoded: string = await new util.Base64Helper().encodeToString(new Uint8Array(content));
   return `data:${mimeType};base64,${encoded}`;
 }

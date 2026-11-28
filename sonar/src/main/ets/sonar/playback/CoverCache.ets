@@ -1,7 +1,5 @@
 import { common } from '@kit.AbilityKit';
 import { image } from '@kit.ImageKit';
-import { AuthContext } from '../network/auth/AuthContext';
-import { MediaResourceService } from '../network/media/MediaResourceService';
 import { CoverCacheSettingsStore } from '../cache/CoverCacheSettingsStore';
 import { CoverCacheStore } from '../cache/CoverCacheStore';
 import { MediaCacheScope } from '../cache/MediaCacheScope';
@@ -61,19 +59,17 @@ export class CoverCache {
   }
 
   static resolveVisibleSource(id: string, displaySize: number): string | undefined {
-    if (id.length === 0 || AuthContext.getCredentials() === null) {
-      return undefined;
-    }
-    const session: CoverCacheSession | null = CoverCache.current();
-    const source: string | undefined = session?.resolveDisplay(id);
-    return source !== undefined || session?.enqueue(id) ? source : MediaResourceService.buildCoverDisplayUrl(id, displaySize);
+    return id.length === 0 ? undefined : CoverCache.current()?.resolveDisplay(id, displaySize);
   }
 
-  static observeDisplay(id: string, listener: () => void): () => void {
+  static observeDisplay(id: string, displaySize: number, listener: () => void): () => void {
+    const session: CoverCacheSession | null = CoverCache.session;
+    const release: (() => void) | undefined = session?.retainDisplay(id, displaySize);
     const detach: () => void = CoverCacheStore.subscribeCover(id, listener);
     return (): void => {
       detach();
-      CoverCache.session?.discardUnobserved(id);
+      release?.();
+      session?.discardUnobserved(id);
     };
   }
 

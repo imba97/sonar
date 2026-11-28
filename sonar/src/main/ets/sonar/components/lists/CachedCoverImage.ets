@@ -7,10 +7,10 @@ const IMAGE_DECODED: number = 1;
 @Component
 export struct CachedCoverImage {
   @Prop @Watch('bindCover') coverArtId: string = '';
-  @Prop displaySize: number = 300;
+  @Prop @Watch('resetObservation') displaySize: number = 300;
   @Prop tileSize: Length = '100%';
   @Prop radius: number = 0;
-  @StorageProp('coverCacheRevision') @Watch('loadVisibleCover') private cacheRevision: number = 0;
+  @StorageProp('coverCacheRevision') @Watch('resetObservation') private cacheRevision: number = 0;
   @State private source: string = '';
   onImageReady: () => void = () => {};
   private visible: boolean = false;
@@ -32,6 +32,11 @@ export struct CachedCoverImage {
     this.loadVisibleCover();
   }
 
+  private resetObservation(): void {
+    this.stopObserving();
+    this.loadVisibleCover();
+  }
+
   private loadVisibleCover(): void {
     if (!this.hasCurrentOwner()) {
       this.stopObserving();
@@ -42,7 +47,7 @@ export struct CachedCoverImage {
       return;
     }
     if (this.unsubscribe === null) {
-      this.unsubscribe = CoverCache.observeDisplay(this.coverArtId, (): void => {
+      this.unsubscribe = CoverCache.observeDisplay(this.coverArtId, this.displaySize, (): void => {
         if (this.visible && this.hasCurrentOwner()) {
           this.refreshSource();
         }

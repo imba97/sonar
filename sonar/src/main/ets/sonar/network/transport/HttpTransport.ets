@@ -7,7 +7,7 @@ import { SubsonicResponseParser } from '../api/SubsonicResponseParser';
 import { EndpointRouter } from '../routing/EndpointRouter';
 import { CancelToken } from './CancelToken';
 import { getHttpProfileConfig, HttpProfile } from './HttpProfiles';
-import { httpApiError, retryHttpRequest, throwIfHttpCancelled } from './HttpRequestRetry';
+import { httpApiError, isHttpConnectionFailure, retryHttpRequest, throwIfHttpCancelled } from './HttpRequestRetry';
 import { FallbackRequest } from './HttpTypes';
 import { streamHttp } from './HttpStreamTransport';
 
@@ -24,30 +24,34 @@ export class HttpTransport {
     return await HttpTransport.executeBufferRequest(url, profile, cancelToken);
   }
 
-  static async probeRest(url: string, cancelToken?: CancelToken): Promise<void> {
-    await HttpTransport.executeTextRequest(url, 'probe', cancelToken);
+  static async probeRest(url: string, cancelToken?: CancelToken, endpoint: EndpointType = 'remote'): Promise<void> {
+    const text: string = await HttpTransport.executeTextRequest(url, endpoint === 'local' ? 'lanRead' : 'probe',
+      cancelToken);
+    if (SubsonicResponseParser.parseEnvelope(text).status !== 'ok') {
+      throw new SubsonicApiError(-1, 'Invalid Subsonic ping response');
+    }
   }
 
   static async requestWithFallback(req: FallbackRequest): Promise<string> {
     return await HttpTransport.withFallback<string>(req, true,
-      (url: string, skipRetry: boolean) => HttpTransport.executeTextRequest(url, req.profile, req.cancelToken, skipRetry));
+      (url: string, profile: HttpProfile) => HttpTransport.executeTextRequest(url, profile, req.cancelToken));
   }
 
   static async requestBufferWithFallback(req: FallbackRequest): Promise<ArrayBuffer> {
     return await HttpTransport.withFallback<ArrayBuffer>(req, false,
-      (url: string, skipRetry: boolean) => HttpTransport.executeBufferRequest(url, req.profile, req.cancelToken, skipRetry));
+      (url: string, profile: HttpProfile) => HttpTransport.executeBufferRequest(url, profile, req.cancelToken));
   }
 
   private static async withFallback<T>(req: FallbackRequest, switchEndpoint: boolean,
-    execute: (url: string, skipConnectionRetry: boolean) => Promise<T>): Promise<T> {
+    execute: (url: string, profile: HttpProfile) => Promise<T>): Promise<T> {
     const store: AuthStore = AuthStore.getInstance();
     const auth = store.getCredentials();
     const localUrl: string | undefined = auth?.localServerUrl;
     const preferred: EndpointType = EndpointRouter.getActiveEndpoint();
-    const mayFallback: boolean = preferred === 'local' && !req.disableFallback;
+    const mayFallback: boolean = preferred === 'local' && !req.disableFallback && store.hasLocalServerUrl();
     try {
       throwIfHttpCancelled(req.cancelToken);
-      return await execute(req.buildUrl(preferred), mayFallback && store.hasLocalServerUrl());
+      return await execute(req.buildUrl(preferred), mayFallback ? 'lanRead' : req.profile);
     } catch (err) {
       throwIfHttpCancelled(req.cancelToken);
       const apiErr: SubsonicApiError = httpApiError(err as Object);
@@ -58,27 +62,27 @@ export class HttpTransport {
         throw apiErr;
       }
       Logger.warn('HttpTransport', `local request failed, fallback remote: ${apiErr.message}`);
-      if (switchEndpoint) {
+      if (switchEndpoint || isHttpConnectionFailure(apiErr)) {
         EndpointRouter.handBackToRemote('request_fallback', localUrl);
       }
       throwIfHttpCancelled(req.cancelToken);
       if (auth !== store.getCredentials()) {
         throw apiErr;
       }
-      return await execute(req.buildUrl('remote'), false);
+      return await execute(req.buildUrl('remote'), req.profile);
     }
   }
 
   private static async executeTextRequest(url: string, profile: HttpProfile,
-    cancelToken?: CancelToken, skipConnectionRetry: boolean = false): Promise<string> {
+    cancelToken?: CancelToken): Promise<string> {
     return await retryHttpRequest<string>(profile, cancelToken,
-      (): Promise<string> => HttpTransport.requestOnceText(url, profile, cancelToken), skipConnectionRetry);
+      (): Promise<string> => HttpTransport.requestOnceText(url, profile, cancelToken));
   }
 
   private static async executeBufferRequest(url: string, profile: HttpProfile,
-    cancelToken?: CancelToken, skipConnectionRetry: boolean = false): Promise<ArrayBuffer> {
+    cancelToken?: CancelToken): Promise<ArrayBuffer> {
     return await retryHttpRequest<ArrayBuffer>(profile, cancelToken,
-      (): Promise<ArrayBuffer> => HttpTransport.requestOnceBuffer(url, profile, cancelToken), skipConnectionRetry);
+      (): Promise<ArrayBuffer> => HttpTransport.requestOnceBuffer(url, profile, cancelToken));
   }
 
   private static async requestOnceText(url: string, profile: HttpProfile,
@@ -97,9 +101,6 @@ export class HttpTransport {
       }
     });
     text += decoder.decodeToString(new Uint8Array(0));
-    if (profile === 'probe') {
-      SubsonicResponseParser.parseEnvelope(text);
-    }
     return text;
   }
 

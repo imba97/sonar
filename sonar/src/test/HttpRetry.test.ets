@@ -1,7 +1,10 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { rcp } from '@kit.RemoteCommunicationKit';
 import { SubsonicApiError } from '../main/ets/sonar/api/SubsonicTypes';
-import { httpApiError, retryHttpRequest } from '../main/ets/sonar/network/transport/HttpRequestRetry';
+import { getHttpProfileConfig, HttpProfile } from '../main/ets/sonar/network/transport/HttpProfiles';
+import {
+  httpApiError, isHttpConnectionFailure, retryHttpRequest
+} from '../main/ets/sonar/network/transport/HttpRequestRetry';
 
 class RcpFailure extends Error {
   readonly code: number;
@@ -12,13 +15,13 @@ class RcpFailure extends Error {
   }
 }
 
-async function attemptsFor(error: Object, skipConnectionRetry: boolean): Promise<number> {
+async function attemptsFor(error: Object, profile: HttpProfile): Promise<number> {
   let attempts: number = 0;
   try {
-    await retryHttpRequest<void>('json', undefined, (): Promise<void> => {
+    await retryHttpRequest<void>(profile, undefined, (): Promise<void> => {
       attempts++;
       return Promise.reject(error);
-    }, skipConnectionRetry);
+    });
   } catch (_err) {
   }
   return attempts;
@@ -26,10 +29,16 @@ async function attemptsFor(error: Object, skipConnectionRetry: boolean): Promise
 
 export default function httpRetryTest(): void {
   describe('HttpRetry', () => {
-    it('skips a second LAN connection attempt when remote fallback is available', 0, async () => {
-      expect(await attemptsFor(new RcpFailure(1007900006), true)).assertEqual(1);
-      expect(await attemptsFor(new RcpFailure(1007900007), true)).assertEqual(1);
-      expect(await attemptsFor(new RcpFailure(1007900007), false)).assertEqual(2);
+    it('uses one short LAN attempt before remote fallback', 0, async () => {
+      const config = getHttpProfileConfig('lanRead');
+      expect(config.connectTimeoutMs).assertEqual(1500);
+      expect(config.readTimeoutMs).assertEqual(3000);
+      expect(await attemptsFor(new RcpFailure(1007900007), 'lanRead')).assertEqual(1);
+      expect(await attemptsFor(new RcpFailure(1007900028), 'lanRead')).assertEqual(1);
+      expect(await attemptsFor(new SubsonicApiError(503, 'Service unavailable'), 'lanRead')).assertEqual(1);
+      expect(await attemptsFor(new RcpFailure(1007900007), 'json')).assertEqual(2);
+      expect(await attemptsFor(new RcpFailure(1007900028), 'json')).assertEqual(2);
+      expect(await attemptsFor(new RcpFailure(1007900028), 'submit')).assertEqual(1);
     });
 
     it('distinguishes a connection timeout from a slow response', 0, async () => {
@@ -38,12 +47,11 @@ export default function httpRetryTest(): void {
         startTransferTimeMs: 0, totalTimeMs: 10000, redirectTimeMs: 0
       };
       const timeout: RcpFailure = new RcpFailure(1007900028);
-      expect(await attemptsFor(httpApiError(timeout, false, beforeConnect), true)).assertEqual(1);
+      expect(isHttpConnectionFailure(httpApiError(timeout, false, beforeConnect))).assertTrue();
       beforeConnect.connectTimeMs = 20;
       beforeConnect.preTransferTimeMs = 24;
-      expect(await attemptsFor(httpApiError(timeout, false, beforeConnect), true)).assertEqual(2);
-      expect(await attemptsFor(timeout, true)).assertEqual(2);
-      expect(await attemptsFor(new SubsonicApiError(503, 'Service unavailable'), true)).assertEqual(2);
+      expect(isHttpConnectionFailure(httpApiError(timeout, false, beforeConnect))).assertFalse();
+      expect(isHttpConnectionFailure(httpApiError(timeout))).assertFalse();
     });
   });
 }

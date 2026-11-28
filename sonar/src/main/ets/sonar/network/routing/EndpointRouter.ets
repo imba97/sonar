@@ -20,7 +20,8 @@ interface LocalProbe {
   networkId: number;
   token: CancelToken;
   timer: number;
-  attempt: number;
+  failures: number;
+  successes: number;
   successReason: SwitchReason;
 }
 
@@ -28,6 +29,10 @@ const UNKNOWN_PROBE_INTERVAL_MS: number = 10_000;
 const UNKNOWN_PROBE_MAX_ATTEMPTS: number = 3;
 const TRUSTED_PROBE_INTERVAL_MS: number = 3000;
 const TRUSTED_PROBE_MAX_ATTEMPTS: number = 5;
+const REQUIRED_LOCAL_SUCCESSES: number = 2;
+const CONFIRM_LOCAL_INTERVAL_MS: number = 1500;
+const LOCAL_HEALTH_INTERVAL_MS: number = 20_000;
+const LOCAL_RECHECK_INTERVAL_MS: number = 60_000;
 
 export class EndpointRouter {
   private static readonly listeners: EndpointChangeListener[] = [];
@@ -117,8 +122,15 @@ export class EndpointRouter {
 
   static handBackToRemote(reason: SwitchReason, failedLocalUrl?: string): void {
     const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
-    if (auth !== null && (failedLocalUrl === undefined || auth.localServerUrl === failedLocalUrl)) {
-      EndpointRouter.switchEndpoint(auth, 'remote', reason);
+    if (auth === null || auth.activeEndpoint !== 'local' ||
+      (failedLocalUrl !== undefined && auth.localServerUrl !== failedLocalUrl)) {
+      return;
+    }
+    const probe: LocalProbe | null = EndpointRouter.probe;
+    EndpointRouter.switchEndpoint(auth, 'remote', reason);
+    if (probe !== null && EndpointRouter.isCurrentProbe(probe)) {
+      EndpointRouter.stopProbe();
+      EndpointRouter.startProbe(auth, probe.networkId, 'probe_success', UNKNOWN_PROBE_INTERVAL_MS);
     }
   }
 
@@ -143,25 +155,23 @@ export class EndpointRouter {
     }
     EndpointRouter.network = current;
     EndpointRouter.stopProbe();
+    EndpointRouter.switchEndpoint(auth, 'remote', current.type === 'cellular' ? 'cellular' : 'network_change');
     AppStorage.setOrCreate<string>('networkType', current.type);
     for (const listener of EndpointRouter.networkListeners) {
       listener();
     }
     NetworkStatus.refreshCachedWifiSsid();
-    EndpointRouter.switchEndpoint(auth, 'remote', current.type === 'cellular' ? 'cellular' : 'network_change');
-
     if (current.type === 'wifi' && (auth.localServerUrl ?? '').length > 0) {
-      const probe: LocalProbe = {
-        auth,
-        networkId: current.id,
-        token: new CancelToken(),
-        timer: -1,
-        attempt: 0,
-        successReason: previous === null ? 'bootstrap_local' : 'probe_success'
-      };
-      EndpointRouter.probe = probe;
-      void EndpointRouter.runProbe(probe);
+      EndpointRouter.startProbe(auth, current.id, previous === null ? 'bootstrap_local' : 'probe_success', 0);
     }
+  }
+
+  private static startProbe(auth: SavedAuth, networkId: number, successReason: SwitchReason, delayMs: number): void {
+    const probe: LocalProbe = {
+      auth, networkId, token: new CancelToken(), timer: -1, failures: 0, successes: 0, successReason
+    };
+    EndpointRouter.probe = probe;
+    EndpointRouter.scheduleProbe(probe, delayMs);
   }
 
   private static async runProbe(probe: LocalProbe): Promise<void> {
@@ -169,10 +179,9 @@ export class EndpointRouter {
     if (!EndpointRouter.isCurrentProbe(probe)) {
       return;
     }
-    probe.attempt++;
     try {
       const url: string = AuthContext.buildRestUrl('ping.view', [], probe.auth, 'local');
-      await HttpTransport.probeRest(url, probe.token);
+      await HttpTransport.probeRest(url, probe.token, 'local');
     } catch (err) {
       if (EndpointRouter.isCurrentProbe(probe)) {
         Logger.warn('EndpointRouter', `local probe failed: ${(err as Error).message}`);
@@ -183,27 +192,45 @@ export class EndpointRouter {
     if (!EndpointRouter.isCurrentProbe(probe)) {
       return;
     }
-    const ssid: string = NetworkStatus.getWifiSsid();
-    EndpointRouter.probe = null;
-    EndpointRouter.switchEndpoint(probe.auth, 'local', probe.successReason, ssid);
-    if (ssid.length > 0) {
-      void WifiTrustCache.recordLocalSuccess(ssid);
+    probe.failures = 0;
+    if (probe.auth.activeEndpoint === 'remote') {
+      probe.successes++;
+      if (probe.successes < REQUIRED_LOCAL_SUCCESSES) {
+        EndpointRouter.scheduleProbe(probe, CONFIRM_LOCAL_INTERVAL_MS);
+        return;
+      }
+      const ssid: string = NetworkStatus.getWifiSsid();
+      EndpointRouter.switchEndpoint(probe.auth, 'local', probe.successReason, ssid);
+      probe.successReason = 'probe_success';
+      if (ssid.length > 0) {
+        void WifiTrustCache.recordLocalSuccess(ssid);
+      }
     }
+    EndpointRouter.scheduleProbe(probe, LOCAL_HEALTH_INTERVAL_MS);
   }
 
   private static retryProbe(probe: LocalProbe): void {
+    probe.successes = 0;
+    probe.failures++;
+    EndpointRouter.switchEndpoint(probe.auth, 'remote', 'probe_failed');
     const ssid: string = NetworkStatus.getWifiSsid();
     const trusted: boolean = WifiTrustCache.isTrusted(ssid);
     const maxAttempts: number = trusted ? TRUSTED_PROBE_MAX_ATTEMPTS : UNKNOWN_PROBE_MAX_ATTEMPTS;
-    if (probe.attempt >= maxAttempts) {
-      EndpointRouter.probe = null;
-      if (trusted) {
+    if (probe.failures >= maxAttempts) {
+      if (trusted && probe.failures === maxAttempts) {
         void WifiTrustCache.remove(ssid);
       }
+      EndpointRouter.scheduleProbe(probe, LOCAL_RECHECK_INTERVAL_MS);
       return;
     }
     const interval: number = trusted ? TRUSTED_PROBE_INTERVAL_MS : UNKNOWN_PROBE_INTERVAL_MS;
-    probe.timer = setTimeout((): void => { void EndpointRouter.runProbe(probe); }, interval);
+    EndpointRouter.scheduleProbe(probe, interval);
+  }
+
+  private static scheduleProbe(probe: LocalProbe, delayMs: number): void {
+    if (EndpointRouter.probe === probe) {
+      probe.timer = setTimeout((): void => { void EndpointRouter.runProbe(probe); }, delayMs);
+    }
   }
 
   private static stopProbe(): void {

@@ -84,7 +84,7 @@ export class SubsonicApi {
 
   static async pingEndpoint(auth: SavedAuth, endpoint: EndpointType): Promise<void> {
     const url: string = AuthContext.buildRestUrl('ping.view', [], auth, endpoint);
-    await HttpTransport.probeRest(url);
+    await HttpTransport.probeRest(url, undefined, endpoint);
   }
 
   private static async requestEnvelope<T extends SubsonicEnvelope>(api: string,

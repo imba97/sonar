@@ -7,6 +7,7 @@ export type SwitchReason =
   | 'network_change'
   | 'cellular'
   | 'probe_success'
+  | 'probe_failed'
   | 'request_fallback'
   | 'stream_fallback'
   | 'manual';

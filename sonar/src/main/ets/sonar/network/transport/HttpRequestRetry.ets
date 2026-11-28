@@ -33,8 +33,12 @@ export function throwIfHttpCancelled(token?: CancelToken): void {
   }
 }
 
+export function isHttpConnectionFailure(err: SubsonicApiError): boolean {
+  return err instanceof HttpConnectionFailure;
+}
+
 export async function retryHttpRequest<T>(profile: HttpProfile, token: CancelToken | undefined,
-  request: () => Promise<T>, skipConnectionRetry: boolean): Promise<T> {
+  request: () => Promise<T>): Promise<T> {
   const config = getHttpProfileConfig(profile);
   let attempt: number = 1;
   while (true) {
@@ -44,8 +48,7 @@ export async function retryHttpRequest<T>(profile: HttpProfile, token: CancelTok
     } catch (err) {
       throwIfHttpCancelled(token);
       const apiErr: SubsonicApiError = httpApiError(err as Object);
-      if (attempt >= config.maxAttemptsOnSameEndpoint || !SubsonicResponseParser.isRetryableError(apiErr) ||
-        (skipConnectionRetry && apiErr instanceof HttpConnectionFailure)) {
+      if (attempt >= config.maxAttemptsOnSameEndpoint || !SubsonicResponseParser.isRetryableError(apiErr)) {
         throw apiErr;
       }
       Logger.warn('HttpTransport', `${profile} retry ${attempt}/${config.maxAttemptsOnSameEndpoint}: ${apiErr.message}`);

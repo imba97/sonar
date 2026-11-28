@@ -6,7 +6,9 @@ import { RecentPlayEntry, RecentPlayHistoryStore, RecentPlayRemovalResult } from
 import { ListDataSource } from '../ui/layout/ListDataSource';
 import { LoadMoreAction, ResultPage, ResultPager } from './ResultPager';
 import { MUSIC_ALBUM_PAGE_SIZE, MusicListPage, MusicListSource } from './MusicListSource';
-import { omitRemovedPlays, RecentPlayChanges, resolveRecentPlayChanges } from './RecentPlayRows';
+import {
+  mergeRecentPageRows, omitRemovedPlays, RecentPageRows, RecentPlayChanges, resolveRecentPlayChanges
+} from './RecentPlayRows';
 import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
 
 const RANDOM_SONGS_SIZE: number = 100;
@@ -194,16 +196,14 @@ export class MusicViewModel {
       if (recentPlays !== this.recentPlays) {
         page = omitRemovedPlays(page, recentPlays, this.recentPlays);
       }
-      const replacePartial: boolean = this.songs.length > this.confirmedSongCount;
-      const previous: Song[] = replacePartial ? this.songs.slice(0, this.confirmedSongCount) : this.songs;
-      const songs: Song[] = offset === 0 ? page.songs : MusicListSource.merge(previous, page.songs);
-      this.updateSongs(songs, offset > 0 && !replacePartial);
-      this.recentOffset = page.nextOffset;
-      this.hasMore = page.hasMore;
-      this.loadMoreAction = page.retryRequired === true ? 'retry' : 'none';
-      if (this.loadMoreAction === 'none') {
-        this.confirmedSongCount = songs.length;
-      }
+      const rows: RecentPageRows = mergeRecentPageRows(this.songs, this.confirmedSongCount, page, this.recentPlays);
+      this.songs = rows.songs;
+      this.songRows.updateWithInsertions(rows.songs);
+      this.recentOffset = rows.nextOffset;
+      this.confirmedSongCount = rows.confirmedSongCount;
+      this.hasMore = rows.nextOffset < this.recentPlays.length;
+      this.loadMoreAction = page.retryRequired ? 'retry' :
+        (rows.songs.length > rows.confirmedSongCount ? 'continue' : 'none');
     }
   }
 

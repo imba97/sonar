@@ -1,6 +1,42 @@
 import { Song } from '../api/SubsonicTypes';
 import { RecentPlayEntry } from '../settings/RecentPlayHistoryStore';
-import { MusicListPage } from './MusicListSource';
+import { MusicListPage, MusicListSource } from './MusicListSource';
+
+export interface RecentPageRows {
+  songs: Song[];
+  confirmedSongCount: number;
+  nextOffset: number;
+}
+
+export function mergeRecentPageRows(current: Song[], confirmedSongCount: number, page: MusicListPage,
+  entries: readonly RecentPlayEntry[]): RecentPageRows {
+  const songs: Song[] = MusicListSource.merge(current.slice(0, confirmedSongCount), page.songs);
+  let nextOffset: number = page.nextOffset;
+  if (page.retryRequired) {
+    return { songs, confirmedSongCount, nextOffset };
+  }
+  let confirmed: number = songs.length;
+  if (page.hasMore && current.length > confirmedSongCount) {
+    const provisional: Map<string, Song> = new Map(current.slice(confirmedSongCount)
+      .map((song: Song): [string, Song] => [song.id, song]));
+    for (const song of songs) {
+      provisional.delete(song.id);
+    }
+    for (let index: number = nextOffset; index < entries.length; index++) {
+      const song: Song | undefined = provisional.get(entries[index].songId);
+      if (song === undefined) {
+        continue;
+      }
+      provisional.delete(song.id);
+      songs.push(song);
+      if (index === nextOffset) {
+        nextOffset++;
+        confirmed++;
+      }
+    }
+  }
+  return { songs, confirmedSongCount: confirmed, nextOffset };
+}
 
 export interface RecentPlayChanges {
   added: Song[];

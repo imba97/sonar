@@ -23,6 +23,10 @@ export struct OfflineSongsPage {
 
   private reloadSongs(): void {
     const saved: Song[] = this.authPhase === 'authenticated' ? SongCache.savedSongs() : [];
+    const previous: Song[] = this.rows.items;
+    if (saved.length === previous.length && saved.every((song: Song, index: number): boolean => song === previous[index])) {
+      return;
+    }
     this.songs = saved;
     this.rows.updateWithSplice(saved, (left: Song, right: Song): boolean => left === right);
   }

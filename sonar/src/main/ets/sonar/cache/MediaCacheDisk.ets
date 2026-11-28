@@ -18,7 +18,7 @@ export class MediaCacheDisk {
   private readonly extension: string;
   private readonly minimumSize: number;
   private readonly persist: DeferredWrites;
-  // Oldest first. Persist the order so reopening the account retains the eviction order.
+  // Oldest first by access for temporary files and by save order for offline files.
   private readonly entries: Map<string, CachedMediaFile> = new Map<string, CachedMediaFile>();
   private readonly pendingOffline: Map<string, OfflineSave> = new Map<string, OfflineSave>();
   private usedBytes: number = 0;
@@ -92,7 +92,7 @@ export class MediaCacheDisk {
 
   touch(id: string): void {
     const entry: CachedMediaFile | undefined = this.entries.get(id);
-    if (entry !== undefined && id !== this.newestId) {
+    if (entry !== undefined && entry.keepOffline !== true && id !== this.newestId) {
       this.entries.delete(id);
       this.entries.set(id, entry);
       this.newestId = id;
@@ -111,11 +111,12 @@ export class MediaCacheDisk {
       entry.keepOffline = true;
       entry.song = old.song;
       this.offlineBytes += sizeBytes - old.sizeBytes;
+    } else {
+      this.entries.delete(id);
+      this.newestId = id;
     }
-    this.entries.delete(id);
     this.entries.set(id, entry);
     this.usedBytes += sizeBytes - (old?.sizeBytes ?? 0);
-    this.newestId = id;
     this.persist.markDirty();
   }
 
@@ -278,6 +279,9 @@ export class MediaCacheDisk {
     if (written && entry !== undefined) {
       if (entry.keepOffline !== true) {
         this.offlineBytes += entry.sizeBytes;
+        this.entries.delete(id);
+        this.entries.set(id, entry);
+        this.newestId = id;
       }
       entry.keepOffline = true;
       entry.song = save.song;

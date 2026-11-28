@@ -20,16 +20,29 @@ export function mediaCacheSnapshot(entries: Iterable<CachedMediaFile>,
   // Keep pending saves out of the live entries until the snapshot is committed.
   const saves: OfflineSave[] = [];
   const promotions: string[] = [];
-  const snapshot: CachedMediaFile[] = Array.from(entries, (entry: CachedMediaFile): CachedMediaFile => {
+  if (pending.size === 0) {
+    return { entries: Array.from(entries), saves, promotions };
+  }
+  const snapshot: CachedMediaFile[] = [];
+  const newlySaved: CachedMediaFile[] = [];
+  for (const entry of entries) {
     const save: OfflineSave | undefined = pending.get(entry.id);
     if (save === undefined) {
-      return entry;
+      snapshot.push(entry);
+      continue;
     }
     if (save.promoteAudio) {
       promotions.push(save.fileName);
     }
     saves.push(save);
-    return { id: entry.id, fileName: entry.fileName, sizeBytes: entry.sizeBytes, keepOffline: true, song: save.song };
-  });
-  return { entries: snapshot, saves, promotions };
+    const updated: CachedMediaFile = {
+      id: entry.id, fileName: entry.fileName, sizeBytes: entry.sizeBytes, keepOffline: true, song: save.song
+    };
+    if (entry.keepOffline === true) {
+      snapshot.push(updated);
+    } else {
+      newlySaved.push(updated);
+    }
+  }
+  return { entries: snapshot.concat(newlySaved), saves, promotions };
 }

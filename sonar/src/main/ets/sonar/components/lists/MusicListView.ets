@@ -40,6 +40,10 @@ export struct MusicListView {
     return this.variant === 'album' ? this.albumCoverArtId : (song.coverArt || this.albumCoverArtId);
   }
 
+  private usesStableSongRows(): boolean {
+    return this.variant === 'offline' || this.showRemoveFromRecent;
+  }
+
   private playSong(song: Song, index: number): void {
     if (this.variant === 'offline' && !SongCache.isComplete(song.id)) {
       ToastUtil.show(this, '离线文件已不存在');
@@ -86,14 +90,14 @@ export struct MusicListView {
                   onRemoveFromRecent: this.onRemoveFromRecent
                 })
 
-                if (this.showRemoveFromRecent ? song.id !== this.songs[this.songs.length - 1]?.id :
+                if (this.usesStableSongRows() ? song.id !== this.songs[this.songs.length - 1]?.id :
                   index < this.songs.length - 1) {
                   buildSongDivider()
                 }
               }
               .width('100%')
             }
-          }, (song: Song, index: number) => this.showRemoveFromRecent ? song.id : `${song.id}_${index}`)
+          }, (song: Song, index: number) => this.usesStableSongRows() ? song.id : `${song.id}_${index}`)
         }
       }
 
@@ -108,7 +112,7 @@ export struct MusicListView {
     .padding({ left: UiTokens.PAGE_HORIZONTAL_PADDING, right: UiTokens.PAGE_HORIZONTAL_PADDING })
     .contentEndOffset(this.bottomOffset)
     .cachedCount(6)
-    .maintainVisibleContentPosition(this.showRemoveFromRecent)
+    .maintainVisibleContentPosition(this.usesStableSongRows())
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
     .onDidScroll((offset: number) => {

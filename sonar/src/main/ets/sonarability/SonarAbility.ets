@@ -2,6 +2,7 @@ import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want 
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { display, window } from '@kit.ArkUI';
 import { AuthStore } from '../sonar/auth/AuthStore';
+import { SongCacheStore } from '../sonar/cache/SongCacheStore';
 import { NetworkCoordinator } from '../sonar/network/coordinator/NetworkCoordinator';
 import { EndpointRouter } from '../sonar/network/routing/EndpointRouter';
 import { PlaybackService } from '../sonar/playback/PlaybackService';
@@ -127,6 +128,7 @@ export default class SonarAbility extends UIAbility {
     if (this.mainWindow !== undefined) {
       this.applySystemBarStyle(this.mainWindow, this.context.config.colorMode);
     }
+    SongCacheStore.refreshObservedSongs();
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onForeground');
   }
 

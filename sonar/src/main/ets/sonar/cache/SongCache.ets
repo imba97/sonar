@@ -34,7 +34,7 @@ export class SongCache {
       SongCache.session = session;
       await session.initialize();
       if (SongCache.session === session && session.isReady()) {
-        SongCacheStore.publishSessionChange();
+        SongCacheStore.refreshObservedSongs();
       }
     }
   }
@@ -50,7 +50,7 @@ export class SongCache {
     }
     SongCache.session = null;
     SongCacheStore.publishUsedBytes(0);
-    SongCacheStore.publishSessionChange();
+    SongCacheStore.refreshObservedSongs();
     SongCache.releaseTask = session.release();
     try {
       await SongCache.releaseTask;

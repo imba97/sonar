@@ -29,7 +29,7 @@ export class SongCacheStore {
     }
   }
 
-  static publishSessionChange(): void {
+  static refreshObservedSongs(): void {
     for (const id of Array.from(SongCacheStore.songListeners.keys())) {
       SongCacheStore.publishSong(id);
     }

@@ -58,11 +58,11 @@ export class SongCacheSession {
   }
 
   resolve(id: string, touch: boolean): string | null {
-    const indexed: boolean = this.disk.hasEntry(id);
+    const previousBytes: number = this.disk.getUsedBytes();
     const path: string | null = this.disk.resolve(id, touch);
-    if (indexed && path === null) {
+    if (path === null && this.disk.getUsedBytes() !== previousBytes) {
       this.updateDownloadLimit();
-      this.publishUsage([id]);
+      void Promise.resolve().then((): void => this.publishUsage([id]));
     }
     return path;
   }
@@ -74,7 +74,7 @@ export class SongCacheSession {
     if (this.manualRequests.has(id)) {
       return 'queued';
     }
-    return this.disk.hasEntry(id) ? 'cached' : 'none';
+    return this.resolve(id, false) === null ? 'none' : 'cached';
   }
 
   pin(id: string): void {

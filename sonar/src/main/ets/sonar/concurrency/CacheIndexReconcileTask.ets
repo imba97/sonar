@@ -1,7 +1,7 @@
-import { fileIo } from '@kit.CoreFileKit';
 import { Song } from '../api/SubsonicTypes';
 import { CacheFileUtil } from '../common/CacheFileUtil';
 import { Logger } from '../common/Logger';
+import { MEDIA_INDEX_FILE, removeMediaFiles, replaceMediaIndex, scanMediaCacheFiles } from './MediaCacheIndexFiles';
 
 export interface CachedMediaFile {
   id: string;
@@ -18,24 +18,18 @@ export interface CacheIndexResult {
 }
 
 @Concurrent
-export function loadCacheIndex(directory: string, extension: string, minimumSize: number): CacheIndexResult {
-  const indexName: string = 'index.json';
-  const indexPath: string = `${directory}/${indexName}`;
-  CacheFileUtil.ensureDir(directory);
-  const names: string[] = fileIo.listFileSync(directory);
-  const indexText: string = CacheFileUtil.readTextFile(indexPath) ?? '';
-  const sizes: Map<string, number> = new Map<string, number>();
-  for (const name of names) {
-    if (name.endsWith('.part') || name === indexName + '.tmp') {
-      CacheFileUtil.removeIfExists(`${directory}/${name}`);
-    } else if (name.endsWith(extension) && /^[0-9a-f]{64}$/.test(name.slice(0, -extension.length))) {
-      sizes.set(name, CacheFileUtil.fileSize(`${directory}/${name}`));
-    }
-  }
-
+export function loadCacheIndex(directory: string, extension: string, minimumSize: number,
+  offlineDirectory: string): CacheIndexResult {
+  const indexPath: string = `${offlineDirectory || directory}/${MEDIA_INDEX_FILE}`;
+  const oldIndexPath: string = `${directory}/${MEDIA_INDEX_FILE}`;
+  const storedIndex: string | null = offlineDirectory.length > 0 ?
+    CacheFileUtil.readTextIfExists(indexPath) : CacheFileUtil.readTextFile(indexPath);
+  const legacyIndex: string | null =
+    storedIndex === null && offlineDirectory.length > 0 ? CacheFileUtil.readTextFile(oldIndexPath) : null;
+  const indexText: string = storedIndex ?? legacyIndex ?? '';
   let records: CachedMediaFile[] = [];
   let changed: boolean = false;
-  if (indexText.length > 0) {
+  if (indexText.length > 0 || storedIndex !== null) {
     try {
       const parsed: CachedMediaFile[] = JSON.parse(indexText) as CachedMediaFile[];
       if (Array.isArray(parsed)) {
@@ -47,8 +41,16 @@ export function loadCacheIndex(directory: string, extension: string, minimumSize
       changed = true;
     }
   }
+  if (changed && storedIndex !== null && offlineDirectory.length > 0) {
+    // Keep persistent user files intact if their index could not be parsed.
+    throw new Error('Invalid offline audio index');
+  }
+  const temporary: Map<string, number> = scanMediaCacheFiles(directory, extension);
+  const offline: Map<string, number> =
+    offlineDirectory.length > 0 ? scanMediaCacheFiles(offlineDirectory, extension) : temporary;
 
   const entries: CachedMediaFile[] = [];
+  const migrate: string[] = [];
   const seen: Set<string> = new Set<string>();
   let usedBytes: number = 0;
   for (const record of records) {
@@ -56,6 +58,7 @@ export function loadCacheIndex(directory: string, extension: string, minimumSize
       changed = true;
       continue;
     }
+    const sizes: Map<string, number> = record.keepOffline === true && legacyIndex === null ? offline : temporary;
     const actualSize: number = sizes.get(record.fileName) ?? 0;
     if (actualSize < minimumSize) {
       changed = true;
@@ -67,6 +70,9 @@ export function loadCacheIndex(directory: string, extension: string, minimumSize
     const entry: CachedMediaFile = { id: record.id, fileName: record.fileName, sizeBytes: actualSize };
     if (record.keepOffline === true) {
       entry.keepOffline = true;
+      if (legacyIndex !== null) {
+        migrate.push(entry.fileName);
+      }
       if (record.song?.id === record.id && typeof record.song.title === 'string') {
         entry.song = record.song;
       }
@@ -75,12 +81,24 @@ export function loadCacheIndex(directory: string, extension: string, minimumSize
     changed = changed || record.sizeBytes !== actualSize;
   }
 
-  // Only unreferenced and invalid files remain in the directory scan.
-  for (const name of sizes.keys()) {
-    CacheFileUtil.removeIfExists(`${directory}/${name}`);
-  }
   let needsPersist: boolean = false;
-  if (changed) {
+  if (legacyIndex !== null) {
+    try {
+      replaceMediaIndex(directory, offlineDirectory, JSON.stringify(entries), migrate);
+      removeMediaFiles(directory, migrate);
+      for (const name of migrate) {
+        offline.delete(name);
+      }
+      CacheFileUtil.removeIfExists(oldIndexPath);
+    } catch (err) {
+      // The original cache files remain readable if the new index cannot be committed.
+      for (const entry of entries) {
+        entry.keepOffline = undefined;
+        entry.song = undefined;
+      }
+      Logger.warn('MediaCacheDisk', `move offline songs failed: ${(err as Error).message}`);
+    }
+  } else if (changed) {
     try {
       CacheFileUtil.writeTextAtomic(indexPath, JSON.stringify(entries));
     } catch (err) {
@@ -88,10 +106,16 @@ export function loadCacheIndex(directory: string, extension: string, minimumSize
       Logger.warn('MediaCacheDisk', `repair index failed: ${(err as Error).message}`);
     }
   }
+  // Only unreferenced and invalid files remain in the directory scans.
+  removeMediaFiles(directory, temporary.keys());
+  if (offlineDirectory.length > 0) {
+    removeMediaFiles(offlineDirectory, offline.keys());
+  }
   return { entries: entries, usedBytes: usedBytes, needsPersist: needsPersist };
 }
 
 @Concurrent
-export function writeCacheIndex(directory: string, entries: CachedMediaFile[]): void {
-  CacheFileUtil.writeTextAtomic(`${directory}/index.json`, JSON.stringify(entries));
+export function writeCacheIndex(directory: string, offlineDirectory: string, entries: CachedMediaFile[],
+  promotions: string[]): void {
+  replaceMediaIndex(directory, offlineDirectory, JSON.stringify(entries), promotions);
 }

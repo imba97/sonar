@@ -68,7 +68,7 @@ export class PlaybackService {
       const clearedKey: string | undefined = PlaybackService.session?.scope.key;
       await PlaybackService.releaseSession(false);
       if (context !== null && auth !== null) {
-        const scope: MediaCacheScope = new MediaCacheScope(context.cacheDir, auth);
+        const scope: MediaCacheScope = new MediaCacheScope(context.cacheDir, context.filesDir, auth);
         if (scope.key !== clearedKey) {
           // Ability teardown may already have saved and released the runtime.
           const persistence: PlaylistPersistence = new PlaylistPersistence(context, scope.key);

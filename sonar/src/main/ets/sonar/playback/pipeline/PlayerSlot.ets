@@ -19,7 +19,14 @@ export class PlayerSlot {
     this.localPath = allowLocal ? SongCache.resolveLocalPath(stream.songId) : null;
     if (this.localPath !== null) {
       this.openedEndpoint = null;
-      await this.sink.openLocalFile(this.localPath, positionMs, autoPlay);
+      await this.sink.openLocalFile((): string => {
+        const path: string | null = SongCache.resolveLocalPath(stream.songId);
+        if (path === null) {
+          throw new Error('Local audio file missing');
+        }
+        this.localPath = path;
+        return path;
+      }, positionMs, autoPlay);
     } else {
       const endpoint: EndpointType = stream.getEndpoint();
       this.openedEndpoint = endpoint;
@@ -46,9 +53,12 @@ export class PlayerSlot {
   }
 
   async removeInvalidCache(error: Error): Promise<void> {
-    const path: string | null = this.localPath;
     const resource: StreamResource | null = this.streamResource;
-    if (path !== null && resource !== null && SongCache.shouldInvalidateLocalCache(path, error)) {
+    if (this.localPath === null || resource === null) {
+      return;
+    }
+    const path: string | null = SongCache.resolveLocalPath(resource.songId);
+    if (path !== null && SongCache.shouldInvalidateLocalCache(path, error)) {
       try {
         await SongCache.removeEntry(resource.songId);
       } catch (err) {

@@ -48,19 +48,21 @@ export class TaskPoolRunner {
   static async loadMediaIndex(
     directory: string,
     extension: string,
-    minimumSize: number
+    minimumSize: number,
+    offlineDirectory: string
   ): Promise<CacheIndexResult> {
     try {
-      const result: Object = await taskpool.execute(loadCacheIndex, directory, extension, minimumSize);
+      const result: Object = await taskpool.execute(loadCacheIndex, directory, extension, minimumSize, offlineDirectory);
       return result as CacheIndexResult;
     } catch (err) {
       throw TaskPoolRunner.wrapTaskError(err as Object);
     }
   }
 
-  static async writeMediaIndex(directory: string, entries: CachedMediaFile[]): Promise<void> {
+  static async writeMediaIndex(directory: string, offlineDirectory: string, entries: CachedMediaFile[],
+    promotions: string[]): Promise<void> {
     try {
-      await taskpool.execute(writeCacheIndex, directory, entries);
+      await taskpool.execute(writeCacheIndex, directory, offlineDirectory, entries, promotions);
     } catch (err) {
       throw TaskPoolRunner.wrapTaskError(err as Object);
     }

@@ -19,7 +19,7 @@ const MAX_MEMORY_ENTRIES: number = 32;
 export class CoverCacheSession {
   readonly scope: MediaCacheScope;
   private readonly disk: MediaCacheDisk;
-  private readonly loading: Promise<void>;
+  private readonly loading: Promise<boolean>;
   private readonly displays: CoverDisplaySources;
   private readonly pixels: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
   private readonly downloads: CoverRequests<ArrayBuffer> = new CoverRequests<ArrayBuffer>();

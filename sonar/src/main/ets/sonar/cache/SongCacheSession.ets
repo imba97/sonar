@@ -24,11 +24,11 @@ export class SongCacheSession {
   private pinnedId: string = '';
   private closed: boolean = false;
   private ready: boolean = false;
-  private readonly loading: Promise<void>;
+  private readonly loading: Promise<boolean>;
 
   constructor(scope: MediaCacheScope) {
     this.scope = scope;
-    this.disk = new MediaCacheDisk(`${scope.directory}/audio`, '.mp3', MIN_CACHED_AUDIO_BYTES);
+    this.disk = new MediaCacheDisk(`${scope.directory}/audio`, '.mp3', MIN_CACHED_AUDIO_BYTES, scope.offlineDirectory);
     this.loading = this.disk.load();
     this.unsubscribeNetwork = EndpointRouter.subscribeDefaultNetwork((): void => this.checkActiveDownload());
     this.unsubscribeMode = this.settings.subscribeAutoCacheMode((): void => this.checkActiveDownload());
@@ -39,8 +39,7 @@ export class SongCacheSession {
   }
 
   async initialize(): Promise<void> {
-    await this.loading;
-    this.ready = true;
+    this.ready = await this.loading;
     if (this.isReady()) {
       await this.evictIfNeeded();
     }

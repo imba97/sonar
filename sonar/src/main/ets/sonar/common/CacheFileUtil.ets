@@ -52,6 +52,17 @@ export class CacheFileUtil {
     }
   }
 
+  static readTextIfExists(path: string): string | null {
+    try {
+      return fileIo.readTextSync(path);
+    } catch (err) {
+      if ((err as BusinessError).code === FILE_NOT_FOUND) {
+        return null;
+      }
+      throw err as Error;
+    }
+  }
+
   static writeTextAtomic(path: string, text: string): void {
     const encoded: ArrayBuffer = text.length === 0 ? new ArrayBuffer(0) :
       new util.TextEncoder().encodeInto(text).buffer as ArrayBuffer;

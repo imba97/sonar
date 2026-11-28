@@ -54,11 +54,11 @@ export class AudioRenderSink {
   }
 
   openUrl(url: string, positionMs: number, autoPlay: boolean): Promise<void> {
-    return this.open(url, false, positionMs, autoPlay);
+    return this.open((): string => url, false, positionMs, autoPlay);
   }
 
-  openLocalFile(path: string, positionMs: number, autoPlay: boolean): Promise<void> {
-    return this.open(path, true, positionMs, autoPlay);
+  openLocalFile(resolvePath: () => string, positionMs: number, autoPlay: boolean): Promise<void> {
+    return this.open(resolvePath, true, positionMs, autoPlay);
   }
 
   setPlaying(playing: boolean): Promise<void> {
@@ -94,7 +94,7 @@ export class AudioRenderSink {
     });
   }
 
-  private open(input: string, local: boolean, positionMs: number, autoPlay: boolean): Promise<void> {
+  private open(resolveInput: () => string, local: boolean, positionMs: number, autoPlay: boolean): Promise<void> {
     const generation: number = ++this.generation;
     this.setPhase('loading');
     return this.enqueue(async (): Promise<void> => {
@@ -120,7 +120,7 @@ export class AudioRenderSink {
         const source: AudioRenderSource = new AudioRenderSource(player, positionMs, autoPlay,
           (): boolean => generation === this.generation, listener);
         this.current = source;
-        source.open(input, local);
+        source.open(resolveInput(), local);
       } catch (err) {
         await this.disposeCurrent();
         if (generation === this.generation) {

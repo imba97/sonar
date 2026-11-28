@@ -130,7 +130,8 @@ export class AuthSession {
   private static async enterAuthenticated(auth: SavedAuth): Promise<void> {
     if (AuthSession.context !== null) {
       try {
-        const scope: MediaCacheScope = new MediaCacheScope(AuthSession.context.cacheDir, auth);
+        const scope: MediaCacheScope =
+          new MediaCacheScope(AuthSession.context.cacheDir, AuthSession.context.filesDir, auth);
         await PlaybackService.initialize(scope);
       } catch (err) {
         Logger.warn('AuthSession', `initialize playback failed: ${(err as Error).message}`);

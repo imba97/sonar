@@ -125,6 +125,10 @@ export class MediaCacheDisk {
     return true;
   }
 
+  isKeptOffline(id: string): boolean {
+    return this.entries.get(id)?.keepOffline === true;
+  }
+
   remove(id: string): boolean {
     const entry: CachedMediaFile | undefined = this.entries.get(id);
     if (entry === undefined || !CacheFileUtil.removeIfExists(this.path(entry.fileName))) {

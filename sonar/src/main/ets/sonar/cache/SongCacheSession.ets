@@ -67,7 +67,7 @@ export class SongCacheSession {
     if (this.manualRequests.has(id)) {
       return 'queued';
     }
-    return this.resolve(id, false) === null ? 'none' : 'cached';
+    return this.resolve(id, false) === null ? 'none' : (this.disk.isKeptOffline(id) ? 'saved' : 'cached');
   }
 
   pin(id: string): void {
@@ -105,7 +105,7 @@ export class SongCacheSession {
     if (this.resolve(id, false) !== null) {
       this.disk.keepOffline(id);
       this.updateDownloadLimit();
-      this.publishUsage([]);
+      this.publishUsage([id]);
       return { state: 'cached' };
     }
     const active: SongDownload | null = this.runningDownload(id);

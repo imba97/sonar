@@ -13,7 +13,7 @@ import { TagButtonMenuItem } from '../buttons/TagButton';
 import { PLAYLIST_UNAVAILABLE, playlistAppendMessage } from '../playlist/PlaylistMessages';
 import { CachedCoverImage } from './CachedCoverImage';
 import {
-  applySongCacheAction, observeSongCacheStatus, songCacheActionLabel, songCacheStatusLabel
+  applySongCacheAction, observeSongCacheStatus, removeSongDownload, songCacheActionLabel, songCacheStatusLabel
 } from './SongCacheActions';
 import { EMPTY_SONG, formatTrackDuration, SongListTitle } from './SongListText';
 
@@ -134,15 +134,20 @@ export struct BrowseSongRow {
         action: (): void => {
           void applySongCacheAction(this.getUIContext(), song, owner, cacheStatus);
         }
-      },
-      {
-        value: '详情',
-        enabled: owner !== null,
-        action: (): void => {
-          this.openDetails(song, owner);
-        }
       }
     ];
+    if (cacheStatus === 'cached') {
+      items.push({
+        value: '移除缓存',
+        enabled: owner !== null,
+        action: (): void => { void removeSongDownload(this.getUIContext(), song, owner); }
+      });
+    }
+    items.push({
+      value: '详情',
+      enabled: owner !== null,
+      action: (): void => this.openDetails(song, owner)
+    });
     if (this.showRemoveFromRecent) {
       items.push({
         value: '移除',

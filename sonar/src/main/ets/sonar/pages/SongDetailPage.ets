@@ -6,7 +6,7 @@ import { SongCacheStatus } from '../cache/SongCacheTypes';
 import { CardContainer } from '../components/layout/CardContainer';
 import { CachedCoverImage } from '../components/lists/CachedCoverImage';
 import {
-  applySongCacheAction, observeSongCacheStatus, songCacheActionLabel, songCacheStatusLabel
+  applySongCacheAction, observeSongCacheStatus, removeSongDownload, songCacheActionLabel, songCacheStatusLabel
 } from '../components/lists/SongCacheActions';
 import { EMPTY_SONG, formatTrackDuration } from '../components/lists/SongListText';
 import { SecondaryHdsDestination } from '../components/navigation/SecondaryHdsDestination';
@@ -49,17 +49,22 @@ export struct SongDetailPage {
     }
   }
 
-  private async handleCacheAction(): Promise<void> {
+  private async handleCacheAction(removeCached: boolean = false): Promise<void> {
     if (!this.isCurrentRoute() || this.removingCache) {
       return;
     }
     const owner: SavedAuth | null = AuthStore.getInstance().getCredentials();
     const status: SongCacheStatus = this.cacheStatus;
-    this.removingCache = status === 'cached';
+    const removing: boolean = removeCached || status === 'saved';
+    this.removingCache = removing;
     try {
-      await applySongCacheAction(this.getUIContext(), this.song(), owner, status);
+      if (removeCached) {
+        await removeSongDownload(this.getUIContext(), this.song(), owner);
+      } else {
+        await applySongCacheAction(this.getUIContext(), this.song(), owner, status);
+      }
     } finally {
-      if (status === 'cached') {
+      if (removing) {
         this.removingCache = false;
       }
     }
@@ -148,16 +153,28 @@ export struct SongDetailPage {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
 
-        Button(this.removingCache ? '处理中…' : songCacheActionLabel(this.cacheStatus))
-          .constraintSize({ minHeight: 44 })
-          .padding({ left: 14, right: 14 })
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
-          .backgroundColor(UiTokens.COLOR_PRIMARY_SOFT_BG)
-          .flexShrink(0)
-          .enabled(!this.removingCache)
-          .onClick((): void => { void this.handleCacheAction(); })
+        Column() {
+          Button(this.removingCache ? '处理中…' : songCacheActionLabel(this.cacheStatus))
+            .constraintSize({ minHeight: 44 })
+            .padding({ left: 14, right: 14 })
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
+            .backgroundColor(UiTokens.COLOR_PRIMARY_SOFT_BG)
+            .enabled(!this.removingCache)
+            .onClick((): void => { void this.handleCacheAction(); })
+          if (this.cacheStatus === 'cached') {
+            Button('移除缓存')
+              .constraintSize({ minHeight: 44 })
+              .padding({ left: 14, right: 14 })
+              .fontSize(14)
+              .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
+              .backgroundColor(Color.Transparent)
+              .enabled(!this.removingCache)
+              .onClick((): void => { void this.handleCacheAction(true); })
+          }
+        }
+        .flexShrink(0)
       }
       .width('100%')
     }

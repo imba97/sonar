@@ -16,7 +16,8 @@ export function songCacheStatusLabel(status: SongCacheStatus): string {
   switch (status) {
     case 'queued': return '排队中';
     case 'downloading': return '下载中';
-    case 'cached': return '可离线';
+    case 'cached': return '临时缓存';
+    case 'saved': return '已保留离线';
     default: return '未缓存';
   }
 }
@@ -25,7 +26,8 @@ export function songCacheActionLabel(status: SongCacheStatus): string {
   switch (status) {
     case 'queued':
     case 'downloading': return '取消下载';
-    case 'cached': return '移除离线缓存';
+    case 'cached': return '保留离线';
+    case 'saved': return '移除离线缓存';
     default: return '下载到本地';
   }
 }
@@ -42,7 +44,7 @@ export async function applySongCacheAction(context: UIContext, song: Song, owner
         ToastUtil.showInContext(context, `已取消下载：${song.title}`);
       }
       return;
-    case 'cached':
+    case 'saved':
       await removeSongDownload(context, song, owner);
       return;
     default:
@@ -54,7 +56,7 @@ async function requestSongDownload(context: UIContext, song: Song, owner: SavedA
   const request: SongDownloadRequest = SongCache.requestDownload(song.id, song.title);
   switch (request.state) {
     case 'cached':
-      ToastUtil.showInContext(context, `已在缓存中：${song.title}`);
+      ToastUtil.showInContext(context, `已保留离线：${song.title}`);
       return;
     case 'inProgress':
       ToastUtil.showInContext(context, `已在下载队列中：${song.title}`);
@@ -79,7 +81,10 @@ async function requestSongDownload(context: UIContext, song: Song, owner: SavedA
   }
 }
 
-async function removeSongDownload(context: UIContext, song: Song, owner: SavedAuth): Promise<void> {
+export async function removeSongDownload(context: UIContext, song: Song, owner: SavedAuth | null): Promise<void> {
+  if (owner === null || owner !== AuthStore.getInstance().getCredentials()) {
+    return;
+  }
   const result: SongCacheRemoval = await SongCache.removeDownloaded(song.id);
   if (owner !== AuthStore.getInstance().getCredentials()) {
     return;

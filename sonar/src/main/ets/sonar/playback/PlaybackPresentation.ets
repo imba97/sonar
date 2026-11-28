@@ -1,7 +1,9 @@
 import { Song } from '../api/SubsonicTypes';
 import { Logger } from '../common/Logger';
 import { CoverCache } from './CoverCache';
-import { buildNowPlayingTrack, NowPlayingTrack, PlaybackPhase, PlaybackSnapshot } from './PlaybackSnapshot';
+import {
+  buildNowPlayingTrack, NowPlayingTrack, PlaybackDisplayState, PlaybackPhase, PlaybackSnapshot
+} from './PlaybackSnapshot';
 import { PlaybackStore } from './PlaybackStore';
 import { PlaybackQueue } from './PlaybackQueue';
 import { PlaySinkPhase } from './pipeline/AudioRenderSink';
@@ -56,8 +58,14 @@ export class PlaybackPresentation {
     const track: NowPlayingTrack | null = this.preview ?? this.resolveTrack();
     const position: number = this.preview !== null || track === null ? 0 : this.displayPositionMs();
     this.updateArtwork(track?.coverArtId ?? '');
-    this.snapshot = new PlaybackSnapshot(track, this.preview !== null ? 'loading' : this.phase,
-      position, this.queue.playbackMode, track !== null, this.coverRevision, this.buffering, this.coverLoading);
+    const phase: PlaybackPhase = this.preview !== null ? 'loading' : this.phase;
+    let display: PlaybackDisplayState = this.snapshot.display;
+    const sameTrack: boolean = display.track === track || display.track?.matches(track) === true;
+    if (!sameTrack || display.phase !== phase || display.coverRevision !== this.coverRevision ||
+      display.isBuffering !== this.buffering || display.coverLoading !== this.coverLoading) {
+      display = new PlaybackDisplayState(track, phase, this.coverRevision, this.buffering, this.coverLoading);
+    }
+    this.snapshot = new PlaybackSnapshot(display, position, this.queue.playbackMode);
     PlaybackStore.publish(this.snapshot);
   }
 

@@ -1,4 +1,5 @@
-import { PlaybackSnapshot } from '../../playback/PlaybackSnapshot';
+import { PlaybackDisplayState } from '../../playback/PlaybackSnapshot';
+import { PLAYBACK_DISPLAY_KEY } from '../../playback/PlaybackStore';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { PlaybackCoverDisc } from '../playback/PlaybackCoverDisc';
 
@@ -7,7 +8,7 @@ export struct MiniBarCoverDisc {
   @Prop outerSize: number = UiTokens.FLOATING_TAB_BAR_HEIGHT;
   @Prop coverInset: number = UiTokens.MINI_BAR_BALL_COVER_INSET;
   @Prop idleIconColor: string = '#282A32';
-  @StorageLink('playback') playback: PlaybackSnapshot = PlaybackSnapshot.idle();
+  @StorageProp(PLAYBACK_DISPLAY_KEY) private playback: PlaybackDisplayState = PlaybackDisplayState.idle();
 
   private innerSize(): number {
     return Math.max(0, this.outerSize - this.coverInset * 2);

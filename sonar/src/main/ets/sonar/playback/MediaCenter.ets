@@ -104,8 +104,8 @@ export class MediaCenter {
   }
 
   private async publishUpdate(snapshot: PlaybackSnapshot, generation: number): Promise<void> {
-    const track: NowPlayingTrack | null = snapshot.track;
-    if (track === null || snapshot.phase === 'idle') {
+    const track: NowPlayingTrack | null = snapshot.display.track;
+    if (track === null || snapshot.display.phase === 'idle') {
       await this.hideSession();
       return;
     }
@@ -138,7 +138,7 @@ export class MediaCenter {
   }
 
   private async publishState(session: avSession.AVSession, snapshot: PlaybackSnapshot, trackId: string): Promise<void> {
-    const state: avSession.PlaybackState = toAVPlaybackState(snapshot);
+    const state: avSession.PlaybackState = toAVPlaybackState(snapshot.display);
     if (this.sentState === state && this.sentPosition === snapshot.positionMs && this.sentStateTrackId === trackId) {
       return;
     }

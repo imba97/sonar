@@ -1,6 +1,7 @@
 import { PlaylistListView } from './PlaylistListView';
 import { ToastUtil } from '../../common/ToastUtil';
-import { PlaybackMode, PlaybackPhase, PlaybackSnapshot } from '../../playback/PlaybackSnapshot';
+import { PlaybackMode, PlaybackPhase } from '../../playback/PlaybackSnapshot';
+import { PLAYBACK_MODE_KEY } from '../../playback/PlaybackStore';
 import { PlaylistSnapshot } from '../../playback/PlaylistSnapshot';
 import { PlaybackService } from '../../playback/PlaybackService';
 import { UiTokens } from '../../ui/tokens/UiTokens';
@@ -28,12 +29,12 @@ const PLAYBACK_MODE_ORDER: PlaybackMode[] = ['listLoop', 'singleLoop', 'random']
 @Component
 export struct PlaylistSheet {
   @StorageLink('playlist') playlist: PlaylistSnapshot = PlaylistSnapshot.empty();
-  @StorageLink('playback') playback: PlaybackSnapshot = PlaybackSnapshot.idle();
+  @StorageProp(PLAYBACK_MODE_KEY) private mode: PlaybackMode = 'listLoop';
   @StorageProp('playbackTrackId') playingTrackId: string = '';
   @StorageProp('playbackPhase') playbackPhase: PlaybackPhase = 'idle';
 
   private currentModeLabel(): string {
-    return labelOfMode(this.playback.mode);
+    return labelOfMode(this.mode);
   }
 
   private buildModeMenuItems(): PlaybackModeMenuItem[] {

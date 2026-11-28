@@ -33,7 +33,7 @@ export function refreshPlaybackPreload(preload: NextTrackPreloadCoordinator, que
     return;
   }
   const remainingMs: number = resolvePreloadRemainingMs(presentation.positionMs(), player.getDurationMs(),
-    presentation.snapshot.track?.durationMs ?? 0, song.duration);
+    presentation.snapshot.display.track?.durationMs ?? 0, song.duration);
   preload.onProgressTick({
     currentSongId: song.id,
     nextSong: next,

@@ -21,15 +21,17 @@ export class NowPlayingTrack {
     this.coverArtId = coverArtId;
     this.durationMs = durationMs;
   }
+
+  matches(other: NowPlayingTrack | null): boolean {
+    return other !== null && this.id === other.id && this.title === other.title && this.artist === other.artist &&
+      this.album === other.album && this.coverArtId === other.coverArtId && this.durationMs === other.durationMs;
+  }
 }
 
 @Observed
-export class PlaybackSnapshot {
+export class PlaybackDisplayState {
   readonly track: NowPlayingTrack | null;
   readonly phase: PlaybackPhase;
-  readonly positionMs: number;
-  readonly mode: PlaybackMode;
-  readonly showMiniPlayer: boolean;
   /** 封面 revision，CoverCache 异步加载后递增以触发 UI 刷新 */
   readonly coverRevision: number;
   /** 弱网 / 切网 rebuffer：phase 仍为 playing，进度冻结 */
@@ -44,33 +46,27 @@ export class PlaybackSnapshot {
   constructor(
     track: NowPlayingTrack | null,
     phase: PlaybackPhase,
-    positionMs: number,
-    mode: PlaybackMode,
-    showMiniPlayer: boolean,
     coverRevision: number,
     isBuffering: boolean = false,
     coverLoading: boolean = false
   ) {
     this.track = track;
     this.phase = phase;
-    this.positionMs = positionMs;
-    this.mode = mode;
-    this.showMiniPlayer = showMiniPlayer;
     this.coverRevision = coverRevision;
     this.isBuffering = isBuffering;
     this.coverLoading = coverLoading;
   }
 
-  static idle(mode: PlaybackMode = 'listLoop'): PlaybackSnapshot {
-    return new PlaybackSnapshot(null, 'idle', 0, mode, false, 0, false, false);
+  static idle(): PlaybackDisplayState {
+    return new PlaybackDisplayState(null, 'idle', 0);
+  }
+
+  get showMiniPlayer(): boolean {
+    return this.track !== null;
   }
 
   isPlaying(): boolean {
     return this.phase === 'playing';
-  }
-
-  isLoading(): boolean {
-    return this.phase === 'loading';
   }
 
   hasFailed(): boolean {
@@ -88,6 +84,23 @@ export class PlaybackSnapshot {
 
   isProgressFrozen(): boolean {
     return this.phase === 'loading' || this.isBuffering;
+  }
+}
+
+@Observed
+export class PlaybackSnapshot {
+  readonly display: PlaybackDisplayState;
+  readonly positionMs: number;
+  readonly mode: PlaybackMode;
+
+  constructor(display: PlaybackDisplayState, positionMs: number, mode: PlaybackMode) {
+    this.display = display;
+    this.positionMs = positionMs;
+    this.mode = mode;
+  }
+
+  static idle(): PlaybackSnapshot {
+    return new PlaybackSnapshot(PlaybackDisplayState.idle(), 0, 'listLoop');
   }
 }
 

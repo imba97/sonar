@@ -156,10 +156,10 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
   get trackGeneration(): number { return this.generation; }
 
   async seek(positionMs: number, generation?: number): Promise<void> {
-    if (generation !== undefined && (generation !== this.generation || !this.presentation.snapshot.canSeek())) {
+    if (generation !== undefined && (generation !== this.generation || !this.presentation.snapshot.display.canSeek())) {
       return;
     }
-    const track: NowPlayingTrack | null = this.presentation.snapshot.track;
+    const track: NowPlayingTrack | null = this.presentation.snapshot.display.track;
     if (track === null || !this.hasStream() || !Number.isFinite(positionMs)) {
       return;
     }

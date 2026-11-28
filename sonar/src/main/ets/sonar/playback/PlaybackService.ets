@@ -128,7 +128,7 @@ export class PlaybackService {
 
   static beginSeek(): PlaybackSeekTarget | null {
     const session: PlaybackSession | null = PlaybackService.session;
-    if (session === null || !PlaybackStore.get().canSeek()) {
+    if (session === null || !PlaybackStore.get().display.canSeek()) {
       return null;
     }
     const generation: number = session.trackGeneration;

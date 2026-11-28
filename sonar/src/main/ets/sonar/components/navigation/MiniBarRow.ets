@@ -1,5 +1,6 @@
 import { PlaybackService } from '../../playback/PlaybackService';
-import { PlaybackSnapshot } from '../../playback/PlaybackSnapshot';
+import { PlaybackDisplayState } from '../../playback/PlaybackSnapshot';
+import { PLAYBACK_DISPLAY_KEY } from '../../playback/PlaybackStore';
 import { PlaylistSheetController } from '../playlist/PlaylistSheetController';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import {
@@ -16,7 +17,7 @@ const TONE_ANIMATION_MS: number = 280;
 @Component
 export struct MiniBarRow {
   @StorageProp(BAR_TONE_FOREGROUND_KEY) private colors: BarToneForegroundColors = DEFAULT_BAR_TONE;
-  @StorageProp('playback') private playback: PlaybackSnapshot = PlaybackSnapshot.idle();
+  @StorageProp(PLAYBACK_DISPLAY_KEY) private playback: PlaybackDisplayState = PlaybackDisplayState.idle();
   @StorageProp(MINI_BAR_COMPACT_KEY) @Watch('onCompactChange') private compact: boolean = true;
 
   private dragging: boolean = false;

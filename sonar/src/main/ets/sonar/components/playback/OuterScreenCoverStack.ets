@@ -1,7 +1,8 @@
 import { AuthStore } from '../../auth/AuthStore';
 import { ToastUtil } from '../../common/ToastUtil';
 import { PlaybackService } from '../../playback/PlaybackService';
-import { PlaybackSnapshot } from '../../playback/PlaybackSnapshot';
+import { PlaybackDisplayState } from '../../playback/PlaybackSnapshot';
+import { PLAYBACK_DISPLAY_KEY } from '../../playback/PlaybackStore';
 import { OuterScreenPalette, OuterScreenTheme } from '../../ui/adaptation/OuterScreenTheme';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { PlaybackCoverDisc } from './PlaybackCoverDisc';
@@ -9,7 +10,7 @@ import { PlaybackCoverDisc } from './PlaybackCoverDisc';
 @Component
 export struct OuterScreenCoverStack {
   @Prop discSize: number = 220;
-  @StorageLink('playback') playback: PlaybackSnapshot = PlaybackSnapshot.idle();
+  @StorageProp(PLAYBACK_DISPLAY_KEY) private playback: PlaybackDisplayState = PlaybackDisplayState.idle();
   @StorageLink('currentColorMode') currentColorMode: number = 0;
 
   private palette(): OuterScreenPalette {

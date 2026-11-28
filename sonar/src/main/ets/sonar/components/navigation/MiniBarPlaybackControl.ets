@@ -1,5 +1,6 @@
 import { PlaybackService } from '../../playback/PlaybackService';
-import { PlaybackSnapshot } from '../../playback/PlaybackSnapshot';
+import { PlaybackDisplayState } from '../../playback/PlaybackSnapshot';
+import { PLAYBACK_DISPLAY_KEY } from '../../playback/PlaybackStore';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { MiniBarCoverDisc } from './MiniBarCoverDisc';
 
@@ -7,7 +8,8 @@ import { MiniBarCoverDisc } from './MiniBarCoverDisc';
 export struct MiniBarPlaybackControl {
   @Prop idleIconColor: string = '#282A32';
   @Prop @Watch('syncControl') compact: boolean = true;
-  @StorageProp('playback') @Watch('syncControl') private playback: PlaybackSnapshot = PlaybackSnapshot.idle();
+  @StorageProp(PLAYBACK_DISPLAY_KEY) @Watch('syncControl')
+  private playback: PlaybackDisplayState = PlaybackDisplayState.idle();
   @State private badgeOpacity: number = 0;
 
   private hideTimer: number = -1;

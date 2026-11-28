@@ -1,6 +1,9 @@
-import { PlaybackPhase, PlaybackSnapshot } from './PlaybackSnapshot';
+import { PlaybackDisplayState, PlaybackMode, PlaybackPhase, PlaybackSnapshot } from './PlaybackSnapshot';
 
-const STORAGE_KEY: string = 'playback';
+export const PLAYBACK_DISPLAY_KEY: string = 'playbackDisplay';
+export const PLAYBACK_MODE_KEY: string = 'playbackMode';
+export const PLAYBACK_SNAPSHOT_KEY: string = 'playback';
+
 const TRACK_ID_KEY: string = 'playbackTrackId';
 const PHASE_KEY: string = 'playbackPhase';
 const SESSION_READY_KEY: string = 'playbackSessionReady';
@@ -18,11 +21,8 @@ export class PlaybackStore {
   }
 
   static init(snapshot: PlaybackSnapshot = PlaybackSnapshot.idle()): void {
-    AppStorage.setOrCreate<PlaybackSnapshot>(STORAGE_KEY, snapshot);
-    AppStorage.setOrCreate<string>(TRACK_ID_KEY, PlaybackStore.resolveTrackId(snapshot));
-    AppStorage.setOrCreate<PlaybackPhase>(PHASE_KEY, snapshot.phase);
-    AppStorage.setOrCreate<boolean>(SESSION_READY_KEY, false);
-    PlaybackStore.notify(snapshot);
+    PlaybackStore.setSessionReady(false);
+    PlaybackStore.publish(snapshot);
   }
 
   static setSessionReady(ready: boolean): void {
@@ -35,7 +35,7 @@ export class PlaybackStore {
   }
 
   static get(): PlaybackSnapshot {
-    const value: PlaybackSnapshot | undefined = AppStorage.get<PlaybackSnapshot>(STORAGE_KEY);
+    const value: PlaybackSnapshot | undefined = AppStorage.get<PlaybackSnapshot>(PLAYBACK_SNAPSHOT_KEY);
     if (value === undefined) {
       return PlaybackSnapshot.idle();
     }
@@ -43,15 +43,16 @@ export class PlaybackStore {
   }
 
   static publish(snapshot: PlaybackSnapshot): void {
-    AppStorage.setOrCreate<PlaybackSnapshot>(STORAGE_KEY, snapshot);
-    const trackId: string = PlaybackStore.resolveTrackId(snapshot);
-    const prevTrackId: string = AppStorage.get<string>(TRACK_ID_KEY) ?? '';
-    if (trackId !== prevTrackId) {
-      AppStorage.setOrCreate<string>(TRACK_ID_KEY, trackId);
+    const previous: PlaybackSnapshot | undefined = AppStorage.get<PlaybackSnapshot>(PLAYBACK_SNAPSHOT_KEY);
+    AppStorage.setOrCreate<PlaybackSnapshot>(PLAYBACK_SNAPSHOT_KEY, snapshot);
+    const display: PlaybackDisplayState = snapshot.display;
+    if (previous?.display !== display) {
+      AppStorage.setOrCreate<PlaybackDisplayState>(PLAYBACK_DISPLAY_KEY, display);
+      AppStorage.setOrCreate<string>(TRACK_ID_KEY, display.track?.id ?? '');
+      AppStorage.setOrCreate<PlaybackPhase>(PHASE_KEY, display.phase);
     }
-    const prevPhase: PlaybackPhase = AppStorage.get<PlaybackPhase>(PHASE_KEY) ?? 'idle';
-    if (snapshot.phase !== prevPhase) {
-      AppStorage.setOrCreate<PlaybackPhase>(PHASE_KEY, snapshot.phase);
+    if (previous?.mode !== snapshot.mode) {
+      AppStorage.setOrCreate<PlaybackMode>(PLAYBACK_MODE_KEY, snapshot.mode);
     }
     PlaybackStore.notify(snapshot);
   }
@@ -60,12 +61,5 @@ export class PlaybackStore {
     for (const listener of PlaybackStore.listeners) {
       listener(snapshot);
     }
-  }
-
-  private static resolveTrackId(snapshot: PlaybackSnapshot): string {
-    if (snapshot.track === null) {
-      return '';
-    }
-    return snapshot.track.id;
   }
 }

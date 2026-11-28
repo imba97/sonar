@@ -1,12 +1,13 @@
 import { PlaybackSeekTarget, PlaybackService } from '../../playback/PlaybackService';
 import { PlaybackSnapshot } from '../../playback/PlaybackSnapshot';
+import { PLAYBACK_SNAPSHOT_KEY } from '../../playback/PlaybackStore';
 import { OuterScreenPalette, OuterScreenTheme } from '../../ui/adaptation/OuterScreenTheme';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 
 @Component
 export struct OuterScreenProgressBar {
   @Prop @Watch('resetDrag') barWidth: number = 200;
-  @StorageProp('playback') @Watch('onPlaybackChanged') playback: PlaybackSnapshot = PlaybackSnapshot.idle();
+  @StorageProp(PLAYBACK_SNAPSHOT_KEY) @Watch('onPlaybackChanged') private playback: PlaybackSnapshot = PlaybackSnapshot.idle();
   @StorageLink('currentColorMode') currentColorMode: number = 0;
   @State private dragRatio: number = 0;
   @State private dragFingerId: number = -1;
@@ -17,11 +18,11 @@ export struct OuterScreenProgressBar {
   }
 
   private hasTrackDuration(): boolean {
-    return (this.playback.track?.durationMs ?? 0) > 0;
+    return (this.playback.display.track?.durationMs ?? 0) > 0;
   }
 
   private progressRatio(): number {
-    const durationMs: number = this.playback.track?.durationMs ?? 0;
+    const durationMs: number = this.playback.display.track?.durationMs ?? 0;
     return durationMs > 0 ? this.clampRatio(this.playback.positionMs / durationMs) : 0;
   }
 
@@ -51,7 +52,7 @@ export struct OuterScreenProgressBar {
   }
 
   private onPlaybackChanged(): void {
-    if (this.seekTarget !== null && (!this.playback.canSeek() || !this.seekTarget.isCurrent())) {
+    if (this.seekTarget !== null && (!this.playback.display.canSeek() || !this.seekTarget.isCurrent())) {
       this.resetDrag();
     }
   }
@@ -73,8 +74,8 @@ export struct OuterScreenProgressBar {
   }
 
   private handleTouch(event: TouchEvent, trackWidth: number): void {
-    const durationMs: number = this.playback.track?.durationMs ?? 0;
-    if (event.type === TouchType.Cancel || !this.playback.canSeek() || trackWidth <= 0) {
+    const durationMs: number = this.playback.display.track?.durationMs ?? 0;
+    if (event.type === TouchType.Cancel || !this.playback.display.canSeek() || trackWidth <= 0) {
       this.resetDrag();
       return;
     }
@@ -154,7 +155,7 @@ export struct OuterScreenProgressBar {
     }
     .width(this.trackWidthVp())
     .height(UiTokens.OUTER_SCREEN_PROGRESS_TOUCH_HEIGHT)
-    .opacity(this.playback.canSeek() ? 1 : 0.45)
+    .opacity(this.playback.display.canSeek() ? 1 : 0.45)
     .onTouch((event: TouchEvent) => {
       this.handleTouch(event, this.trackWidthVp());
     })

@@ -4,7 +4,7 @@ import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { notificationManager } from '@kit.NotificationKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { Logger } from '../common/Logger';
-import { PlaybackSnapshot } from './PlaybackSnapshot';
+import { PlaybackDisplayState, PlaybackSnapshot } from './PlaybackSnapshot';
 import { PlaybackStore } from './PlaybackStore';
 
 const NOTIFICATION_ID: number = 1001;
@@ -21,27 +21,29 @@ export class BackgroundPlayback {
   private static slotInitialized: boolean = false;
   private static agent: WantAgent | null = null;
   private static unsubscribe: (() => void) | null = null;
-  private static observed: PlaybackSnapshot | null = null;
-  private static pending: PlaybackSnapshot | null = null;
+  private static observed: PlaybackDisplayState | null = null;
+  private static pending: PlaybackDisplayState | null = null;
   private static updateTask: Promise<void> | null = null;
   private static notificationVisible: boolean = false;
 
   static setContext(context: common.UIAbilityContext): void {
     BackgroundPlayback.context = context;
     if (BackgroundPlayback.unsubscribe === null) {
-      BackgroundPlayback.unsubscribe = PlaybackStore.subscribe(BackgroundPlayback.enqueue);
+      BackgroundPlayback.unsubscribe = PlaybackStore.subscribe((snapshot: PlaybackSnapshot): void => {
+        BackgroundPlayback.enqueue(snapshot.display);
+      });
     }
   }
 
-  private static enqueue(snapshot: PlaybackSnapshot): void {
-    const previous: PlaybackSnapshot | null = BackgroundPlayback.observed;
-    if (previous !== null && previous.phase === snapshot.phase && previous.isBuffering === snapshot.isBuffering &&
-      previous.track?.id === snapshot.track?.id && previous.track?.title === snapshot.track?.title &&
-      previous.track?.artist === snapshot.track?.artist) {
+  private static enqueue(display: PlaybackDisplayState): void {
+    const previous: PlaybackDisplayState | null = BackgroundPlayback.observed;
+    if (previous === display || (previous !== null && previous.phase === display.phase &&
+      previous.isBuffering === display.isBuffering && previous.track?.id === display.track?.id &&
+      previous.track?.title === display.track?.title && previous.track?.artist === display.track?.artist)) {
       return;
     }
-    BackgroundPlayback.observed = snapshot;
-    BackgroundPlayback.pending = snapshot;
+    BackgroundPlayback.observed = display;
+    BackgroundPlayback.pending = display;
     if (BackgroundPlayback.updateTask === null) {
       BackgroundPlayback.updateTask = Promise.resolve().then(() => BackgroundPlayback.updateNotification());
     }
@@ -50,10 +52,10 @@ export class BackgroundPlayback {
   private static async updateNotification(): Promise<void> {
     try {
       while (BackgroundPlayback.pending !== null) {
-        const snapshot: PlaybackSnapshot = BackgroundPlayback.pending;
+        const display: PlaybackDisplayState = BackgroundPlayback.pending;
         BackgroundPlayback.pending = null;
         try {
-          await BackgroundPlayback.syncNotification(snapshot);
+          await BackgroundPlayback.syncNotification(display);
         } catch (err) {
           Logger.warn('BackgroundPlayback', `notification update failed: ${(err as Error).message}`);
         }
@@ -63,13 +65,13 @@ export class BackgroundPlayback {
     }
   }
 
-  private static async syncNotification(snapshot: PlaybackSnapshot): Promise<void> {
-    const track = snapshot.track;
-    if (track === null || snapshot.phase === 'idle') {
+  private static async syncNotification(display: PlaybackDisplayState): Promise<void> {
+    const track = display.track;
+    if (track === null || display.phase === 'idle') {
       await BackgroundPlayback.stop();
       return;
     }
-    const playing: boolean = snapshot.isPlaying() && !snapshot.isBuffering;
+    const playing: boolean = display.isPlaying() && !display.isBuffering;
     if (playing) {
       await BackgroundPlayback.ensureNotificationSlot();
       if (BackgroundPlayback.unsubscribe !== null && BackgroundPlayback.pending === null) {
@@ -78,7 +80,7 @@ export class BackgroundPlayback {
     }
     if (BackgroundPlayback.unsubscribe !== null && BackgroundPlayback.pending === null &&
       (playing || BackgroundPlayback.started || BackgroundPlayback.notificationVisible)) {
-      await BackgroundPlayback.publishNotification(track.title, track.artist, snapshot);
+      await BackgroundPlayback.publishNotification(track.title, track.artist, display);
     }
   }
 
@@ -185,11 +187,11 @@ export class BackgroundPlayback {
     return BackgroundPlayback.agent;
   }
 
-  private static notificationStatus(snapshot: PlaybackSnapshot): string {
-    if (snapshot.isBuffering) {
+  private static notificationStatus(display: PlaybackDisplayState): string {
+    if (display.isBuffering) {
       return BackgroundPlayback.resolveString('notification_status_buffering', '正在缓冲');
     }
-    switch (snapshot.phase) {
+    switch (display.phase) {
       case 'loading': return BackgroundPlayback.resolveString('notification_status_loading', '正在加载');
       case 'playing': return BackgroundPlayback.resolveString('notification_status_playing', '正在播放');
       case 'error': return BackgroundPlayback.resolveString('notification_status_failed', '播放失败');
@@ -197,7 +199,8 @@ export class BackgroundPlayback {
     }
   }
 
-  private static async publishNotification(songTitle: string, songArtist: string, snapshot: PlaybackSnapshot): Promise<void> {
+  private static async publishNotification(songTitle: string, songArtist: string,
+    display: PlaybackDisplayState): Promise<void> {
     const title: string = songTitle.length > 0
       ? songTitle
       : BackgroundPlayback.resolveString('notification_unknown_title', 'Sonar');
@@ -211,7 +214,7 @@ export class BackgroundPlayback {
         normal: {
           title,
           text,
-          additionalText: BackgroundPlayback.notificationStatus(snapshot)
+          additionalText: BackgroundPlayback.notificationStatus(display)
         }
       },
       deliveryTime: Date.now(),

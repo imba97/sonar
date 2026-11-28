@@ -1,13 +1,14 @@
 import { OuterScreenCoverStack } from '../components/playback/OuterScreenCoverStack';
 import { OuterScreenProgressBar } from '../components/playback/OuterScreenProgressBar';
-import { PlaybackSnapshot } from '../playback/PlaybackSnapshot';
+import { PlaybackDisplayState } from '../playback/PlaybackSnapshot';
+import { PLAYBACK_DISPLAY_KEY } from '../playback/PlaybackStore';
 import { UiTokens } from '../ui/tokens/UiTokens';
 
 @Component
 export struct OuterScreenPlayerPage {
   @StorageProp('topRectHeight') topInset: number = 0;
   @StorageProp('bottomRectHeight') bottomInset: number = 0;
-  @StorageProp('playback') private playback: PlaybackSnapshot = PlaybackSnapshot.idle();
+  @StorageProp(PLAYBACK_DISPLAY_KEY) private playback: PlaybackDisplayState = PlaybackDisplayState.idle();
   @State private containerWidth: number = 360;
   @State private containerHeight: number = 360;
 

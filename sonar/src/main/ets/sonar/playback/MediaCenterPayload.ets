@@ -1,6 +1,6 @@
 import { avSession } from '@kit.AVSessionKit';
 import { image } from '@kit.ImageKit';
-import { NowPlayingTrack, PlaybackSnapshot } from './PlaybackSnapshot';
+import { NowPlayingTrack, PlaybackDisplayState } from './PlaybackSnapshot';
 
 export function toAVMetadata(track: NowPlayingTrack, cover: image.PixelMap | null): avSession.AVMetadata {
   const metadata: avSession.AVMetadata = {
@@ -16,17 +16,17 @@ export function toAVMetadata(track: NowPlayingTrack, cover: image.PixelMap | nul
   return metadata;
 }
 
-export function toAVPlaybackState(snapshot: PlaybackSnapshot): avSession.PlaybackState {
-  if (snapshot.isBuffering) {
+export function toAVPlaybackState(display: PlaybackDisplayState): avSession.PlaybackState {
+  if (display.isBuffering) {
     return avSession.PlaybackState.PLAYBACK_STATE_BUFFERING;
   }
-  if (snapshot.phase === 'playing') {
+  if (display.phase === 'playing') {
     return avSession.PlaybackState.PLAYBACK_STATE_PLAY;
   }
-  if (snapshot.phase === 'loading') {
+  if (display.phase === 'loading') {
     return avSession.PlaybackState.PLAYBACK_STATE_PREPARE;
   }
-  if (snapshot.hasFailed()) {
+  if (display.hasFailed()) {
     return avSession.PlaybackState.PLAYBACK_STATE_ERROR;
   }
   return avSession.PlaybackState.PLAYBACK_STATE_PAUSE;

@@ -1,4 +1,4 @@
-import { http } from '@kit.NetworkKit';
+import { util } from '@kit.ArkTS';
 import { rcp } from '@kit.RemoteCommunicationKit';
 import { AuthStore, EndpointType } from '../../auth/AuthStore';
 import { SubsonicApiError } from '../../api/SubsonicTypes';
@@ -8,6 +8,9 @@ import { EndpointRouter } from '../routing/EndpointRouter';
 import { CancelToken } from './CancelToken';
 import { getHttpProfileConfig, HttpProfile } from './HttpProfiles';
 import { FallbackRequest } from './HttpTypes';
+import { streamHttp } from './HttpStreamTransport';
+
+const MAX_JSON_BYTES: number = 5 * 1024 * 1024;
 
 export class HttpTransport {
   static async requestJsonText(url: string, profile: HttpProfile,
@@ -68,33 +71,24 @@ export class HttpTransport {
 
   private static async executeTextRequest(url: string, profile: HttpProfile,
     cancelToken?: CancelToken): Promise<string> {
-    const config = getHttpProfileConfig(profile);
-    let attempt: number = 1;
-    while (true) {
-      HttpTransport.throwIfCancelled(cancelToken);
-      try {
-        return await HttpTransport.requestOnceText(url, profile, cancelToken);
-      } catch (err) {
-        HttpTransport.throwIfCancelled(cancelToken);
-        const apiErr: SubsonicApiError = HttpTransport.asApiError(err);
-        if (attempt >= config.maxAttemptsOnSameEndpoint ||
-          !SubsonicResponseParser.isRetryableError(apiErr)) {
-          throw apiErr;
-        }
-        Logger.warn('HttpTransport', `retry ${attempt}/${config.maxAttemptsOnSameEndpoint}: ${apiErr.message}`);
-        attempt++;
-      }
-    }
+    return await HttpTransport.executeWithRetries<string>(profile, cancelToken,
+      (): Promise<string> => HttpTransport.requestOnceText(url, profile, cancelToken));
   }
 
   private static async executeBufferRequest(url: string, profile: HttpProfile,
     cancelToken?: CancelToken): Promise<ArrayBuffer> {
+    return await HttpTransport.executeWithRetries<ArrayBuffer>(profile, cancelToken,
+      (): Promise<ArrayBuffer> => HttpTransport.requestOnceBuffer(url, profile, cancelToken));
+  }
+
+  private static async executeWithRetries<T>(profile: HttpProfile, cancelToken: CancelToken | undefined,
+    request: () => Promise<T>): Promise<T> {
     const config = getHttpProfileConfig(profile);
     let attempt: number = 1;
     while (true) {
       HttpTransport.throwIfCancelled(cancelToken);
       try {
-        return await HttpTransport.requestOnceBuffer(url, profile, cancelToken);
+        return await request();
       } catch (err) {
         HttpTransport.throwIfCancelled(cancelToken);
         const apiErr: SubsonicApiError = HttpTransport.asApiError(err);
@@ -102,7 +96,7 @@ export class HttpTransport {
           !SubsonicResponseParser.isRetryableError(apiErr)) {
           throw apiErr;
         }
-        Logger.warn('HttpTransport', `buffer retry ${attempt}/${config.maxAttemptsOnSameEndpoint}: ${apiErr.message}`);
+        Logger.warn('HttpTransport', `${profile} retry ${attempt}/${config.maxAttemptsOnSameEndpoint}: ${apiErr.message}`);
         attempt++;
       }
     }
@@ -110,15 +104,20 @@ export class HttpTransport {
 
   private static async requestOnceText(url: string, profile: HttpProfile,
     cancelToken?: CancelToken): Promise<string> {
-    const config = getHttpProfileConfig(profile);
-    const response: http.HttpResponse = await HttpTransport.requestOnce(url, {
-      method: http.RequestMethod.GET,
-      header: { 'Accept': 'application/json' },
-      expectDataType: http.HttpDataType.STRING,
-      connectTimeout: config.connectTimeoutMs,
-      readTimeout: config.readTimeoutMs
-    }, cancelToken);
-    const text: string = response.result as string;
+    const decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
+    let text: string = '';
+    let receivedBytes: number = 0;
+    await streamHttp({
+      url, profile, cancelToken, headers: { 'accept': 'application/json' },
+      onChunk: (chunk: ArrayBuffer): void => {
+        receivedBytes += chunk.byteLength;
+        if (receivedBytes > MAX_JSON_BYTES) {
+          throw new SubsonicApiError(-1, 'Subsonic response exceeds 5 MiB');
+        }
+        text += decoder.decodeToString(new Uint8Array(chunk), { stream: true });
+      }
+    });
+    text += decoder.decodeToString(new Uint8Array(0));
     if (profile === 'probe') {
       SubsonicResponseParser.parseEnvelope(text);
     }
@@ -146,7 +145,7 @@ export class HttpTransport {
     try {
       const response: rcp.Response = await session.fetch(request);
       HttpTransport.throwIfCancelled(cancelToken);
-      if (response.statusCode !== http.ResponseCode.OK) {
+      if (response.statusCode !== 200) {
         throw new SubsonicApiError(response.statusCode, `HTTP ${response.statusCode}`);
       }
       return response.body ?? new ArrayBuffer(0);
@@ -156,42 +155,6 @@ export class HttpTransport {
         session.close();
       } catch (err) {
         Logger.warn('HttpTransport', `buffer close failed: ${(err as Error).message}`);
-      }
-    }
-  }
-
-  private static async requestOnce(url: string, options: http.HttpRequestOptions,
-    cancelToken?: CancelToken): Promise<http.HttpResponse> {
-    HttpTransport.throwIfCancelled(cancelToken);
-    const request = http.createHttp();
-    let unregister: (() => void) | undefined;
-    try {
-      const result: Promise<http.HttpResponse> = request.request(url, options);
-      let response: http.HttpResponse;
-      if (cancelToken === undefined) {
-        response = await result;
-      } else {
-        const token: CancelToken = cancelToken;
-        const cancelled: Promise<http.HttpResponse> = new Promise((_, reject) => {
-          const handler = (): void => reject(new SubsonicApiError(0, 'Request cancelled'));
-          token.onCancel(handler);
-          unregister = (): void => token.offCancel(handler);
-        });
-        response = await Promise.race([result, cancelled]);
-      }
-      HttpTransport.throwIfCancelled(cancelToken);
-      if (response.responseCode !== http.ResponseCode.OK) {
-        throw new SubsonicApiError(response.responseCode, `HTTP ${response.responseCode}`);
-      }
-      return response;
-    } catch (err) {
-      throw HttpTransport.asApiError(err as Object);
-    } finally {
-      unregister?.();
-      try {
-        request.destroy();
-      } catch (err) {
-        Logger.warn('HttpTransport', `destroy failed: ${(err as Error).message}`);
       }
     }
   }

@@ -3,7 +3,7 @@ import { rcp } from '@kit.RemoteCommunicationKit';
 import { SubsonicApiError } from '../../api/SubsonicTypes';
 import { Logger } from '../../common/Logger';
 import { SubsonicResponseParser } from '../api/SubsonicResponseParser';
-import { getHttpProfileConfig } from './HttpProfiles';
+import { getHttpProfileConfig, HttpProfile } from './HttpProfiles';
 import { StreamRequest } from './HttpTypes';
 
 const RETRYABLE_STREAM_CODES: Set<number> = new Set([
@@ -34,11 +34,12 @@ function readHeaderBlock(headers: rcp.ResponseHeaders, counts: Map<string, numbe
 }
 
 export async function streamHttp(opts: StreamRequest): Promise<Record<string, string>> {
-  if (opts.cancelToken.isCancelled) {
+  if (opts.cancelToken?.isCancelled) {
     throw new Error('Request cancelled');
   }
-  const request = new rcp.Request(opts.url, 'GET', { 'accept': '*/*', 'accept-encoding': 'identity' });
-  const profile = getHttpProfileConfig('binaryStream');
+  const request = new rcp.Request(opts.url, 'GET', opts.headers ?? { 'accept': '*/*', 'accept-encoding': 'identity' });
+  const profileName: HttpProfile = opts.profile ?? 'binaryStream';
+  const profile = getHttpProfileConfig(profileName);
   const headerCounts: Map<string, number> = new Map();
   let receivedHeaders: Record<string, string> | undefined;
   let responseStatus: number | undefined;
@@ -80,7 +81,7 @@ export async function streamHttp(opts: StreamRequest): Promise<Record<string, st
             checkResponseHeaders();
           },
           onDataReceive: (chunk: ArrayBuffer): void => {
-            if (finished || opts.cancelToken.isCancelled || handlerError !== undefined ||
+            if (finished || opts.cancelToken?.isCancelled || handlerError !== undefined ||
               (headerBlocks === statusCodes && responseStatus !== undefined && responseStatus !== 200)) {
               return;
             }
@@ -108,10 +109,10 @@ export async function streamHttp(opts: StreamRequest): Promise<Record<string, st
       }
     }, 0);
   };
-  opts.cancelToken.onCancel(cancel);
+  opts.cancelToken?.onCancel(cancel);
   try {
     const response: rcp.Response = await session.fetch(request);
-    if (opts.cancelToken.isCancelled) {
+    if (opts.cancelToken?.isCancelled) {
       throw new Error('Request cancelled');
     }
     if (handlerError !== undefined) {
@@ -125,14 +126,15 @@ export async function streamHttp(opts: StreamRequest): Promise<Record<string, st
     if (handlerError !== undefined) {
       throw handlerError;
     }
-    if (opts.cancelToken.isCancelled || err instanceof SubsonicApiError) {
+    if (opts.cancelToken?.isCancelled || err instanceof SubsonicApiError) {
       throw err as Error;
     }
     const error: BusinessError = err as BusinessError;
-    throw new SubsonicApiError(error.code, error.message);
+    // Metadata retries and endpoint fallback use code 0 for network failures.
+    throw new SubsonicApiError(profileName === 'binaryStream' ? error.code : 0, error.message);
   } finally {
     finished = true;
-    opts.cancelToken.offCancel(cancel);
+    opts.cancelToken?.offCancel(cancel);
     try {
       session.close();
     } catch (err) {

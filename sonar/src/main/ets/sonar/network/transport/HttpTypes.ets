@@ -16,7 +16,9 @@ export interface FallbackRequest {
 
 export interface StreamRequest {
   url: string;
-  cancelToken: CancelToken;
+  cancelToken?: CancelToken;
+  profile?: HttpProfile;
+  headers?: Record<string, string>;
   onHeaders?: (headers: Record<string, string>) => void;
   onChunk: (chunk: ArrayBuffer) => void;
 }

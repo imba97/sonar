@@ -4,6 +4,7 @@ import { CachedMediaFile } from '../concurrency/CacheIndexReconcileTask';
 export interface OfflineSongCatalog {
   savedSongs(): Song[];
   savedPath(id: string): string | null;
+  getOfflineRevision(): number;
 }
 
 export interface OfflineSave {

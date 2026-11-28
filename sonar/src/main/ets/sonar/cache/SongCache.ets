@@ -5,6 +5,8 @@ import { TaskPoolRunner } from '../concurrency/TaskPoolRunner';
 import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { CacheAutoModeUtil } from './CacheAutoModeUtil';
 import { MediaCacheScope } from './MediaCacheScope';
+import { OfflineSongCatalog } from './MediaCacheSnapshot';
+import { OfflineAudioChecks } from './OfflineAudioChecks';
 import { SongCacheSession } from './SongCacheSession';
 import { SongCacheSettingsStore } from './SongCacheSettingsStore';
 import { SongCacheStore } from './SongCacheStore';
@@ -14,6 +16,8 @@ export class SongCache {
   private static context: common.UIAbilityContext | null = null;
   private static session: SongCacheSession | null = null;
   private static releaseTask: Promise<void> | null = null;
+  private static readonly offlineChecks: OfflineAudioChecks = new OfflineAudioChecks(
+    (paths: string[]): Promise<boolean[]> => TaskPoolRunner.checkCachedAudioFiles(paths, MIN_CACHED_AUDIO_BYTES));
 
   static setContext(context: common.UIAbilityContext): void {
     SongCache.context = context;
@@ -51,6 +55,7 @@ export class SongCache {
       return;
     }
     SongCache.session = null;
+    SongCache.offlineChecks.clear();
     SongCacheStore.publishUsage(null);
     SongCacheStore.publishManualDownloads([]);
     SongCacheStore.refreshObservedSongs();
@@ -88,13 +93,14 @@ export class SongCache {
     if (session === null || songs.length === 0) {
       return [];
     }
-    const paths: string[] = songs.map((song: Song): string => session.offlineCatalog.savedPath(song.id) ?? '');
-    const usable: boolean[] = await TaskPoolRunner.checkCachedAudioFiles(paths, MIN_CACHED_AUDIO_BYTES);
+    const catalog: OfflineSongCatalog = session.offlineCatalog;
+    const paths: string[] = songs.map((song: Song): string => catalog.savedPath(song.id) ?? '');
+    const usable: boolean[] = await SongCache.offlineChecks.check(catalog, paths);
     if (SongCache.current() !== session) {
       return [];
     }
     return songs.filter((song: Song, index: number): boolean => {
-      const path: string | null = session.offlineCatalog.savedPath(song.id);
+      const path: string | null = catalog.savedPath(song.id);
       if (path === null) {
         return false;
       }

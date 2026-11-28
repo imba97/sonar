@@ -3,7 +3,7 @@ import { AuthPhase } from '../../auth/AuthSession';
 import { AuthStore, SavedAuth } from '../../auth/AuthStore';
 import { SongCache } from '../../cache/SongCache';
 import { SongCacheStore } from '../../cache/SongCacheStore';
-import { SongCacheStatus, SongDownloadRequest } from '../../cache/SongCacheTypes';
+import { SongCacheStatus } from '../../cache/SongCacheTypes';
 import { ToastUtil } from '../../common/ToastUtil';
 import { PlaybackService } from '../../playback/PlaybackService';
 import { PlaybackPhase } from '../../playback/PlaybackSnapshot';
@@ -14,6 +14,7 @@ import { MoreMenuIconButton } from '../buttons/MoreMenuIconButton';
 import { TagButtonMenuItem } from '../buttons/TagButton';
 import { PLAYLIST_UNAVAILABLE, playlistAppendMessage } from '../playlist/PlaylistMessages';
 import { CachedCoverImage } from './CachedCoverImage';
+import { removeSongDownload, requestSongDownload } from './SongCacheActions';
 import { EMPTY_SONG, formatTrackDuration, SongListTitle } from './SongListText';
 
 const MUSIC_LIST_COVER_SIZE: number = 44;
@@ -122,6 +123,7 @@ export struct BrowseSongRow {
   private menuItemsFor(song: Song): TagButtonMenuItem[] {
     const owner: SavedAuth | null = this.authPhase === 'authenticated' ? AuthStore.getInstance().getCredentials() : null;
     const canCancel: boolean = this.cacheStatus === 'queued' || this.cacheStatus === 'downloading';
+    const cached: boolean = this.cacheStatus === 'cached';
     const items: TagButtonMenuItem[] = [
       {
         value: '下一首播放',
@@ -136,8 +138,8 @@ export struct BrowseSongRow {
         }
       },
       {
-        value: canCancel ? '取消下载' : this.cacheStatus === 'cached' ? '可离线' : '下载到本地',
-        enabled: owner !== null && this.cacheStatus !== 'cached',
+        value: canCancel ? '取消下载' : cached ? '移除离线缓存' : '下载到本地',
+        enabled: owner !== null,
         action: (): void => {
           if (owner === null || owner !== AuthStore.getInstance().getCredentials()) {
             return;
@@ -146,8 +148,10 @@ export struct BrowseSongRow {
             if (SongCache.cancelManualDownload(song.id)) {
               this.showToast(`已取消下载：${song.title}`);
             }
+          } else if (cached) {
+            void removeSongDownload(this.getUIContext(), song, owner);
           } else {
-            void this.requestDownload(song, owner);
+            void requestSongDownload(this.getUIContext(), song, owner);
           }
         }
       },
@@ -204,36 +208,6 @@ export struct BrowseSongRow {
       this.showToast(playlistAppendMessage(result, song.title));
     } catch (_err) {
       this.showToast('添加到播放列表失败，请重试');
-    }
-  }
-
-  private async requestDownload(song: Song, owner: SavedAuth): Promise<void> {
-    const context: UIContext = this.getUIContext();
-    const request: SongDownloadRequest = SongCache.requestDownload(song.id);
-    switch (request.state) {
-      case 'cached':
-        ToastUtil.showInContext(context, `已在缓存中：${song.title}`);
-        return;
-      case 'inProgress':
-        ToastUtil.showInContext(context, `已在下载队列中：${song.title}`);
-        return;
-      case 'unavailable':
-        ToastUtil.showInContext(context, '暂时无法下载，请稍后重试');
-        return;
-      case 'queued':
-        ToastUtil.showInContext(context, `已加入下载：${song.title}`);
-        break;
-    }
-    const outcome = await request.completion;
-    if (owner !== AuthStore.getInstance().getCredentials()) {
-      return;
-    }
-    if (outcome === 'completed') {
-      ToastUtil.showInContext(context, `下载完成：${song.title}`);
-    } else if (outcome === 'failed') {
-      ToastUtil.showInContext(context, `下载失败，可在菜单重试：${song.title}`);
-    } else if (outcome === 'cacheFull') {
-      ToastUtil.showInContext(context, `缓存空间不足：${song.title}`);
     }
   }
 

@@ -6,7 +6,7 @@ import { MediaCacheScope } from './MediaCacheScope';
 import { SongCacheSession } from './SongCacheSession';
 import { SongCacheSettingsStore } from './SongCacheSettingsStore';
 import { SongCacheStore } from './SongCacheStore';
-import { MIN_CACHED_AUDIO_BYTES, SongCacheStatus, SongDownloadRequest } from './SongCacheTypes';
+import { MIN_CACHED_AUDIO_BYTES, SongCacheRemoval, SongCacheStatus, SongDownloadRequest } from './SongCacheTypes';
 
 export class SongCache {
   private static context: common.UIAbilityContext | null = null;
@@ -107,6 +107,10 @@ export class SongCache {
 
   static async removeEntry(id: string): Promise<void> {
     await SongCache.current()?.remove(id);
+  }
+
+  static async removeDownloaded(id: string): Promise<SongCacheRemoval> {
+    return await SongCache.current()?.remove(id, true) ?? 'unavailable';
   }
 
   static async evictIfNeeded(): Promise<void> {

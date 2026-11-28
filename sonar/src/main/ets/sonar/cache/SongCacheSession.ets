@@ -7,7 +7,8 @@ import { MediaCacheDisk } from './MediaCacheDisk';
 import { MediaCacheScope } from './MediaCacheScope';
 import { SongCacheSettingsStore } from './SongCacheSettingsStore';
 import { SongCacheStore } from './SongCacheStore';
-import { MIN_CACHED_AUDIO_BYTES, SongCacheStatus, SongDownloadOutcome, SongDownloadRequest } from './SongCacheTypes';
+import { MIN_CACHED_AUDIO_BYTES, SongCacheRemoval, SongCacheStatus, SongDownloadOutcome, SongDownloadRequest }
+  from './SongCacheTypes';
 import { SongCacheTransferControl, SongCacheWriter } from './SongCacheWriter';
 
 interface SongDownload {
@@ -194,17 +195,22 @@ export class SongCacheSession {
     }
   }
 
-  async remove(id: string): Promise<void> {
+  async remove(id: string, userRequested: boolean = false): Promise<SongCacheRemoval> {
+    const cached: boolean = this.disk.hasEntry(id);
+    if (userRequested && (!cached || id === this.pinnedId)) {
+      return cached ? 'inUse' : 'missing';
+    }
     if (this.activeDownload?.id === id) {
       this.activeDownload.token.cancel();
     }
     this.queue.remove(id);
     this.manualRequests.get(id)?.settle('cancelled');
     this.manualRequests.delete(id);
-    this.disk.remove(id);
+    const outcome: SongCacheRemoval = cached ? (this.disk.remove(id) ? 'removed' : 'failed') : 'missing';
     this.updateDownloadLimit();
-    await this.disk.flush();
     this.publishUsage([id]);
+    await this.disk.flush();
+    return this.isReady() ? outcome : 'unavailable';
   }
 
   async evictIfNeeded(): Promise<void> {

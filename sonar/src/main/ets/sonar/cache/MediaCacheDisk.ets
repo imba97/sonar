@@ -93,17 +93,18 @@ export class MediaCacheDisk {
     this.persist.markDirty();
   }
 
-  remove(id: string): void {
+  remove(id: string): boolean {
     const entry: CachedMediaFile | undefined = this.entries.get(id);
-    if (entry !== undefined) {
-      CacheFileUtil.removeIfExists(this.path(entry.fileName));
-      this.entries.delete(id);
-      this.usedBytes -= entry.sizeBytes;
-      if (id === this.newestId) {
-        this.newestId = '';
-      }
-      this.persist.markDirty();
+    if (entry === undefined || !CacheFileUtil.removeIfExists(this.path(entry.fileName))) {
+      return false;
     }
+    this.entries.delete(id);
+    this.usedBytes -= entry.sizeBytes;
+    if (id === this.newestId) {
+      this.newestId = '';
+    }
+    this.persist.markDirty();
+    return true;
   }
 
   evict(limit: number, pinnedId: string): string[] {
@@ -112,8 +113,7 @@ export class MediaCacheDisk {
       if (this.usedBytes <= limit) {
         break;
       }
-      if (id !== pinnedId) {
-        this.remove(id);
+      if (id !== pinnedId && this.remove(id)) {
         removed.push(id);
       }
     }

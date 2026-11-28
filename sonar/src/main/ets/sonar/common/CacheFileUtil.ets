@@ -1,5 +1,8 @@
 import { util } from '@kit.ArkTS';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { fileIo } from '@kit.CoreFileKit';
+
+const FILE_NOT_FOUND: number = 13900002;
 
 export class CacheFileUtil {
   static fileExists(path: string): boolean {
@@ -32,10 +35,12 @@ export class CacheFileUtil {
     }
   }
 
-  static removeIfExists(path: string): void {
+  static removeIfExists(path: string): boolean {
     try {
       fileIo.unlinkSync(path);
-    } catch (_err) {
+      return true;
+    } catch (err) {
+      return (err as BusinessError).code === FILE_NOT_FOUND;
     }
   }
 

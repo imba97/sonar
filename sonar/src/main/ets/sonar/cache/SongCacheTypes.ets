@@ -4,6 +4,7 @@ export type CacheLimitGb = 1 | 2 | 5 | 10;
 
 export type SongDownloadOutcome = 'completed' | 'failed' | 'cancelled' | 'cacheFull';
 export type SongCacheStatus = 'none' | 'queued' | 'downloading' | 'cached';
+export type SongCacheRemoval = 'removed' | 'missing' | 'inUse' | 'unavailable' | 'failed';
 
 export interface SongDownloadRequest {
   state: 'queued' | 'inProgress' | 'cached' | 'unavailable';

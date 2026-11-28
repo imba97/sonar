@@ -77,8 +77,13 @@ export class SongCacheSession {
   }
 
   pin(id: string): void {
+    const released: boolean = this.pinnedId.length > 0 && this.pinnedId !== id;
     this.pinnedId = id;
     this.disk.touch(id);
+    if (released && this.disk.getUsedBytes() > this.settings.getLimitBytes()) {
+      void this.evictIfNeeded();
+      return;
+    }
     this.updateDownloadLimit();
   }
 
@@ -223,6 +228,7 @@ export class SongCacheSession {
     this.manualRequests.clear();
     await this.queue.clear();
     await this.loading;
+    this.disk.evict(this.settings.getLimitBytes(), '');
     await this.disk.close();
   }
 

@@ -96,10 +96,11 @@ export class PlaybackSession {
     const persist: Promise<void> = this.persistence.close(keepPlaylist);
     await this.commands.drain();
     this.queue.clearDisplay();
+    const playerReleased: Promise<void> = this.engine.release(keepPlaylist);
     const results = await Promise.allSettled([
-      this.engine.release(keepPlaylist),
+      playerReleased,
       this.mediaCenter.release(),
-      SongCache.release()
+      playerReleased.catch((): void => {}).then((): Promise<void> => SongCache.release())
     ]);
     await persist;
     await CoverCache.releaseAll().catch((err: Error): void => {

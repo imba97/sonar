@@ -63,7 +63,6 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     if (activeId.length > 0 && activeId !== track?.id) {
       SongCache.cancelAutomaticDownload(activeId);
     }
-    SongCache.unpin();
     try {
       await this.player.cancel();
     } catch (err) {
@@ -85,6 +84,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     this.preparing = false;
     const song: Song | null = this.queue.current();
     if (song === null) {
+      SongCache.unpin();
       this.preload.reset();
       this.presentation.reset();
       return;

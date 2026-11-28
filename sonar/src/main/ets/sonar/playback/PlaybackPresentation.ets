@@ -55,6 +55,17 @@ export class PlaybackPresentation {
     return this.buffering ? this.frozenPosition : this.player.getPositionMs();
   }
 
+  checkpointPosition(): void {
+    const phase: PlaySinkPhase = this.player.getPhase();
+    const activeId: string | undefined = this.player.getActiveStreamResource()?.songId;
+    if (activeId !== undefined && activeId === this.queue.current()?.id &&
+      (phase === 'playing' || phase === 'paused' || this.player.isBuffering())) {
+      this.queue.updatePosition(this.player.getResumePositionMs(), true);
+    } else {
+      this.queue.checkpointPosition();
+    }
+  }
+
   publish(): void {
     const track: NowPlayingTrack | null = this.preview ?? this.resolveTrack();
     const position: number = this.preview !== null || track === null ? 0 : this.displayPositionMs();

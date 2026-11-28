@@ -92,9 +92,11 @@ export class PlaybackSession {
     this.lifetime.cancel();
     PlaybackStore.setSessionReady(false);
     PlaybackPipeline.setNetworkPathChangedHandler(null);
-    this.queue.checkpointPosition();
-    const persist: Promise<void> = this.persistence.close(keepPlaylist);
     await this.commands.drain();
+    if (keepPlaylist) {
+      this.presentation.checkpointPosition();
+    }
+    const persist: Promise<void> = this.persistence.close(keepPlaylist);
     this.queue.clearDisplay();
     const playerReleased: Promise<void> = this.engine.release(keepPlaylist);
     const results = await Promise.allSettled([
@@ -114,7 +116,7 @@ export class PlaybackSession {
   }
 
   flushPersistence(): Promise<void> {
-    this.queue.checkpointPosition();
+    this.presentation.checkpointPosition();
     return this.persistence.flushPending();
   }
 

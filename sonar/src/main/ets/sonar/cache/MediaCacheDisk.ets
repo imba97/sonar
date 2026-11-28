@@ -1,15 +1,15 @@
 import { CacheFileUtil } from '../common/CacheFileUtil';
+import { DeferredWrites } from '../common/DeferredWrites';
 import { Logger } from '../common/Logger';
 import { CacheIndexResult, CachedMediaFile } from '../concurrency/CacheIndexReconcileTask';
 import { TaskPoolRunner } from '../concurrency/TaskPoolRunner';
-import { CachePersistScheduler } from './CachePersistScheduler';
 import { MediaCacheScope } from './MediaCacheScope';
 
 export class MediaCacheDisk {
   private readonly directory: string;
   private readonly extension: string;
   private readonly minimumSize: number;
-  private readonly persist: CachePersistScheduler;
+  private readonly persist: DeferredWrites;
   // Oldest first. Persist the order so reopening the account retains the eviction order.
   private readonly entries: Map<string, CachedMediaFile> = new Map<string, CachedMediaFile>();
   private usedBytes: number = 0;
@@ -19,7 +19,7 @@ export class MediaCacheDisk {
     this.directory = directory;
     this.extension = extension;
     this.minimumSize = minimumSize;
-    this.persist = new CachePersistScheduler(() => this.writeIndex());
+    this.persist = new DeferredWrites(() => this.writeIndex(), 5000);
   }
 
   fileName(id: string): string {

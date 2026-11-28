@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { Song } from '../api/SubsonicTypes';
+import { DeferredWrites } from '../common/DeferredWrites';
 import { Logger } from '../common/Logger';
 import { PlaylistEntry } from './PlaylistSnapshot';
 import { PlaybackMode } from './PlaybackSnapshot';
@@ -29,17 +30,15 @@ interface PendingPlaylist extends StoredPlaylistNavigation {
 export class PlaylistPersistence {
   private readonly context: common.UIAbilityContext;
   private readonly key: string;
+  private readonly writes: DeferredWrites;
   private store: Promise<preferences.Preferences> | null = null;
   private latest: PendingPlaylist | null = null;
-  private queued: PendingPlaylist | null = null;
-  private saved: PendingPlaylist | null = null;
-  private timer: number = -1;
-  private writes: Promise<void> = Promise.resolve();
-  private closed: boolean = false;
+  private closing: Promise<void> | null = null;
 
   constructor(context: common.UIAbilityContext, accountKey: string) {
     this.context = context;
     this.key = `queue_${accountKey}`;
+    this.writes = new DeferredWrites(() => this.saveLatest(), SAVE_DELAY_MS);
   }
 
   async load(): Promise<StoredPlaylist | null> {
@@ -83,48 +82,47 @@ export class PlaylistPersistence {
   }
 
   scheduleSave(snapshot: PendingPlaylist): void {
-    if (this.closed) {
+    if (this.closing !== null) {
       return;
     }
     // Queue mutations replace the arrays, so the debounce retains a consistent snapshot.
     this.latest = snapshot;
-    this.cancelTimer();
-    this.timer = setTimeout((): void => {
-      void this.flushPending();
-    }, SAVE_DELAY_MS);
+    this.writes.markDirty();
+    this.writes.schedulePersist(true);
   }
 
   flushPending(): Promise<void> {
-    this.cancelTimer();
-    const snapshot: PendingPlaylist | null = this.latest;
-    return this.closed || snapshot === null || snapshot === this.queued || snapshot === this.saved ?
-      this.writes : this.save(snapshot);
+    return this.closing ?? this.writes.flush();
   }
 
-  async close(keepPlaylist: boolean): Promise<void> {
-    if (this.closed) {
-      await this.writes;
-      return;
+  close(keepPlaylist: boolean): Promise<void> {
+    if (this.closing === null) {
+      this.closing = this.finishClose(keepPlaylist);
     }
-    this.closed = true;
-    this.cancelTimer();
-    await this.writes;
-    if (keepPlaylist) {
-      if (this.latest !== null && this.latest !== this.saved) {
-        await this.save(this.latest);
-      }
-      return;
-    }
+    return this.closing;
+  }
+
+  private async finishClose(keepPlaylist: boolean): Promise<void> {
+    await this.writes.close(keepPlaylist);
     this.latest = null;
-    await this.enqueue(async (store: preferences.Preferences): Promise<void> => {
-      await store.delete(this.key);
-      await store.flush();
-    });
+    if (!keepPlaylist) {
+      try {
+        const store: preferences.Preferences = await this.open();
+        await store.delete(this.key);
+        await store.flush();
+      } catch (err) {
+        Logger.warn('PlaylistPersistence', `clear failed: ${(err as Error).message}`);
+      }
+    }
   }
 
-  private save(snapshot: PendingPlaylist): Promise<void> {
-    this.queued = snapshot;
-    return this.enqueue(async (store: preferences.Preferences): Promise<void> => {
+  private async saveLatest(): Promise<boolean> {
+    const snapshot: PendingPlaylist | null = this.latest;
+    if (snapshot === null) {
+      return true;
+    }
+    try {
+      const store: preferences.Preferences = await this.open();
       const stored: StoredPlaylist = {
         songs: snapshot.entries.map((entry: PlaylistEntry): Song => entry.song),
         fallbackCoverArtIds: snapshot.entries.map((entry: PlaylistEntry): string => entry.fallbackCoverArtId),
@@ -136,12 +134,11 @@ export class PlaylistPersistence {
       };
       await store.put(this.key, JSON.stringify(stored));
       await store.flush();
-      this.saved = snapshot;
-    }).finally((): void => {
-      if (this.queued === snapshot) {
-        this.queued = null;
-      }
-    });
+      return true;
+    } catch (err) {
+      Logger.warn('PlaylistPersistence', `write failed: ${(err as Error).message}`);
+      return false;
+    }
   }
 
   private restorePosition(positionMs: number, song: Song | undefined): number {
@@ -182,21 +179,5 @@ export class PlaylistPersistence {
       });
     }
     return this.store;
-  }
-
-  private cancelTimer(): void {
-    if (this.timer >= 0) {
-      clearTimeout(this.timer);
-      this.timer = -1;
-    }
-  }
-
-  private enqueue(work: (store: preferences.Preferences) => Promise<void>): Promise<void> {
-    this.writes = this.writes.then(async (): Promise<void> => {
-      await work(await this.open());
-    }).catch((err: Error): void => {
-      Logger.warn('PlaylistPersistence', `write failed: ${err.message}`);
-    });
-    return this.writes;
   }
 }

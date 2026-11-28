@@ -5,14 +5,14 @@ import { Logger } from '../common/Logger';
 import { CacheIndexResult, CachedMediaFile } from '../concurrency/CacheIndexReconcileTask';
 import { TaskPoolRunner } from '../concurrency/TaskPoolRunner';
 import { MediaCacheScope } from './MediaCacheScope';
-import { MediaCacheSnapshot, OfflineSave, mediaCacheSnapshot } from './MediaCacheSnapshot';
+import { MediaCacheSnapshot, OfflineSave, OfflineSongCatalog, mediaCacheSnapshot } from './MediaCacheSnapshot';
 
 export interface MediaCacheRecordResult {
   evicted: string[];
   offlineSaveFailed: boolean;
 }
 
-export class MediaCacheDisk {
+export class MediaCacheDisk implements OfflineSongCatalog {
   private readonly directory: string;
   private readonly offlineDirectory: string;
   private readonly extension: string;
@@ -79,7 +79,7 @@ export class MediaCacheDisk {
       return null;
     }
     const path: string = this.path(entry.fileName, entry.keepOffline === true);
-    if (!CacheFileUtil.fileExists(path)) {
+    if (CacheFileUtil.fileSize(path) < this.minimumSize) {
       this.remove(id);
       this.persist.schedulePersist();
       return null;
@@ -204,6 +204,11 @@ export class MediaCacheDisk {
 
   getOfflineRevision(): number {
     return this.offlineRevision;
+  }
+
+  savedPath(id: string): string | null {
+    const entry: CachedMediaFile | undefined = this.entries.get(id);
+    return entry?.keepOffline === true ? this.path(entry.fileName, true) : null;
   }
 
   savedSongs(): Song[] {

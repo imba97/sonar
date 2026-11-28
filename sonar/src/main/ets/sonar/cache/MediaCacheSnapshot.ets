@@ -1,6 +1,11 @@
 import { Song } from '../api/SubsonicTypes';
 import { CachedMediaFile } from '../concurrency/CacheIndexReconcileTask';
 
+export interface OfflineSongCatalog {
+  savedSongs(): Song[];
+  savedPath(id: string): string | null;
+}
+
 export interface OfflineSave {
   song: Song;
   fileName: string;

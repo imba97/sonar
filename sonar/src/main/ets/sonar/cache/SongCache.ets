@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { Song } from '../api/SubsonicTypes';
 import { CacheFileUtil } from '../common/CacheFileUtil';
+import { TaskPoolRunner } from '../concurrency/TaskPoolRunner';
 import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { CacheAutoModeUtil } from './CacheAutoModeUtil';
 import { MediaCacheScope } from './MediaCacheScope';
@@ -79,7 +80,27 @@ export class SongCache {
   }
 
   static savedSongs(): Song[] {
-    return SongCache.current()?.savedSongs() ?? [];
+    return SongCache.current()?.offlineCatalog.savedSongs() ?? [];
+  }
+
+  static async playableOfflineSongs(songs: Song[]): Promise<Song[]> {
+    const session: SongCacheSession | null = SongCache.current();
+    if (session === null || songs.length === 0) {
+      return [];
+    }
+    const paths: string[] = songs.map((song: Song): string => session.offlineCatalog.savedPath(song.id) ?? '');
+    const usable: boolean[] = await TaskPoolRunner.checkCachedAudioFiles(paths, MIN_CACHED_AUDIO_BYTES);
+    if (SongCache.current() !== session) {
+      return [];
+    }
+    return songs.filter((song: Song, index: number): boolean => {
+      const path: string | null = session.offlineCatalog.savedPath(song.id);
+      if (path === null) {
+        return false;
+      }
+      // Recheck stale paths or misses in case a save finished while the worker was scanning.
+      return (usable[index] && path === paths[index]) || session.resolve(song.id, false) !== null;
+    });
   }
 
   static shouldAutoCacheNow(): boolean {

@@ -1,6 +1,6 @@
 import { Song } from '../../api/SubsonicTypes';
-import { SongCache } from '../../cache/SongCache';
 import { ToastUtil } from '../../common/ToastUtil';
+import { OfflineFileMissingError } from '../../playback/OfflinePlaybackQueue';
 import { PlaybackService } from '../../playback/PlaybackService';
 import { BarToneSampler } from '../../ui/color/BarToneSampler';
 import { UiTokens } from '../../ui/tokens/UiTokens';
@@ -45,19 +45,16 @@ export struct MusicListView {
   }
 
   private playSong(song: Song, index: number): void {
-    if (this.variant === 'offline' && !SongCache.isComplete(song.id)) {
-      ToastUtil.show(this, '离线文件已不存在');
-      return;
-    }
     const songs: Song[] = this.dataSource.items;
     const currentIndex: number = songs[index]?.id === song.id ? index :
       songs.findIndex((item: Song): boolean => item.id === song.id);
     if (currentIndex < 0) {
       return;
     }
-    void PlaybackService.playQueue(songs, currentIndex, this.albumCoverArtId).catch((): void => {
-      ToastUtil.show(this, '播放失败，请重试');
-    });
+    void PlaybackService.playQueue(songs, currentIndex, this.albumCoverArtId, this.variant === 'offline')
+      .catch((err: Error): void => {
+        ToastUtil.show(this, err instanceof OfflineFileMissingError ? '离线文件已不存在或损坏' : '播放失败，请重试');
+      });
   }
 
   @Builder

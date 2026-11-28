@@ -9,6 +9,7 @@ import { CancelToken } from '../network/transport/CancelToken';
 import { BackgroundPlayback } from './BackgroundPlayback';
 import { CoverCache } from './CoverCache';
 import { MediaCenter } from './MediaCenter';
+import { PlaybackQueueSelection, offlinePlaybackSelection } from './OfflinePlaybackQueue';
 import { PlaybackAlbumRequests } from './PlaybackAlbumRequests';
 import { PlaybackCommandQueue } from './PlaybackCommandQueue';
 import { PlaybackNavResult } from './PlaybackModeResolver';
@@ -120,13 +121,17 @@ export class PlaybackSession {
     return this.persistence.flushPending();
   }
 
-  playQueue(songs: Song[], index: number, coverArtId: string): Promise<void> {
+  playQueue(songs: Song[], index: number, coverArtId: string, offline: boolean): Promise<void> {
     if (songs.length === 0) {
       return Promise.resolve();
     }
     this.albums.cancelPlay();
-    return this.commands.runLatestSelection((selection: CancelToken): Promise<void> =>
-      this.replaceAndPlay(songs, index, coverArtId, selection));
+    return this.commands.runLatestSelection(async (selection: CancelToken): Promise<void> => {
+      const selected: PlaybackQueueSelection = offline ? await offlinePlaybackSelection(songs, index) : { songs, index };
+      if (!selection.isCancelled) {
+        await this.replaceAndPlay(selected.songs, selected.index, coverArtId, selection);
+      }
+    });
   }
 
   playAlbumAll(album: Album): Promise<void> {

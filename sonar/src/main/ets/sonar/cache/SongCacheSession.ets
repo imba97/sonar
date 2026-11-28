@@ -6,6 +6,7 @@ import { CacheDownloadQueue } from './CacheDownloadQueue';
 import { ManualDownload, ManualSongDownloads } from './ManualSongDownloads';
 import { MediaCacheDisk, MediaCacheRecordResult } from './MediaCacheDisk';
 import { MediaCacheScope } from './MediaCacheScope';
+import { OfflineSongCatalog } from './MediaCacheSnapshot';
 import { SongCacheDownload } from './SongCacheDownload';
 import { SongCacheSettingsStore } from './SongCacheSettingsStore';
 import { SongCacheStore } from './SongCacheStore';
@@ -64,8 +65,8 @@ export class SongCacheSession {
     return this.disk.isKeptOffline(id) ? 'saved' : 'cached';
   }
 
-  savedSongs(): Song[] {
-    return this.disk.savedSongs();
+  get offlineCatalog(): OfflineSongCatalog {
+    return this.disk;
   }
 
   pin(id: string): void {

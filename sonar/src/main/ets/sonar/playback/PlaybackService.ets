@@ -86,8 +86,9 @@ export class PlaybackService {
     await PlaybackService.session?.playAlbumAll(album);
   }
 
-  static async playQueue(songs: Song[], index: number, albumCoverArtId: string = ''): Promise<void> {
-    await PlaybackService.session?.playQueue(songs, index, albumCoverArtId);
+  static async playQueue(songs: Song[], index: number, albumCoverArtId: string = '', offline: boolean = false):
+    Promise<void> {
+    await PlaybackService.session?.playQueue(songs, index, albumCoverArtId, offline);
   }
 
   static async enqueueNext(song: Song, fallbackCoverArtId: string = ''): Promise<EnqueueNextResult> {

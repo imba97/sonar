@@ -4,6 +4,7 @@ import { averageBottomBandFromBufferConcurrent } from './PixelAverageTask';
 import {
   CachedMediaFile,
   CacheIndexResult,
+  checkCachedAudioFiles,
   loadCacheIndex,
   writeCacheIndex
 } from './CacheIndexReconcileTask';
@@ -63,6 +64,14 @@ export class TaskPoolRunner {
     promotions: string[]): Promise<void> {
     try {
       await taskpool.execute(writeCacheIndex, directory, offlineDirectory, entries, promotions);
+    } catch (err) {
+      throw TaskPoolRunner.wrapTaskError(err as Object);
+    }
+  }
+
+  static async checkCachedAudioFiles(paths: string[], minimumSize: number): Promise<boolean[]> {
+    try {
+      return await taskpool.execute(checkCachedAudioFiles, paths, minimumSize) as boolean[];
     } catch (err) {
       throw TaskPoolRunner.wrapTaskError(err as Object);
     }

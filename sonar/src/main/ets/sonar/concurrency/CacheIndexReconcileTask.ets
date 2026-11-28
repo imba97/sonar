@@ -119,3 +119,8 @@ export function writeCacheIndex(directory: string, offlineDirectory: string, ent
   promotions: string[]): void {
   replaceMediaIndex(directory, offlineDirectory, JSON.stringify(entries), promotions);
 }
+
+@Concurrent
+export function checkCachedAudioFiles(paths: string[], minimumSize: number): boolean[] {
+  return paths.map((path: string): boolean => path.length > 0 && CacheFileUtil.fileSize(path) >= minimumSize);
+}

@@ -203,6 +203,7 @@ export struct LibraryPage {
     .contentEndOffset(ImmersivePageOffsets.tabContentEnd(this.bottomInset, this.rootTabActive))
     .lanes(this.vm.albums.length > 0 ? this._gridColumns : 1, LibraryGridLayout.lanesGap())
     .listDirection(Axis.Vertical)
+    .sticky(this.vm.isSearchMode ? StickyStyle.Header : StickyStyle.None)
     .cachedCount(2)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)

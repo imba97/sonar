@@ -1,4 +1,4 @@
-import { PrimaryButton } from '../buttons/PrimaryButton';
+import { AppButton } from '../buttons/AppButton';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 
 @Component
@@ -13,7 +13,8 @@ export struct ErrorState {
         .fontSize(14)
         .fontColor(UiTokens.COLOR_DANGER)
       Column() {
-        PrimaryButton({
+        AppButton({
+          fullWidth: true,
           text: this.retryText,
           onPressed: () => {
             if (this.onRetryPress !== undefined) {

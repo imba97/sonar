@@ -3,6 +3,7 @@ import { AuthPhase } from '../auth/AuthSession';
 import { AuthStore, SavedAuth } from '../auth/AuthStore';
 import { SongCacheStore } from '../cache/SongCacheStore';
 import { SongCacheStatus } from '../cache/SongCacheTypes';
+import { AppButton } from '../components/buttons/AppButton';
 import { CardContainer } from '../components/layout/CardContainer';
 import { CachedCoverImage } from '../components/lists/CachedCoverImage';
 import {
@@ -157,24 +158,19 @@ export struct SongDetailPage {
 
         if (this.cacheStatus !== 'saving') {
           Column() {
-            Button(this.removingCache ? '处理中…' : songCacheActionLabel(this.cacheStatus))
-              .constraintSize({ minHeight: 44 })
-              .padding({ left: 14, right: 14 })
-              .fontSize(14)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
-              .backgroundColor(UiTokens.COLOR_PRIMARY_SOFT_BG)
-              .enabled(!this.removingCache)
-              .onClick((): void => { void this.handleCacheAction(); })
+            AppButton({
+              text: songCacheActionLabel(this.cacheStatus),
+              variant: 'secondary',
+              loading: this.removingCache,
+              onPressed: (): void => { void this.handleCacheAction(); }
+            })
             if (this.cacheStatus === 'cached') {
-              Button('移除缓存')
-                .constraintSize({ minHeight: 44 })
-                .padding({ left: 14, right: 14 })
-                .fontSize(14)
-                .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
-                .backgroundColor(Color.Transparent)
-                .enabled(!this.removingCache)
-                .onClick((): void => { void this.handleCacheAction(true); })
+              AppButton({
+                text: '移除缓存',
+                variant: 'danger',
+                isEnabled: !this.removingCache,
+                onPressed: (): void => { void this.handleCacheAction(true); }
+              })
             }
           }
           .flexShrink(0)

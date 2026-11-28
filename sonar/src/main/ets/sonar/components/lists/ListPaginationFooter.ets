@@ -1,6 +1,6 @@
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { LoadMoreAction } from '../../viewmodel/ResultPager';
-import { PrimaryButton } from '../buttons/PrimaryButton';
+import { AppButton } from '../buttons/AppButton';
 
 @Component
 export struct ListPaginationFooter {
@@ -11,7 +11,11 @@ export struct ListPaginationFooter {
     Row() {
       if (this.action !== 'none') {
         Column() {
-          PrimaryButton({ text: this.action === 'retry' ? '加载失败，点击重试' : '继续加载', onPressed: this.onAction })
+          AppButton({
+            text: this.action === 'retry' ? '加载失败，点击重试' : '继续加载',
+            fullWidth: true,
+            onPressed: this.onAction
+          })
         }
         .width(180)
       } else {

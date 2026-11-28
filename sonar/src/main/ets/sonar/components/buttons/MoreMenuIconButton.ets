@@ -1,9 +1,8 @@
-import { TagButtonMenuItem } from './TagButton';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 
 @Component
 export struct MoreMenuIconButton {
-  @Prop menuItems: TagButtonMenuItem[] = [];
+  @Prop menuItems: MenuElement[] = [];
   /** 封面图上的半透明底；列表行内为 false */
   @Prop useDarkOverlay: boolean = false;
 
@@ -24,7 +23,7 @@ export struct MoreMenuIconButton {
     }
     .width(32)
     .height(32)
-    .backgroundColor(this.useDarkOverlay ? '#66000000' : Color.Transparent)
+    .backgroundColor(this.useDarkOverlay ? '#A6000000' : Color.Transparent)
     .hitTestBehavior(HitTestMode.Block)
     .accessibilityText('更多操作')
     .responseRegion({ width: 40, height: 40 })

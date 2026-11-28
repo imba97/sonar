@@ -2,6 +2,7 @@ import { SongCache } from '../../cache/SongCache';
 import { ManualSongDownloadTask } from '../../cache/SongCacheTypes';
 import { ToastUtil } from '../../common/ToastUtil';
 import { UiTokens } from '../../ui/tokens/UiTokens';
+import { AppButton } from '../buttons/AppButton';
 import { CardContainer } from '../layout/CardContainer';
 import { songCacheStatusLabel } from '../lists/SongCacheActions';
 
@@ -33,14 +34,12 @@ export struct SongDownloadSection {
       .alignItems(HorizontalAlign.Start)
 
       if (task.phase !== 'saving') {
-        Button('取消下载')
-          .constraintSize({ minHeight: 44 })
-          .padding({ left: 14, right: 14 })
-          .fontSize(14)
-          .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
-          .backgroundColor(UiTokens.COLOR_PRIMARY_SOFT_BG)
+        AppButton({
+          text: '取消下载',
+          variant: 'secondary',
+          onPressed: (): void => this.cancel(task)
+        })
           .flexShrink(0)
-          .onClick((): void => this.cancel(task))
       }
     }
     .width('100%')

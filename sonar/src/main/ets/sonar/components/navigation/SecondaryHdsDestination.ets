@@ -1,6 +1,8 @@
+import { ConfigurationConstant } from '@kit.AbilityKit';
 import { HdsNavDestination, HdsNavDestinationTitleMode } from '@kit.UIDesignKit';
 import { SonarScrollContent } from '../layout/SonarScrollContent';
 import { HdsPageTitleBar } from '../../ui/material/HdsPageTitleBar';
+import { TitleBarColorHelper } from '../../ui/material/TitleBarColorHelper';
 import { SonarContentVariant, SonarPageRole } from '../../ui/layout/SonarPageLayoutOptions';
 
 @Builder
@@ -22,6 +24,10 @@ export struct SecondaryHdsDestination {
   onDestinationReady: (context: NavDestinationContext) => void = (_context: NavDestinationContext) => {};
   @BuilderParam content: () => void = emptySecondaryContent;
   @BuilderParam floatingLayer: () => void = emptySecondaryFloatingLayer;
+
+  private useLightForeground(): boolean {
+    return this.currentColorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+  }
 
   @LocalBuilder
   invokeDestinationContent() {
@@ -62,11 +68,11 @@ export struct SecondaryHdsDestination {
     .hideTitleBar(false)
     .hideBackButton(false)
     .titleMode(HdsNavDestinationTitleMode.MINI)
-    .titleBar(HdsPageTitleBar.buildSecondary(this.title))
+    .titleBar(HdsPageTitleBar.buildSecondary(this.title, this.useLightForeground()))
     .onReady(this.onDestinationReady)
     .systemBarStyle(
-      HdsPageTitleBar.buildSecondarySystemBarOriginalStyle(),
-      HdsPageTitleBar.buildSecondarySystemBarScrollStyle()
+      TitleBarColorHelper.buildSystemBarStyle(this.useLightForeground()),
+      TitleBarColorHelper.buildSystemBarStyle(this.useLightForeground())
     )
     .bindToScrollable([this.scroller])
     .backgroundColor(Color.Transparent)

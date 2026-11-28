@@ -1,3 +1,4 @@
+import { AppButton } from '../buttons/AppButton';
 import { CardContainer } from '../layout/CardContainer';
 import { ScreenProfileStore } from '../../ui/adaptation/ScreenProfileStore';
 import { UiTokens } from '../../ui/tokens/UiTokens';
@@ -17,17 +18,13 @@ export struct OuterScreenPreviewEntry {
         Text('预览外屏播放器')
           .fontSize(12)
           .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
-        Button(this.outerScreenPreview ? '退出外屏预览' : '进入外屏预览')
-          .width('100%')
-          .height(40)
-          .fontSize(14)
-          .backgroundColor(this.outerScreenPreview ?
-            UiTokens.COLOR_WARNING_SOFT_BG : UiTokens.COLOR_PRIMARY_SOFT_BG)
-          .fontColor(this.outerScreenPreview ? UiTokens.COLOR_WARNING : UiTokens.COLOR_PRIMARY)
-          .onClick(() => {
-            const nextEnabled: boolean = !this.outerScreenPreview;
-            ScreenProfileStore.setPreviewEnabled(nextEnabled);
-          })
+        AppButton({
+          text: this.outerScreenPreview ? '退出外屏预览' : '进入外屏预览',
+          variant: this.outerScreenPreview ? 'warning' : 'secondary',
+          fullWidth: true,
+          compact: true,
+          onPressed: (): void => ScreenProfileStore.setPreviewEnabled(!this.outerScreenPreview)
+        })
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)

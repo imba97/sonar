@@ -9,7 +9,6 @@ import { EnqueueNextResult, PlaylistAppendResult } from '../../playback/Playlist
 import { BarToneSampler } from '../../ui/color/BarToneSampler';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { MoreMenuIconButton } from '../buttons/MoreMenuIconButton';
-import { TagButtonMenuItem } from '../buttons/TagButton';
 import { PLAYLIST_UNAVAILABLE, playlistAppendMessage } from '../playlist/PlaylistMessages';
 import { CachedCoverImage } from './CachedCoverImage';
 import {
@@ -109,10 +108,10 @@ export struct BrowseSongRow {
     ToastUtil.show(this, message, 1600);
   }
 
-  private menuItemsFor(song: Song): TagButtonMenuItem[] {
+  private menuItemsFor(song: Song): MenuElement[] {
     const owner: SavedAuth | null = this.authPhase === 'authenticated' ? AuthStore.getInstance().getCredentials() : null;
     const cacheStatus: SongCacheStatus = this.cacheStatus;
-    const items: TagButtonMenuItem[] = [
+    const items: MenuElement[] = [
       {
         value: '下一首播放',
         action: (): void => {

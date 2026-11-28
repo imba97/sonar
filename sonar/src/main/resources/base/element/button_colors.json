@@ -1,0 +1,52 @@
+{
+  "color": [
+    {
+      "name": "sonar_button_primary_bg",
+      "value": "#5D4B8A"
+    },
+    {
+      "name": "sonar_button_primary_fg",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "sonar_button_secondary_bg",
+      "value": "#EDE8F6"
+    },
+    {
+      "name": "sonar_button_secondary_fg",
+      "value": "#4D3C78"
+    },
+    {
+      "name": "sonar_button_success_bg",
+      "value": "#DDF0E4"
+    },
+    {
+      "name": "sonar_button_success_fg",
+      "value": "#1D5A37"
+    },
+    {
+      "name": "sonar_button_warning_bg",
+      "value": "#F9ECD0"
+    },
+    {
+      "name": "sonar_button_warning_fg",
+      "value": "#705016"
+    },
+    {
+      "name": "sonar_button_danger_bg",
+      "value": "#F8E3E5"
+    },
+    {
+      "name": "sonar_button_danger_fg",
+      "value": "#962D39"
+    },
+    {
+      "name": "sonar_button_disabled_bg",
+      "value": "#E3E0E9"
+    },
+    {
+      "name": "sonar_button_disabled_fg",
+      "value": "#625B6B"
+    }
+  ]
+}

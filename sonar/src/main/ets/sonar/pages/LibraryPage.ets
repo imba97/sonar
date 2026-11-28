@@ -2,7 +2,7 @@ import { LibraryViewModel } from '../viewmodel/LibraryViewModel';
 import { Album, AlbumDetailRouteParam } from '../api/SubsonicTypes';
 import { AuthPhase } from '../auth/AuthSession';
 import { AuthStore, SavedAuth } from '../auth/AuthStore';
-import { SuccessButton } from '../components/buttons/SuccessButton';
+import { AppButton } from '../components/buttons/AppButton';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { EmptyState } from '../components/feedback/EmptyState';
 import { ErrorState } from '../components/feedback/ErrorState';
@@ -150,7 +150,9 @@ export struct LibraryPage {
                 }
               })
               if (this.vm.authExpired) {
-                SuccessButton({
+                AppButton({
+                  variant: 'success',
+                  compact: true,
                   text: '重新登录',
                   onPressed: () => {
                     this.appPathStack.replacePathByName('LoginPage', null);

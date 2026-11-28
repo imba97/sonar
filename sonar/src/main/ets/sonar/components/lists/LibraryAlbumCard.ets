@@ -2,6 +2,7 @@ import { Album } from '../../api/SubsonicTypes';
 import { CardContainer } from '../layout/CardContainer';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { BarToneSampler } from '../../ui/color/BarToneSampler';
+import { MoreMenuIconButton } from '../buttons/MoreMenuIconButton';
 import { CachedCoverImage } from './CachedCoverImage';
 
 @Component
@@ -31,33 +32,24 @@ export struct LibraryAlbumCard {
         .alignItems(HorizontalAlign.Center)
       }
 
-      Button({ type: ButtonType.Circle, stateEffect: true }) {
-        Image($r('app.media.ic_more_vert'))
-          .width(20)
-          .height(20)
-          .objectFit(ImageFit.Contain)
-      }
-      .width(32)
-      .height(32)
-      .backgroundColor('#66000000')
+      MoreMenuIconButton({
+        useDarkOverlay: true,
+        menuItems: [
+          {
+            value: '播放全部',
+            action: (): void => {
+              void this.onPlayAll(this.album);
+            }
+          },
+          {
+            value: '添加到播放列表',
+            action: (): void => {
+              void this.onAppend(this.album);
+            }
+          }
+        ]
+      })
       .margin(6)
-      .hitTestBehavior(HitTestMode.Block)
-      .accessibilityText('更多操作')
-      .responseRegion({ width: 40, height: 40 })
-      .bindMenu([
-        {
-          value: '播放全部',
-          action: (): void => {
-            void this.onPlayAll(this.album);
-          }
-        },
-        {
-          value: '添加到播放列表',
-          action: (): void => {
-            void this.onAppend(this.album);
-          }
-        }
-      ])
     }
     .width('100%')
     .aspectRatio(1)

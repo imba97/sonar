@@ -26,13 +26,13 @@ export struct PlaylistSongRow {
     Row() {
       Text('删除')
         .fontSize(14)
-        .fontColor(Color.White)
+        .fontColor($r('app.color.sonar_button_danger_fg'))
     }
     .width(72)
     .height('100%')
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(UiTokens.COLOR_DANGER)
+    .backgroundColor($r('app.color.sonar_button_danger_bg'))
     .onClick(() => {
       void PlaybackService.removePlaylistEntry(this.entryId);
     })

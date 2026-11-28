@@ -5,6 +5,7 @@ import { PLAYBACK_MODE_KEY } from '../../playback/PlaybackStore';
 import { PlaylistSnapshot } from '../../playback/PlaylistSnapshot';
 import { PlaybackService } from '../../playback/PlaybackService';
 import { UiTokens } from '../../ui/tokens/UiTokens';
+import { AppButton } from '../buttons/AppButton';
 
 interface PlaybackModeMenuItem {
   value: string;
@@ -82,14 +83,13 @@ export struct PlaylistSheet {
 
         Row({ space: 4 }) {
           if (this.activeIndex() >= 0) {
-            Button('定位当前', { type: ButtonType.Normal, stateEffect: true })
-              .fontSize(13)
-              .fontColor(UiTokens.COLOR_PRIMARY)
-              .backgroundColor(Color.Transparent)
-              .height(32)
-              .padding({ left: 8, right: 8 })
-              .accessibilityText('定位当前曲目')
-              .onClick((): void => this.locateCurrent())
+            AppButton({
+              text: '定位当前',
+              variant: 'text',
+              compact: true,
+              accessibilityLabel: '定位当前曲目',
+              onPressed: (): void => this.locateCurrent()
+            })
           }
           Text(this.currentModeLabel())
             .fontSize(13)

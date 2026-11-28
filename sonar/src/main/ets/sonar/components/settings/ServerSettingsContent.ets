@@ -2,7 +2,7 @@ import { AuthPhase } from '../../auth/AuthSession';
 import { ToastUtil } from '../../common/ToastUtil';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { ServerSettingsViewModel } from '../../viewmodel/ServerSettingsViewModel';
-import { PrimaryButton } from '../buttons/PrimaryButton';
+import { AppButton } from '../buttons/AppButton';
 import { CardContainer } from '../layout/CardContainer';
 
 @Component
@@ -118,13 +118,13 @@ export struct ServerSettingsContent {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
         if (!this.vm.editing) {
-          Button('编辑', { type: ButtonType.Normal })
-            .height(40)
-            .fontSize(14)
-            .fontColor(UiTokens.COLOR_PRIMARY)
-            .backgroundColor(Color.Transparent)
-            .enabled(!this.vm.signingOut)
-            .onClick((): void => this.vm.beginEditing())
+          AppButton({
+            text: '编辑',
+            variant: 'text',
+            compact: true,
+            isEnabled: !this.vm.signingOut,
+            onPressed: (): void => this.vm.beginEditing()
+          })
         }
       }
       .width('100%')
@@ -134,17 +134,15 @@ export struct ServerSettingsContent {
 
       if (this.vm.editing) {
         Row({ space: 12 }) {
-          Button('取消', { type: ButtonType.Normal })
-            .height(48)
-            .padding({ left: 20, right: 20 })
-            .borderRadius(UiTokens.RADIUS_BUTTON)
-            .fontSize(15)
-            .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
-            .backgroundColor(UiTokens.COLOR_INPUT_BG)
-            .enabled(!this.vm.saving)
-            .onClick((): void => this.vm.refresh())
+          AppButton({
+            text: '取消',
+            variant: 'secondary',
+            isEnabled: !this.vm.saving,
+            onPressed: (): void => this.vm.refresh()
+          })
           Column() {
-            PrimaryButton({
+            AppButton({
+              fullWidth: true,
               text: '保存',
               loading: this.vm.saving,
               isEnabled: this.vm.remoteAddress.trim().length > 0,
@@ -156,14 +154,14 @@ export struct ServerSettingsContent {
         .width('100%')
       } else {
         Divider().color(UiTokens.COLOR_CARD_BORDER)
-        Button(this.vm.signingOut ? '正在退出…' : '退出登录', { type: ButtonType.Normal })
-          .width('100%')
-          .height(44)
-          .fontSize(15)
-          .fontColor(UiTokens.COLOR_DANGER)
-          .backgroundColor(Color.Transparent)
-          .enabled(!this.vm.signingOut)
-          .onClick((): void => { void this.vm.signOut(); })
+        AppButton({
+          text: '退出登录',
+          variant: 'dangerText',
+          fullWidth: true,
+          loading: this.vm.signingOut,
+          loadingText: '正在退出…',
+          onPressed: (): void => { void this.vm.signOut(); }
+        })
       }
     }
     .width('100%')
@@ -176,7 +174,8 @@ export struct ServerSettingsContent {
       if (this.authPhase === 'authenticated' || this.vm.saving) {
         this.buildForm()
       } else if (this.authPhase === 'anonymous') {
-        PrimaryButton({
+        AppButton({
+          fullWidth: true,
           text: '登录服务器',
           onPressed: (): void => this.appPathStack.pushPathByName('LoginPage', null)
         })

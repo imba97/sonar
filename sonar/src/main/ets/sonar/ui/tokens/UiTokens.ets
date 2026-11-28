@@ -49,7 +49,6 @@ export class UiTokens {
   static readonly COLOR_TEXT_ON_BRAND: ResourceColor = $r('app.color.sonar_text_on_brand');
   static readonly COLOR_TEXT_ON_BRAND_SECONDARY: ResourceColor = $r('app.color.sonar_text_on_brand_secondary');
   static readonly COLOR_SUCCESS_ALT: ResourceColor = $r('app.color.sonar_success_alt');
-  static readonly COLOR_PRIMARY_DISABLED_BG: ResourceColor = $r('app.color.sonar_primary_disabled_bg');
   static readonly COLOR_ERROR: ResourceColor = $r('app.color.sonar_error');
 
   static readonly RADIUS_BUTTON: number = 14;

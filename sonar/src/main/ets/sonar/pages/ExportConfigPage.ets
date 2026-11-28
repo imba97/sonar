@@ -3,8 +3,7 @@ import { AuthPhase } from '../auth/AuthSession';
 import { AuthStore, SavedAuth } from '../auth/AuthStore';
 import { AppTextArea } from '../components/forms/AppTextArea';
 import { AppTextInput } from '../components/forms/AppTextInput';
-import { PrimaryButton } from '../components/buttons/PrimaryButton';
-import { SecondaryButton } from '../components/buttons/SecondaryButton';
+import { AppButton } from '../components/buttons/AppButton';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { CardContainer } from '../components/layout/CardContainer';
 import { ToastUtil } from '../common/ToastUtil';
@@ -124,7 +123,8 @@ export struct ExportConfigPage {
         onValueChange: (value: string): void => this.updatePassword(value)
       })
 
-      PrimaryButton({
+      AppButton({
+        fullWidth: true,
         text: '生成配置',
         loading: this.isGenerating,
         isEnabled: this.exportPassword.trim().length > 0,
@@ -134,7 +134,9 @@ export struct ExportConfigPage {
       if (this.exportedBase64.length > 0) {
         AppTextArea({ text: this.exportedBase64, areaHeight: 140, readOnly: true })
 
-        SecondaryButton({
+        AppButton({
+          variant: 'secondary',
+          compact: true,
           text: '复制到剪贴板',
           onPressed: (): void => { void this.copyToClipboard(); }
         })

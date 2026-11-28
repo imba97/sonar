@@ -1,6 +1,6 @@
 import { MusicListKind, Song } from '../api/SubsonicTypes';
 import { AuthPhase } from '../auth/AuthSession';
-import { SuccessButton } from '../components/buttons/SuccessButton';
+import { AppButton } from '../components/buttons/AppButton';
 import { GlassSearchBar } from '../components/forms/GlassSearchBar';
 import {
   MUSIC_KIND_INDEX_RANDOM,
@@ -152,7 +152,9 @@ export struct MusicPage {
           }
         })
         if (this.vm.authExpired) {
-          SuccessButton({
+          AppButton({
+            variant: 'success',
+            compact: true,
             text: '重新登录',
             onPressed: () => {
               this.appPathStack.replacePathByName('LoginPage', null);

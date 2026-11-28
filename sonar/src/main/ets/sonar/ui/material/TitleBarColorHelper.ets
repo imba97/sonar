@@ -24,14 +24,17 @@ export class TitleBarColorHelper {
     return BarToneStore.isDarkMode();
   }
 
-  static buildContentStyle(): HdsTitleBarContentStyle {
-    const fg = BarToneStore.resolveForegroundColors(TitleBarColorHelper.useLightForeground());
+  static buildContentStyle(useLightForeground: boolean): HdsTitleBarContentStyle {
+    const fg = BarToneStore.resolveForegroundColors(useLightForeground, useLightForeground);
     return {
       titleStyle: {
         mainTitleColor: fg.barPrimary
       },
       backIconStyle: {
         backgroundColor: Color.Transparent,
+        iconColor: fg.barPrimary
+      },
+      menuStyle: {
         iconColor: fg.barPrimary
       }
     };
@@ -41,26 +44,10 @@ export class TitleBarColorHelper {
     return TITLE_BAR_TRANSPARENT_BACKGROUND;
   }
 
-  static statusBarContentColor(): string {
-    return TitleBarColorHelper.useLightForeground() ? '#FFFFFF' : '#000000';
-  }
-
-  /**
-   * 二级页状态栏前景：固定深色（与浅色页面背景保持对比）。
-   */
-  static secondaryStatusBarContentColor(): string {
-    return '#000000';
-  }
-
-  static buildSystemBarStyle(): TitleBarSystemBarStyle {
+  static buildSystemBarStyle(useLightForeground: boolean = TitleBarColorHelper.useLightForeground()):
+    TitleBarSystemBarStyle {
     return {
-      statusBarContentColor: TitleBarColorHelper.statusBarContentColor()
-    };
-  }
-
-  static buildSecondarySystemBarStyle(): TitleBarSystemBarStyle {
-    return {
-      statusBarContentColor: TitleBarColorHelper.secondaryStatusBarContentColor()
+      statusBarContentColor: useLightForeground ? '#FFFFFF' : '#000000'
     };
   }
 }

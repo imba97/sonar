@@ -2,8 +2,7 @@ import { LoginViewModel } from '../viewmodel/LoginViewModel';
 import { AppTextInput } from '../components/forms/AppTextInput';
 import { AppTextArea } from '../components/forms/AppTextArea';
 import { LoginModeSegment } from '../components/forms/LoginModeSegment';
-import { PrimaryButton } from '../components/buttons/PrimaryButton';
-import { SecondaryButton } from '../components/buttons/SecondaryButton';
+import { AppButton } from '../components/buttons/AppButton';
 import { CardContainer } from '../components/layout/CardContainer';
 import { SonarPageLayout } from '../components/layout/SonarPageLayout';
 import { ImmersiveMaterialHelper } from '../ui/material/ImmersiveMaterialHelper';
@@ -105,7 +104,8 @@ export struct LoginPage {
     })
       .margin({ bottom: 18 })
 
-    PrimaryButton({
+    AppButton({
+      fullWidth: true,
       text: '登 录',
       loading: this.vm.isLoading,
       isEnabled: !this.vm.isLoading,
@@ -145,7 +145,8 @@ export struct LoginPage {
     })
       .margin({ bottom: 18 })
 
-    PrimaryButton({
+    AppButton({
+      fullWidth: true,
       text: '导入并登录',
       loading: this.vm.isLoading,
       isEnabled: this.vm.importBase64.trim().length > 0 && this.vm.importPassword.trim().length > 0 &&
@@ -180,7 +181,9 @@ export struct LoginPage {
     .justifyContent(FlexAlign.Start)
 
     if (this.vm.phase === 'validating') {
-      SecondaryButton({
+      AppButton({
+        variant: 'secondary',
+        compact: true,
         text: this.loginTabIndex === 0 ? '取消登录' : '取消导入',
         onPressed: () => this.vm.cancelAttempt()
       })
@@ -194,7 +197,9 @@ export struct LoginPage {
     }
 
     if (this.loginTabIndex === 1 && this.vm.canEditImportedInputs) {
-      SecondaryButton({
+      AppButton({
+        variant: 'secondary',
+        compact: true,
         text: '编辑导入的服务器',
         onPressed: (): void => {
           if (this.vm.applyImportedInputs()) {

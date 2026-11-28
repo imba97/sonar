@@ -1,8 +1,6 @@
 import { Song, SongDetailRouteParam } from '../../api/SubsonicTypes';
 import { AuthPhase } from '../../auth/AuthSession';
 import { AuthStore, SavedAuth } from '../../auth/AuthStore';
-import { SongCache } from '../../cache/SongCache';
-import { SongCacheStore } from '../../cache/SongCacheStore';
 import { SongCacheStatus } from '../../cache/SongCacheTypes';
 import { ToastUtil } from '../../common/ToastUtil';
 import { PlaybackService } from '../../playback/PlaybackService';
@@ -14,7 +12,9 @@ import { MoreMenuIconButton } from '../buttons/MoreMenuIconButton';
 import { TagButtonMenuItem } from '../buttons/TagButton';
 import { PLAYLIST_UNAVAILABLE, playlistAppendMessage } from '../playlist/PlaylistMessages';
 import { CachedCoverImage } from './CachedCoverImage';
-import { removeSongDownload, requestSongDownload } from './SongCacheActions';
+import {
+  applySongCacheAction, observeSongCacheStatus, songCacheActionLabel, songCacheStatusLabel
+} from './SongCacheActions';
 import { EMPTY_SONG, formatTrackDuration, SongListTitle } from './SongListText';
 
 const MUSIC_LIST_COVER_SIZE: number = 44;
@@ -88,13 +88,14 @@ export struct BrowseSongRow {
     this.unsubscribeCache?.();
     this.unsubscribeCache = null;
     this.subscribedSongId = id;
-    this.cacheStatus = SongCache.getStatus(id);
     if (id.length > 0) {
-      this.unsubscribeCache = SongCacheStore.subscribeSong(id, (): void => {
+      this.unsubscribeCache = observeSongCacheStatus(id, (status: SongCacheStatus): void => {
         if (this.subscribedSongId === id) {
-          this.cacheStatus = SongCache.getStatus(id);
+          this.cacheStatus = status;
         }
       });
+    } else {
+      this.cacheStatus = 'none';
     }
   }
 
@@ -107,23 +108,13 @@ export struct BrowseSongRow {
       '正在播放' : formatTrackDuration(this.song.duration);
   }
 
-  private cacheStatusLabel(): string {
-    switch (this.cacheStatus) {
-      case 'queued': return '排队中';
-      case 'downloading': return '下载中';
-      case 'cached': return '可离线';
-      default: return '';
-    }
-  }
-
   private showToast(message: string): void {
     ToastUtil.show(this, message, 1600);
   }
 
   private menuItemsFor(song: Song): TagButtonMenuItem[] {
     const owner: SavedAuth | null = this.authPhase === 'authenticated' ? AuthStore.getInstance().getCredentials() : null;
-    const canCancel: boolean = this.cacheStatus === 'queued' || this.cacheStatus === 'downloading';
-    const cached: boolean = this.cacheStatus === 'cached';
+    const cacheStatus: SongCacheStatus = this.cacheStatus;
     const items: TagButtonMenuItem[] = [
       {
         value: '下一首播放',
@@ -138,27 +129,17 @@ export struct BrowseSongRow {
         }
       },
       {
-        value: canCancel ? '取消下载' : cached ? '移除离线缓存' : '下载到本地',
+        value: songCacheActionLabel(cacheStatus),
         enabled: owner !== null,
         action: (): void => {
-          if (owner === null || owner !== AuthStore.getInstance().getCredentials()) {
-            return;
-          }
-          if (canCancel) {
-            if (SongCache.cancelManualDownload(song.id)) {
-              this.showToast(`已取消下载：${song.title}`);
-            }
-          } else if (cached) {
-            void removeSongDownload(this.getUIContext(), song, owner);
-          } else {
-            void requestSongDownload(this.getUIContext(), song, owner);
-          }
+          void applySongCacheAction(this.getUIContext(), song, owner, cacheStatus);
         }
       },
       {
         value: '详情',
+        enabled: owner !== null,
         action: (): void => {
-          this.openDetails(song);
+          this.openDetails(song, owner);
         }
       }
     ];
@@ -175,9 +156,8 @@ export struct BrowseSongRow {
     return items;
   }
 
-  private openDetails(song: Song): void {
-    const owner: SavedAuth | null = AuthStore.getInstance().getCredentials();
-    if (owner === null || song.id.length === 0) {
+  private openDetails(song: Song, owner: SavedAuth | null): void {
+    if (owner === null || owner !== AuthStore.getInstance().getCredentials() || song.id.length === 0) {
       return;
     }
     const route: SongDetailRouteParam = {
@@ -232,7 +212,7 @@ export struct BrowseSongRow {
           .fontColor(UiTokens.COLOR_TEXT_TERTIARY)
           .maxLines(1)
         if (this.cacheStatus !== 'none') {
-          Text(this.cacheStatusLabel())
+          Text(songCacheStatusLabel(this.cacheStatus))
             .fontSize(11)
             .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
             .maxLines(1)

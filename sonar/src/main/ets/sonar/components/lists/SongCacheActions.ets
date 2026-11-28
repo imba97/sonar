@@ -2,10 +2,55 @@ import { UIContext } from '@kit.ArkUI';
 import { Song } from '../../api/SubsonicTypes';
 import { AuthStore, SavedAuth } from '../../auth/AuthStore';
 import { SongCache } from '../../cache/SongCache';
-import { SongCacheRemoval, SongDownloadRequest } from '../../cache/SongCacheTypes';
+import { SongCacheStore } from '../../cache/SongCacheStore';
+import { SongCacheRemoval, SongCacheStatus, SongDownloadRequest } from '../../cache/SongCacheTypes';
 import { ToastUtil } from '../../common/ToastUtil';
 
-export async function requestSongDownload(context: UIContext, song: Song, owner: SavedAuth): Promise<void> {
+export function observeSongCacheStatus(id: string, listener: (status: SongCacheStatus) => void): () => void {
+  const update = (): void => listener(SongCache.getStatus(id));
+  update();
+  return SongCacheStore.subscribeSong(id, update);
+}
+
+export function songCacheStatusLabel(status: SongCacheStatus): string {
+  switch (status) {
+    case 'queued': return '排队中';
+    case 'downloading': return '下载中';
+    case 'cached': return '可离线';
+    default: return '未缓存';
+  }
+}
+
+export function songCacheActionLabel(status: SongCacheStatus): string {
+  switch (status) {
+    case 'queued':
+    case 'downloading': return '取消下载';
+    case 'cached': return '移除离线缓存';
+    default: return '下载到本地';
+  }
+}
+
+export async function applySongCacheAction(context: UIContext, song: Song, owner: SavedAuth | null,
+  status: SongCacheStatus): Promise<void> {
+  if (owner === null || owner !== AuthStore.getInstance().getCredentials()) {
+    return;
+  }
+  switch (status) {
+    case 'queued':
+    case 'downloading':
+      if (SongCache.cancelManualDownload(song.id)) {
+        ToastUtil.showInContext(context, `已取消下载：${song.title}`);
+      }
+      return;
+    case 'cached':
+      await removeSongDownload(context, song, owner);
+      return;
+    default:
+      await requestSongDownload(context, song, owner);
+  }
+}
+
+async function requestSongDownload(context: UIContext, song: Song, owner: SavedAuth): Promise<void> {
   const request: SongDownloadRequest = SongCache.requestDownload(song.id);
   switch (request.state) {
     case 'cached':
@@ -28,13 +73,13 @@ export async function requestSongDownload(context: UIContext, song: Song, owner:
   if (outcome === 'completed') {
     ToastUtil.showInContext(context, `下载完成：${song.title}`);
   } else if (outcome === 'failed') {
-    ToastUtil.showInContext(context, `下载失败，可在菜单重试：${song.title}`);
+    ToastUtil.showInContext(context, `下载失败，可重试：${song.title}`);
   } else if (outcome === 'cacheFull') {
     ToastUtil.showInContext(context, `缓存空间不足：${song.title}`);
   }
 }
 
-export async function removeSongDownload(context: UIContext, song: Song, owner: SavedAuth): Promise<void> {
+async function removeSongDownload(context: UIContext, song: Song, owner: SavedAuth): Promise<void> {
   const result: SongCacheRemoval = await SongCache.removeDownloaded(song.id);
   if (owner !== AuthStore.getInstance().getCredentials()) {
     return;

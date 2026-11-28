@@ -2,8 +2,12 @@ import { Song, SongDetailRouteParam } from '../api/SubsonicTypes';
 import { AuthPhase } from '../auth/AuthSession';
 import { AuthStore, SavedAuth } from '../auth/AuthStore';
 import { SongCacheStore } from '../cache/SongCacheStore';
+import { SongCacheStatus } from '../cache/SongCacheTypes';
 import { CardContainer } from '../components/layout/CardContainer';
 import { CachedCoverImage } from '../components/lists/CachedCoverImage';
+import {
+  applySongCacheAction, observeSongCacheStatus, songCacheActionLabel, songCacheStatusLabel
+} from '../components/lists/SongCacheActions';
 import { EMPTY_SONG, formatTrackDuration } from '../components/lists/SongListText';
 import { SecondaryHdsDestination } from '../components/navigation/SecondaryHdsDestination';
 import { UiTokens } from '../ui/tokens/UiTokens';
@@ -17,8 +21,49 @@ interface SongDetailField {
 
 @Component
 export struct SongDetailPage {
-  @StorageProp('authPhase') private authPhase: AuthPhase = 'booting';
-  @State private route: SongDetailRouteParam | null = null;
+  @StorageProp('authPhase') @Watch('bindCacheStatus') private authPhase: AuthPhase = 'booting';
+  @State @Watch('bindCacheStatus') private route: SongDetailRouteParam | null = null;
+  @State private cacheStatus: SongCacheStatus = 'none';
+  @State private removingCache: boolean = false;
+  private unsubscribeCache: (() => void) | null = null;
+
+  aboutToAppear(): void {
+    this.bindCacheStatus();
+  }
+
+  aboutToDisappear(): void {
+    this.unsubscribeCache?.();
+    this.unsubscribeCache = null;
+  }
+
+  private bindCacheStatus(): void {
+    this.unsubscribeCache?.();
+    const route: SongDetailRouteParam | null = this.route;
+    if (route !== null && this.isCurrentRoute()) {
+      this.unsubscribeCache = observeSongCacheStatus(route.song.id, (status: SongCacheStatus): void => {
+        this.cacheStatus = status;
+      });
+    } else {
+      this.unsubscribeCache = null;
+      this.cacheStatus = 'none';
+    }
+  }
+
+  private async handleCacheAction(): Promise<void> {
+    if (!this.isCurrentRoute() || this.removingCache) {
+      return;
+    }
+    const owner: SavedAuth | null = AuthStore.getInstance().getCredentials();
+    const status: SongCacheStatus = this.cacheStatus;
+    this.removingCache = status === 'cached';
+    try {
+      await applySongCacheAction(this.getUIContext(), this.song(), owner, status);
+    } finally {
+      if (status === 'cached') {
+        this.removingCache = false;
+      }
+    }
+  }
 
   private isCurrentRoute(): boolean {
     const route: SongDetailRouteParam | null = this.route;
@@ -89,6 +134,36 @@ export struct SongDetailPage {
   }
 
   @LocalBuilder
+  private buildOfflineCard() {
+    CardContainer() {
+      Row({ space: 12 }) {
+        Column({ space: 4 }) {
+          Text('离线缓存')
+            .fontSize(14)
+            .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
+          Text(songCacheStatusLabel(this.cacheStatus))
+            .fontSize(13)
+            .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        Button(this.removingCache ? '处理中…' : songCacheActionLabel(this.cacheStatus))
+          .constraintSize({ minHeight: 44 })
+          .padding({ left: 14, right: 14 })
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
+          .backgroundColor(UiTokens.COLOR_PRIMARY_SOFT_BG)
+          .flexShrink(0)
+          .enabled(!this.removingCache)
+          .onClick((): void => { void this.handleCacheAction(); })
+      }
+      .width('100%')
+    }
+  }
+
+  @LocalBuilder
   private buildDetails() {
     CardContainer() {
       Column({ space: 12 }) {
@@ -118,6 +193,7 @@ export struct SongDetailPage {
     if (this.isCurrentRoute()) {
       Column({ space: UiTokens.SECTION_GAP }) {
         this.buildSongHeader()
+        this.buildOfflineCard()
         if (this.detailFields().length > 0) {
           this.buildDetails()
         }

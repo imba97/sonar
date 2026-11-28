@@ -115,9 +115,9 @@ export class EndpointRouter {
     await HttpTransport.probeRest(url, cancelToken);
   }
 
-  static handBackToRemote(reason: SwitchReason): void {
+  static handBackToRemote(reason: SwitchReason, failedLocalUrl?: string): void {
     const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
-    if (auth !== null) {
+    if (auth !== null && (failedLocalUrl === undefined || auth.localServerUrl === failedLocalUrl)) {
       EndpointRouter.switchEndpoint(auth, 'remote', reason);
     }
   }

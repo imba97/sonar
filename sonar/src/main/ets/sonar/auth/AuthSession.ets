@@ -11,6 +11,7 @@ import { PlaybackService } from '../playback/PlaybackService';
 import { PlaybackPipeline } from '../playback/pipeline/PlaybackPipeline';
 import { RecentPlayHistoryStore } from '../settings/RecentPlayHistoryStore';
 import { SubsonicApi } from '../network/api/SubsonicApi';
+import { SubsonicUrlUtil } from '../network/api/SubsonicUrlUtil';
 import { CancelToken } from '../network/transport/CancelToken';
 
 export type AuthPhase = 'booting' | 'anonymous' | 'authenticated';
@@ -72,6 +73,45 @@ export class AuthSession {
 
   static async signOut(): Promise<void> {
     return AuthSession.enqueueTransition(() => AuthSession.clearSession());
+  }
+
+  static updateServerAddresses(current: SavedAuth, remoteAddress: string, localAddress: string,
+    cancelToken: CancelToken): Promise<void> {
+    return AuthSession.enqueueTransition(async (): Promise<void> => {
+      if (cancelToken.isCancelled) {
+        return;
+      }
+      const store: AuthStore = AuthStore.getInstance();
+      if (store.getCredentials() !== current || AuthSession.phase !== 'authenticated') {
+        throw new Error('登录状态已变化，请重新打开服务器设置');
+      }
+      const remoteServerUrl: string = SubsonicUrlUtil.normalizeServerUrl(remoteAddress);
+      const localServerUrl: string | undefined =
+        localAddress.trim().length > 0 ? SubsonicUrlUtil.normalizeServerUrl(localAddress) : undefined;
+      if (remoteServerUrl === current.remoteServerUrl && localServerUrl === current.localServerUrl) {
+        return;
+      }
+      const updated: SavedAuth = {
+        remoteServerUrl, localServerUrl, activeEndpoint: 'remote',
+        username: current.username, salt: current.salt, token: current.token, authMode: current.authMode
+      };
+      if (remoteServerUrl !== current.remoteServerUrl) {
+        await EndpointRouter.validateRemoteReachable(updated, cancelToken);
+      }
+      if (cancelToken.isCancelled) {
+        return;
+      }
+      const saved: SavedAuth = await store.updateServerAddresses(current, updated);
+      if (saved === current) {
+        EndpointRouter.stop();
+        EndpointRouter.start();
+      } else {
+        AuthSession.publishSnapshot('booting');
+        AuthSession.clearAccountMemory();
+        await AuthSession.enterAuthenticated(saved);
+      }
+      AuthSession.publishSnapshot('authenticated', saved);
+    });
   }
 
   static async invalidateIfAuthError(err: Error, isCurrent: () => boolean): Promise<boolean> {

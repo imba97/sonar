@@ -1,4 +1,4 @@
-import { EndpointType, SavedAuth } from '../../auth/AuthStore';
+import { AuthStore, EndpointType, SavedAuth } from '../../auth/AuthStore';
 import { AuthContext } from '../auth/AuthContext';
 import { CancelToken } from '../transport/CancelToken';
 
@@ -20,6 +20,10 @@ export class StreamResource {
 
   getEndpoint(): EndpointType {
     return this.auth.activeEndpoint;
+  }
+
+  getServerUrl(endpoint: EndpointType): string {
+    return AuthStore.resolveEndpointUrl(this.auth, endpoint);
   }
 
   resolveUrl(endpoint: EndpointType): string {

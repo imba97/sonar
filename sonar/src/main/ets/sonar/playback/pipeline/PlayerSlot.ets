@@ -10,6 +10,7 @@ export class PlayerSlot {
   localPath: string | null = null;
   durationHint: number = 0;
   private openedEndpoint: EndpointType | null = null;
+  private openedServerUrl: string = '';
 
   async open(positionMs: number, autoPlay: boolean, allowLocal: boolean = true): Promise<void> {
     const stream: StreamResource | null = this.streamResource;
@@ -19,6 +20,7 @@ export class PlayerSlot {
     this.localPath = allowLocal ? SongCache.resolveLocalPath(stream.songId) : null;
     if (this.localPath !== null) {
       this.openedEndpoint = null;
+      this.openedServerUrl = '';
       await this.sink.openLocalFile((): string => {
         const path: string | null = SongCache.resolveLocalPath(stream.songId);
         if (path === null) {
@@ -33,17 +35,26 @@ export class PlayerSlot {
       }
       const endpoint: EndpointType = stream.getEndpoint();
       this.openedEndpoint = endpoint;
+      this.openedServerUrl = stream.getServerUrl(endpoint);
       await this.sink.openUrl(stream.resolveUrl(endpoint), positionMs, autoPlay);
     }
   }
 
   isOnCurrentEndpoint(): boolean {
-    return this.streamResource?.localOnly === true ||
-      this.localPath !== null || this.openedEndpoint === this.streamResource?.getEndpoint();
+    const stream: StreamResource | null = this.streamResource;
+    if (stream === null || stream.localOnly || this.localPath !== null) {
+      return true;
+    }
+    const endpoint: EndpointType = stream.getEndpoint();
+    return this.openedEndpoint === endpoint && this.openedServerUrl === stream.getServerUrl(endpoint);
   }
 
   isStreamingFrom(endpoint: EndpointType): boolean {
     return this.openedEndpoint === endpoint;
+  }
+
+  getOpenedServerUrl(): string {
+    return this.openedServerUrl;
   }
 
   getDurationMs(): number {
@@ -76,6 +87,7 @@ export class PlayerSlot {
     this.streamResource = null;
     this.localPath = null;
     this.openedEndpoint = null;
+    this.openedServerUrl = '';
     this.durationHint = 0;
   }
 

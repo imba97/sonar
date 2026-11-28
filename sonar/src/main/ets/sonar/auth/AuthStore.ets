@@ -131,6 +131,21 @@ export class AuthStore {
     this.cachedAuth = auth;
   }
 
+  async updateServerAddresses(current: SavedAuth, updated: SavedAuth): Promise<SavedAuth> {
+    if (this.db === null || this.cachedAuth !== current) {
+      throw new Error('登录状态已变化，请重新打开服务器设置');
+    }
+    await this.db.executeSql(
+      'UPDATE credentials SET remote_url = ?, local_url = ? WHERE id = 1',
+      [updated.remoteServerUrl, updated.localServerUrl ?? '']);
+    if (current.remoteServerUrl === updated.remoteServerUrl) {
+      current.localServerUrl = updated.localServerUrl;
+      return current;
+    }
+    this.cachedAuth = updated;
+    return updated;
+  }
+
   async getRememberedLoginInfo(): Promise<RememberedLoginInfo> {
     try {
       await this.ensureReady();

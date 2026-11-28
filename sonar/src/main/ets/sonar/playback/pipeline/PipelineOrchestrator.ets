@@ -232,7 +232,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
       return;
     }
     if (this.active.isStreamingFrom('local')) {
-      EndpointRouter.handBackToRemote('stream_fallback');
+      EndpointRouter.handBackToRemote('stream_fallback', this.active.getOpenedServerUrl());
       void this.onNetworkPathChanged();
       return;
     }

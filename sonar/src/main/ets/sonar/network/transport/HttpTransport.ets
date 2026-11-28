@@ -42,6 +42,7 @@ export class HttpTransport {
     execute: (url: string, skipConnectionRetry: boolean) => Promise<T>): Promise<T> {
     const store: AuthStore = AuthStore.getInstance();
     const auth = store.getCredentials();
+    const localUrl: string | undefined = auth?.localServerUrl;
     const preferred: EndpointType = EndpointRouter.getActiveEndpoint();
     const mayFallback: boolean = preferred === 'local' && !req.disableFallback;
     try {
@@ -58,7 +59,7 @@ export class HttpTransport {
       }
       Logger.warn('HttpTransport', `local request failed, fallback remote: ${apiErr.message}`);
       if (switchEndpoint) {
-        EndpointRouter.handBackToRemote('request_fallback');
+        EndpointRouter.handBackToRemote('request_fallback', localUrl);
       }
       throwIfHttpCancelled(req.cancelToken);
       if (auth !== store.getCredentials()) {

@@ -1,45 +1,170 @@
-import { SonicApiEntryModule } from '../../view/SonicApiEntryModule';
-import { CardContainer } from '../layout/CardContainer';
+import { AuthPhase } from '../../auth/AuthSession';
+import { ToastUtil } from '../../common/ToastUtil';
 import { UiTokens } from '../../ui/tokens/UiTokens';
+import { ServerSettingsViewModel } from '../../viewmodel/ServerSettingsViewModel';
+import { PrimaryButton } from '../buttons/PrimaryButton';
+import { CardContainer } from '../layout/CardContainer';
 
 @Component
 export struct ServerSettingsContent {
-  @StorageLink('isLoggedIn') isLoggedIn: boolean = false;
-  @StorageLink('loggedInServer') loggedInServer: string = '';
-  @StorageLink('loggedInEndpoint') loggedInEndpoint: string = 'remote';
-  @StorageLink('networkType') networkType: string = 'none';
+  @Consume('appPathStack') private appPathStack: NavPathStack;
+  @StorageProp('authPhase') @Watch('onAuthChanged') private authPhase: AuthPhase = 'booting';
+  @StorageProp('loggedInEndpoint') private endpoint: string = 'remote';
+  @StorageProp('networkType') private networkType: string = 'none';
+  @State private vm: ServerSettingsViewModel = new ServerSettingsViewModel();
 
-  private describeNetworkType(): string {
-    switch (this.networkType) {
-      case 'wifi':
-        return 'WIFI';
-      case 'cellular':
-        return '蜂窝移动网络';
-      case 'none':
-        return '无网络';
-      default:
-        return '其他网络';
+  aboutToAppear(): void {
+    this.vm.refresh();
+  }
+
+  aboutToDisappear(): void {
+    this.vm.cancelPendingSave();
+  }
+
+  private onAuthChanged(): void {
+    if (!this.vm.saving && !this.vm.signingOut) {
+      this.vm.refresh();
+    }
+  }
+
+  private connectionStatus(): string {
+    if (this.authPhase === 'booting') {
+      return '正在读取配置…';
+    }
+    if (this.authPhase === 'anonymous') {
+      return '未登录';
+    }
+    if (this.networkType === 'none') {
+      return '已登录 · 当前无网络';
+    }
+    return this.endpoint === 'local' ? '已登录 · 本地线路' : '已登录 · 远程线路';
+  }
+
+  private async save(): Promise<void> {
+    if (await this.vm.save()) {
+      ToastUtil.show(this, '服务器配置已保存');
     }
   }
 
   @LocalBuilder
-  buildConnectionStatusCard() {
+  private buildStatusCard() {
+    CardContainer() {
+      Column({ space: 6 }) {
+        Text('连接状态')
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
+        Text(this.connectionStatus())
+          .fontSize(14)
+          .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+    }
+  }
+
+  @LocalBuilder
+  private buildAddress(local: boolean) {
     Column({ space: 8 }) {
-      Text('连接状态')
-        .fontSize(15)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
-      Text(this.isLoggedIn ? '已登录服务器' : '未登录')
+      Text(local ? '本地地址（可选）' : '远程地址')
         .fontSize(13)
         .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
-      if (this.isLoggedIn) {
-        Text(`${this.loggedInServer} · ${this.loggedInEndpoint === 'local' ? '本地' : '远程'}`)
-          .fontSize(12)
-          .fontColor(UiTokens.COLOR_TEXT_TERTIARY)
+      if (this.vm.editing) {
+        TextInput({
+          text: local ? this.vm.localAddress : this.vm.remoteAddress,
+          placeholder: local ? 'http://192.168.1.10:4533' : 'https://example.com'
+        })
+          .width('100%')
+          .height(46)
+          .borderRadius(12)
+          .backgroundColor(UiTokens.COLOR_INPUT_BG)
+          .padding({ left: 12, right: 12 })
+          .fontSize(16)
+          .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
+          .placeholderColor(UiTokens.COLOR_TEXT_TERTIARY)
+          .enabled(!this.vm.saving)
+          .onChange((value: string): void => {
+            if (local) {
+              this.vm.localAddress = value;
+            } else {
+              this.vm.remoteAddress = value;
+            }
+          })
+      } else {
+        Text(local ? (this.vm.localAddress || '未填写') : this.vm.remoteAddress)
+          .fontSize(16)
+          .fontColor(local && this.vm.localAddress.length === 0 ? UiTokens.COLOR_TEXT_TERTIARY :
+            UiTokens.COLOR_TEXT_PRIMARY)
+          .wordBreak(WordBreak.BREAK_ALL)
       }
-      Text(`当前网络：${this.describeNetworkType()}`)
-        .fontSize(12)
-        .fontColor(UiTokens.COLOR_TEXT_TERTIARY)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  @LocalBuilder
+  private buildForm() {
+    Column({ space: 20 }) {
+      Row({ space: 12 }) {
+        Column({ space: 8 }) {
+          Text('账号')
+            .fontSize(13)
+            .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
+          Text(this.vm.username)
+            .fontSize(16)
+            .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
+            .wordBreak(WordBreak.BREAK_ALL)
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        if (!this.vm.editing) {
+          Button('编辑', { type: ButtonType.Normal })
+            .height(40)
+            .fontSize(14)
+            .fontColor(UiTokens.COLOR_PRIMARY)
+            .backgroundColor(Color.Transparent)
+            .enabled(!this.vm.signingOut)
+            .onClick((): void => this.vm.beginEditing())
+        }
+      }
+      .width('100%')
+
+      this.buildAddress(false)
+      this.buildAddress(true)
+
+      if (this.vm.editing) {
+        Row({ space: 12 }) {
+          Button('取消', { type: ButtonType.Normal })
+            .height(48)
+            .padding({ left: 20, right: 20 })
+            .borderRadius(UiTokens.RADIUS_BUTTON)
+            .fontSize(15)
+            .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
+            .backgroundColor(UiTokens.COLOR_INPUT_BG)
+            .enabled(!this.vm.saving)
+            .onClick((): void => this.vm.refresh())
+          Column() {
+            PrimaryButton({
+              text: '保存',
+              loading: this.vm.saving,
+              isEnabled: this.vm.remoteAddress.trim().length > 0,
+              onPressed: (): void => { void this.save(); }
+            })
+          }
+          .layoutWeight(1)
+        }
+        .width('100%')
+      } else {
+        Divider().color(UiTokens.COLOR_CARD_BORDER)
+        Button(this.vm.signingOut ? '正在退出…' : '退出登录', { type: ButtonType.Normal })
+          .width('100%')
+          .height(44)
+          .fontSize(15)
+          .fontColor(UiTokens.COLOR_DANGER)
+          .backgroundColor(Color.Transparent)
+          .enabled(!this.vm.signingOut)
+          .onClick((): void => { void this.vm.signOut(); })
+      }
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
@@ -47,12 +172,22 @@ export struct ServerSettingsContent {
 
   build() {
     Column({ space: UiTokens.SECTION_GAP }) {
-      SonicApiEntryModule()
-
-      CardContainer() {
-        this.buildConnectionStatusCard()
+      this.buildStatusCard()
+      if (this.authPhase === 'authenticated' || this.vm.saving) {
+        this.buildForm()
+      } else if (this.authPhase === 'anonymous') {
+        PrimaryButton({
+          text: '登录服务器',
+          onPressed: (): void => this.appPathStack.pushPathByName('LoginPage', null)
+        })
+      }
+      if (this.vm.errorMessage.length > 0) {
+        Text(this.vm.errorMessage)
+          .fontSize(13)
+          .fontColor(UiTokens.COLOR_ERROR)
       }
     }
     .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 }

@@ -1,11 +1,9 @@
+import { RememberedLoginInfo } from '../auth/AuthStore';
+
 export const SONAR_CONFIG_VERSION: number = 2;
 
-export interface SonarConfigPayload {
+export interface SonarConfigPayload extends RememberedLoginInfo {
   v: number;
-  remoteServerUrl: string;
-  localServerUrl: string;
-  username: string;
-  password: string;
 }
 
 export interface SonarConfigEnvelope {

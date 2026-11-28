@@ -3,7 +3,7 @@ import { SubsonicApi } from '../network/api/SubsonicApi';
 import { SubsonicUrlUtil } from '../network/api/SubsonicUrlUtil';
 import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { CancelToken } from '../network/transport/CancelToken';
-import { AuthStore, SavedAuth } from '../auth/AuthStore';
+import { AuthStore, RememberedLoginInfo, SavedAuth } from '../auth/AuthStore';
 import { AuthSession } from '../auth/AuthSession';
 import { ConfigCodecError, SonarConfigCodec } from '../settings/SonarConfigCodec';
 
@@ -19,11 +19,39 @@ export class LoginViewModel {
   importPassword: string = '';
   phase: LoginPhase = 'idle';
   errorMessage: string = '';
+  private importedInputs: RememberedLoginInfo | null = null;
   private rememberedLoaded: boolean = false;
   private activeAttempt: CancelToken | null = null;
 
   get isLoading(): boolean {
     return this.phase !== 'idle';
+  }
+
+  get canEditImportedInputs(): boolean {
+    return this.importedInputs !== null && !this.isLoading;
+  }
+
+  updateImportDraft(base64: string, password: string): void {
+    if (this.isLoading || (base64 === this.importBase64 && password === this.importPassword)) {
+      return;
+    }
+    this.importBase64 = base64;
+    this.importPassword = password;
+    this.importedInputs = null;
+    this.errorMessage = '';
+  }
+
+  applyImportedInputs(): boolean {
+    const inputs: RememberedLoginInfo | null = this.importedInputs;
+    if (inputs === null || this.isLoading) {
+      return false;
+    }
+    this.serverUrl = inputs.remoteServerUrl;
+    this.localServerUrl = inputs.localServerUrl;
+    this.username = inputs.username;
+    this.password = inputs.password;
+    this.importedInputs = null;
+    return true;
   }
 
   cancelAttempt(): void {
@@ -76,14 +104,19 @@ export class LoginViewModel {
   }
 
   submit(onSuccess: () => void): Promise<void> {
-    return this.runAttempt((attempt: CancelToken): Promise<void> => this.validateAndSignIn(attempt, onSuccess));
+    const inputs: RememberedLoginInfo = {
+      remoteServerUrl: this.serverUrl, localServerUrl: this.localServerUrl,
+      username: this.username, password: this.password
+    };
+    return this.runAttempt((attempt: CancelToken): Promise<void> => this.validateAndSignIn(inputs, attempt, onSuccess));
   }
 
-  private async validateAndSignIn(attempt: CancelToken, onSuccess: () => void): Promise<void> {
-    const serverUrlInput: string = this.serverUrl.trim();
-    const localServerUrlInput: string = this.localServerUrl.trim();
-    const username: string = this.username.trim();
-    const password: string = this.password;
+  private async validateAndSignIn(inputs: RememberedLoginInfo, attempt: CancelToken,
+    onSuccess: () => void): Promise<void> {
+    const serverUrlInput: string = inputs.remoteServerUrl.trim();
+    const localServerUrlInput: string = inputs.localServerUrl.trim();
+    const username: string = inputs.username.trim();
+    const password: string = inputs.password;
 
     if (serverUrlInput.length === 0) {
       this.errorMessage = '请输入服务器地址';
@@ -116,18 +149,15 @@ export class LoginViewModel {
     }
   }
 
-  importAndLogin(onDecoded: () => void, onSuccess: () => void): Promise<void> {
+  importAndLogin(onSuccess: () => void): Promise<void> {
     return this.runAttempt(async (attempt: CancelToken): Promise<void> => {
+      this.importedInputs = null;
       const payload = await SonarConfigCodec.importConfig(this.importBase64, this.importPassword);
       if (attempt.isCancelled) {
         return;
       }
-      this.serverUrl = payload.remoteServerUrl;
-      this.localServerUrl = payload.localServerUrl;
-      this.username = payload.username;
-      this.password = payload.password;
-      onDecoded();
-      await this.validateAndSignIn(attempt, onSuccess);
+      this.importedInputs = payload;
+      await this.validateAndSignIn(payload, attempt, onSuccess);
     });
   }
 

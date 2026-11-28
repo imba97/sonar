@@ -129,7 +129,7 @@ export struct LoginPage {
       placeholder: 'Base64 配置内容',
       areaHeight: 120,
       onValueChange: (v: string) => {
-        this.vm.importBase64 = v;
+        this.vm.updateImportDraft(v, this.vm.importPassword);
       }
     })
       .margin({ bottom: 10 })
@@ -140,7 +140,7 @@ export struct LoginPage {
       placeholder: '输入配置密码',
       isPassword: true,
       onValueChange: (v: string) => {
-        this.vm.importPassword = v;
+        this.vm.updateImportDraft(this.vm.importBase64, v);
       }
     })
       .margin({ bottom: 18 })
@@ -151,10 +151,7 @@ export struct LoginPage {
       isEnabled: this.vm.importBase64.trim().length > 0 && this.vm.importPassword.trim().length > 0 &&
         !this.vm.isLoading,
       onPressed: () => {
-        void this.vm.importAndLogin(
-          () => { this.loginTabIndex = 0; },
-          () => this.finishLogin()
-        );
+        void this.vm.importAndLogin(() => this.finishLogin());
       }
     })
   }
@@ -194,6 +191,18 @@ export struct LoginPage {
         .fontColor(UiTokens.COLOR_ERROR)
         .margin({ top: 14 })
         .alignSelf(ItemAlign.Start)
+    }
+
+    if (this.loginTabIndex === 1 && this.vm.canEditImportedInputs) {
+      SecondaryButton({
+        text: '编辑导入的服务器',
+        onPressed: (): void => {
+          if (this.vm.applyImportedInputs()) {
+            this.selectLoginTab(0);
+          }
+        }
+      })
+        .margin({ top: 10 })
     }
   }
 

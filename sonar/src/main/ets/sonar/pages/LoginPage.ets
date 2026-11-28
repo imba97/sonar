@@ -3,6 +3,7 @@ import { LoginViewModel } from '../viewmodel/LoginViewModel';
 import { AppTextInput } from '../components/forms/AppTextInput';
 import { AppTextArea } from '../components/forms/AppTextArea';
 import { LoginModeSegment } from '../components/forms/LoginModeSegment';
+import { ServerAddressFields } from '../components/forms/ServerAddressFields';
 import { AppButton } from '../components/buttons/AppButton';
 import { CardContainer } from '../components/layout/CardContainer';
 import { SonarPageLayout } from '../components/layout/SonarPageLayout';
@@ -65,23 +66,10 @@ export struct LoginPage {
 
   @LocalBuilder
   serverTabContent() {
-    AppTextInput({
-      text: this.vm.serverUrl,
+    ServerAddressFields({
+      addresses: this.vm.serverUrls,
       isEnabled: !this.vm.isLoading,
-      placeholder: '服务器地址 (例: https://navidrome.example.com)',
-      onValueChange: (v: string) => {
-        this.vm.serverUrl = v;
-      }
-    })
-      .margin({ bottom: 10 })
-
-    AppTextInput({
-      text: this.vm.localServerUrl,
-      isEnabled: !this.vm.isLoading,
-      placeholder: '本地 URL (可选，例: http://192.168.1.10:4533)',
-      onValueChange: (v: string) => {
-        this.vm.localServerUrl = v;
-      }
+      onAddressesChange: (urls: string[]): void => { this.vm.serverUrls = urls; }
     })
       .margin({ bottom: 10 })
 
@@ -217,7 +205,7 @@ export struct LoginPage {
       }
     }
     .width('100%')
-    .height(LOGIN_FORM_BODY_MIN_HEIGHT)
+    .constraintSize({ minHeight: LOGIN_FORM_BODY_MIN_HEIGHT })
     .alignItems(HorizontalAlign.Start)
     .justifyContent(FlexAlign.Start)
 

@@ -1,6 +1,6 @@
 import { SubsonicApiError } from '../api/SubsonicTypes';
 import { SubsonicApi } from '../network/api/SubsonicApi';
-import { SubsonicUrlUtil } from '../network/api/SubsonicUrlUtil';
+import { sameServerAddresses } from '../network/api/ServerAddresses';
 import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { CancelToken } from '../network/transport/CancelToken';
 import { AuthStore, RememberedLoginInfo, SavedAuth } from '../auth/AuthStore';
@@ -11,8 +11,7 @@ type LoginPhase = 'idle' | 'validating' | 'saving';
 
 @Observed
 export class LoginViewModel {
-  serverUrl: string = '';
-  localServerUrl: string = '';
+  serverUrls: string[] = [''];
   username: string = '';
   password: string = '';
   rememberPassword: boolean = false;
@@ -39,8 +38,8 @@ export class LoginViewModel {
 
   private currentScannedAuth(): SavedAuth | null {
     const auth: SavedAuth | null = this.scannedAuth;
-    if (auth !== null && this.password.length === 0 && this.serverUrl === auth.remoteServerUrl &&
-      this.localServerUrl === (auth.localServerUrl ?? '') && this.username === auth.username) {
+    if (auth !== null && this.password.length === 0 && sameServerAddresses(this.serverUrls, auth.serverUrls) &&
+      this.username === auth.username) {
       return auth;
     }
     return null;
@@ -52,8 +51,7 @@ export class LoginViewModel {
     }
     this.importedInputs = null;
     this.scannedAuth = auth;
-    this.serverUrl = auth.remoteServerUrl;
-    this.localServerUrl = auth.localServerUrl ?? '';
+    this.serverUrls = auth.serverUrls.slice();
     this.username = auth.username;
     this.password = '';
     this.errorMessage = '';
@@ -76,8 +74,7 @@ export class LoginViewModel {
       return false;
     }
     this.scannedAuth = null;
-    this.serverUrl = inputs.remoteServerUrl;
-    this.localServerUrl = inputs.localServerUrl;
+    this.serverUrls = inputs.serverUrls.slice();
     this.username = inputs.username;
     this.password = inputs.password;
     this.importedInputs = null;
@@ -119,11 +116,8 @@ export class LoginViewModel {
     if (this.isLoading || this.scannedAuth !== null) {
       return;
     }
-    if (this.serverUrl.length === 0) {
-      this.serverUrl = info.remoteServerUrl;
-    }
-    if (this.localServerUrl.length === 0) {
-      this.localServerUrl = info.localServerUrl;
+    if (this.serverUrls.length === 1 && this.serverUrls[0].length === 0 && info.serverUrls.length > 0) {
+      this.serverUrls = info.serverUrls;
     }
     if (this.username.length === 0) {
       this.username = info.username;
@@ -137,7 +131,7 @@ export class LoginViewModel {
         this.signInWithAuth(scannedAuth, '', attempt, onSuccess));
     }
     const inputs: RememberedLoginInfo = {
-      remoteServerUrl: this.serverUrl, localServerUrl: this.localServerUrl,
+      serverUrls: this.serverUrls.slice(),
       username: this.username, password: this.password
     };
     return this.runAttempt((attempt: CancelToken): Promise<void> => this.validateAndSignIn(inputs, attempt, onSuccess));
@@ -145,12 +139,10 @@ export class LoginViewModel {
 
   private async validateAndSignIn(inputs: RememberedLoginInfo, attempt: CancelToken,
     onSuccess: () => void): Promise<void> {
-    const serverUrlInput: string = inputs.remoteServerUrl.trim();
-    const localServerUrlInput: string = inputs.localServerUrl.trim();
     const username: string = inputs.username.trim();
     const password: string = inputs.password;
 
-    if (serverUrlInput.length === 0) {
+    if (!inputs.serverUrls.some((url: string): boolean => url.trim().length > 0)) {
       this.errorMessage = '请输入服务器地址';
       return;
     }
@@ -163,10 +155,7 @@ export class LoginViewModel {
       return;
     }
 
-    const serverUrl: string = SubsonicUrlUtil.normalizeServerUrl(serverUrlInput);
-    const localServerUrl: string | undefined = localServerUrlInput.length > 0 ?
-      SubsonicUrlUtil.normalizeServerUrl(localServerUrlInput) : undefined;
-    const loginAuth: SavedAuth = await SubsonicApi.buildLoginAuth(serverUrl, localServerUrl, username, password);
+    const loginAuth: SavedAuth = await SubsonicApi.buildLoginAuth(inputs.serverUrls, username, password);
     await this.signInWithAuth(loginAuth, password, attempt, onSuccess);
   }
 
@@ -175,11 +164,12 @@ export class LoginViewModel {
     if (attempt.isCancelled) {
       return;
     }
-    await EndpointRouter.validateRemoteReachable(auth, attempt);
+    const endpoint: string = await EndpointRouter.findReachable(auth, attempt);
     if (attempt.isCancelled) {
       return;
     }
     this.phase = 'saving';
+    auth.activeEndpoint = endpoint;
     await AuthSession.signIn(auth, this.rememberPassword ? password : '', attempt);
     if (!attempt.isCancelled) {
       onSuccess();

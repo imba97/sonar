@@ -1,6 +1,6 @@
 import { util } from '@kit.ArkTS';
 import { image } from '@kit.ImageKit';
-import { EndpointType, SavedAuth } from '../auth/AuthStore';
+import { SavedAuth } from '../auth/AuthStore';
 import { AuthContext } from '../network/auth/AuthContext';
 import { CancelToken } from '../network/transport/CancelToken';
 import { HttpTransport } from '../network/transport/HttpTransport';
@@ -9,7 +9,8 @@ const COVER_REQUEST_SIZE: number = 480;
 
 export function downloadCoverImage(id: string, auth: SavedAuth, token: CancelToken): Promise<ArrayBuffer> {
   return HttpTransport.requestBufferWithFallback({
-    buildUrl: (endpoint: EndpointType): string =>
+    auth,
+    buildUrl: (endpoint: string): string =>
       AuthContext.buildMediaUrl('getCoverArt', ['id', id, 'size', String(COVER_REQUEST_SIZE)], auth, endpoint),
     profile: 'binarySmall',
     cancelToken: token

@@ -36,7 +36,6 @@ export default class SonarAbility extends UIAbility {
     AuthStore.getInstance().init(this.context).catch((err: Error) => {
       hilog.error(DOMAIN, 'testTag', 'AuthStore init failed: %{public}s', err.message);
     });
-    void EndpointRouter.init(this.context);
   }
 
   async onDestroy(): Promise<void> {

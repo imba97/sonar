@@ -1,14 +1,14 @@
 import { util } from '@kit.ArkTS';
 import { rcp } from '@kit.RemoteCommunicationKit';
-import { AuthStore, EndpointType } from '../../auth/AuthStore';
+import { AuthStore } from '../../auth/AuthStore';
 import { SubsonicApiError } from '../../api/SubsonicTypes';
 import { Logger } from '../../common/Logger';
 import { SubsonicResponseParser } from '../api/SubsonicResponseParser';
 import { EndpointRouter } from '../routing/EndpointRouter';
 import { CancelToken } from './CancelToken';
 import { getHttpProfileConfig, HttpProfile } from './HttpProfiles';
-import { httpApiError, isHttpConnectionFailure, retryHttpRequest, throwIfHttpCancelled } from './HttpRequestRetry';
-import { FallbackRequest, RoutedResponse } from './HttpTypes';
+import { canRetryViaAnotherEndpoint, httpApiError, retryHttpRequest, throwIfHttpCancelled } from './HttpRequestRetry';
+import { FallbackRequest } from './HttpTypes';
 import { streamHttp } from './HttpStreamTransport';
 
 const MAX_JSON_BYTES: number = 5 * 1024 * 1024;
@@ -24,56 +24,58 @@ export class HttpTransport {
     return await HttpTransport.executeBufferRequest(url, profile, cancelToken);
   }
 
-  static async probeRest(url: string, cancelToken?: CancelToken, endpoint: EndpointType = 'remote'): Promise<void> {
-    const text: string = await HttpTransport.executeTextRequest(url, endpoint === 'local' ? 'lanRead' : 'probe',
-      cancelToken);
+  static async probeRest(url: string, cancelToken?: CancelToken): Promise<void> {
+    const text: string = await HttpTransport.executeTextRequest(url, 'probe', cancelToken);
     if (SubsonicResponseParser.parseEnvelope(text).status !== 'ok') {
       throw new SubsonicApiError(-1, 'Invalid Subsonic ping response');
     }
   }
 
-  static async requestWithFallback(req: FallbackRequest): Promise<RoutedResponse<string>> {
-    return await HttpTransport.withFallback<string>(req, true,
-      (url: string, profile: HttpProfile) => HttpTransport.executeTextRequest(url, profile, req.cancelToken));
+  static async requestWithFallback<T>(req: FallbackRequest, parse: (text: string) => Promise<T>): Promise<T> {
+    return await HttpTransport.withFallback<T>(req, async (url: string, profile: HttpProfile): Promise<T> =>
+      parse(await HttpTransport.executeTextRequest(url, profile, req.cancelToken)));
   }
 
   static async requestBufferWithFallback(req: FallbackRequest): Promise<ArrayBuffer> {
-    const response: RoutedResponse<ArrayBuffer> = await HttpTransport.withFallback<ArrayBuffer>(req, false,
+    return await HttpTransport.withFallback<ArrayBuffer>(req,
       (url: string, profile: HttpProfile) => HttpTransport.executeBufferRequest(url, profile, req.cancelToken));
-    return response.value;
   }
 
-  private static async withFallback<T>(req: FallbackRequest, switchEndpoint: boolean,
-    execute: (url: string, profile: HttpProfile) => Promise<T>): Promise<RoutedResponse<T>> {
+  private static async withFallback<T>(req: FallbackRequest,
+    execute: (url: string, profile: HttpProfile) => Promise<T>): Promise<T> {
     const store: AuthStore = AuthStore.getInstance();
-    const auth = store.getCredentials();
-    const localUrl: string | undefined = auth?.localServerUrl;
-    const preferred: EndpointType = EndpointRouter.getActiveEndpoint();
-    const mayFallback: boolean = preferred === 'local' && !req.disableFallback && store.hasLocalServerUrl();
-    try {
+    const endpoints: string[] = EndpointRouter.rankedAddresses(req.auth);
+    const profile: HttpProfile = endpoints.length > 1 && !req.nonIdempotent ? 'routeRead' : req.profile;
+    let routeError: SubsonicApiError | undefined;
+    let authError: SubsonicApiError | undefined;
+    for (const endpoint of endpoints) {
       throwIfHttpCancelled(req.cancelToken);
-      const value: T = await execute(req.buildUrl(preferred), mayFallback ? 'lanRead' : req.profile);
-      return { value, endpoint: preferred };
-    } catch (err) {
-      throwIfHttpCancelled(req.cancelToken);
-      const apiErr: SubsonicApiError = httpApiError(err as Object);
-      const canFallback: boolean = mayFallback && auth === store.getCredentials() &&
-        store.hasLocalServerUrl() &&
-        SubsonicResponseParser.shouldFallbackFromLocal(apiErr);
-      if (!canFallback) {
-        throw apiErr;
+      if (req.auth !== store.getCredentials()) {
+        throw new SubsonicApiError(0, 'Server account changed');
       }
-      Logger.warn('HttpTransport', `local request failed, fallback remote: ${apiErr.message}`);
-      if (switchEndpoint || isHttpConnectionFailure(apiErr)) {
-        EndpointRouter.handBackToRemote('request_fallback', localUrl);
+      if (!req.auth.serverUrls.includes(endpoint)) {
+        continue;
       }
-      throwIfHttpCancelled(req.cancelToken);
-      if (auth !== store.getCredentials()) {
-        throw apiErr;
+      try {
+        const value: T = await execute(req.buildUrl(endpoint), profile);
+        throwIfHttpCancelled(req.cancelToken);
+        EndpointRouter.recordSuccess(req.auth, endpoint);
+        return value;
+      } catch (err) {
+        throwIfHttpCancelled(req.cancelToken);
+        const apiErr: SubsonicApiError = httpApiError(err as Object);
+        if (!canRetryViaAnotherEndpoint(apiErr, req.nonIdempotent === true)) {
+          throw apiErr;
+        }
+        if (SubsonicResponseParser.isAuthError(apiErr)) {
+          authError = apiErr;
+        } else {
+          routeError = apiErr;
+        }
+        EndpointRouter.recordFailure(req.auth, endpoint, 'request_failure');
       }
-      const value: T = await execute(req.buildUrl('remote'), req.profile);
-      return { value, endpoint: 'remote' };
     }
+    throw routeError ?? authError ?? new SubsonicApiError(0, 'No server address available');
   }
 
   private static async executeTextRequest(url: string, profile: HttpProfile,

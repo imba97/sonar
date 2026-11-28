@@ -10,7 +10,14 @@ const RCP_DNS_FAILURE: number = 1007900006;
 const RCP_CONNECT_FAILURE: number = 1007900007;
 const RCP_TIMEOUT: number = 1007900028;
 
-class HttpConnectionFailure extends SubsonicApiError {}
+class HttpConnectionFailure extends SubsonicApiError {
+  readonly confirmed: boolean;
+
+  constructor(code: number, message: string, confirmed: boolean) {
+    super(code, message);
+    this.confirmed = confirmed;
+  }
+}
 
 export function httpApiError(err: Object, preserveNativeCode: boolean = false, timing?: rcp.TimeInfo): SubsonicApiError {
   if (err instanceof SubsonicApiError) {
@@ -21,8 +28,9 @@ export function httpApiError(err: Object, preserveNativeCode: boolean = false, t
   const preConnectTimeout: boolean = native.code === RCP_TIMEOUT && timing !== undefined && timing.totalTimeMs > 0 &&
     timing.connectTimeMs === 0 && timing.tlsHandshakeTimeMs === 0 && timing.preTransferTimeMs === 0 &&
     timing.startTransferTimeMs === 0 && timing.redirectTimeMs === 0;
-  if (native.code === RCP_DNS_FAILURE || native.code === RCP_CONNECT_FAILURE || preConnectTimeout) {
-    return new HttpConnectionFailure(code, native.message);
+  const confirmed: boolean = native.code === RCP_DNS_FAILURE || native.code === RCP_CONNECT_FAILURE;
+  if (confirmed || preConnectTimeout) {
+    return new HttpConnectionFailure(code, native.message, confirmed);
   }
   return new SubsonicApiError(code, native.message);
 }
@@ -35,6 +43,14 @@ export function throwIfHttpCancelled(token?: CancelToken): void {
 
 export function isHttpConnectionFailure(err: SubsonicApiError): boolean {
   return err instanceof HttpConnectionFailure;
+}
+
+export function canRetryViaAnotherEndpoint(err: SubsonicApiError, write: boolean): boolean {
+  if (write) {
+    return err instanceof HttpConnectionFailure && err.confirmed;
+  }
+  return SubsonicResponseParser.isRetryableError(err) || SubsonicResponseParser.isAuthError(err) ||
+    err.code === -1 || err.code === 401 || err.code === 403 || err.code === 404;
 }
 
 export async function retryHttpRequest<T>(profile: HttpProfile, token: CancelToken | undefined,

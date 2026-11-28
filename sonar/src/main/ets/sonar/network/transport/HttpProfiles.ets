@@ -1,4 +1,4 @@
-export type HttpProfile = 'json' | 'probe' | 'lanRead' | 'binarySmall' | 'binaryStream' | 'submit';
+export type HttpProfile = 'json' | 'probe' | 'routeRead' | 'binarySmall' | 'binaryStream' | 'submit';
 
 export interface HttpProfileConfig {
   connectTimeoutMs: number;
@@ -18,9 +18,9 @@ const PROBE_PROFILE: HttpProfileConfig = {
   maxAttemptsOnSameEndpoint: 1
 };
 
-const LAN_READ_PROFILE: HttpProfileConfig = {
-  connectTimeoutMs: 1500,
-  readTimeoutMs: 3000,
+const ROUTE_READ_PROFILE: HttpProfileConfig = {
+  connectTimeoutMs: 3000,
+  readTimeoutMs: 5000,
   maxAttemptsOnSameEndpoint: 1
 };
 
@@ -52,8 +52,8 @@ export function getHttpProfileConfig(profile: HttpProfile): HttpProfileConfig {
   if (profile === 'probe') {
     return PROBE_PROFILE;
   }
-  if (profile === 'lanRead') {
-    return LAN_READ_PROFILE;
+  if (profile === 'routeRead') {
+    return ROUTE_READ_PROFILE;
   }
   if (profile === 'binarySmall') {
     return BINARY_SMALL_PROFILE;

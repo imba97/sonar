@@ -1,6 +1,6 @@
 import { RememberedLoginInfo } from '../auth/AuthStore';
 
-export const SONAR_CONFIG_VERSION: number = 2;
+export const SONAR_CONFIG_VERSION: number = 3;
 
 export interface SonarConfigPayload extends RememberedLoginInfo {
   v: number;

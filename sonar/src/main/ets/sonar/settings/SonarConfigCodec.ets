@@ -1,6 +1,7 @@
 import { util } from '@kit.ArkTS';
 import { RememberedLoginInfo } from '../auth/AuthStore';
 import { ConfigCryptoUtil, ConfigEncryptedBlob } from '../crypto/ConfigCryptoUtil';
+import { normalizeServerAddresses } from '../network/api/ServerAddresses';
 import {
   SONAR_CONFIG_VERSION,
   SonarConfigEnvelope,
@@ -25,12 +26,11 @@ export class SonarConfigCodec {
     SonarConfigCodec.requirePassword(password);
     const payload: SonarConfigPayload = {
       v: SONAR_CONFIG_VERSION,
-      remoteServerUrl: info.remoteServerUrl,
-      localServerUrl: info.localServerUrl,
+      serverUrls: normalizeServerAddresses(info.serverUrls),
       username: info.username,
       password: info.password
     };
-    SonarConfigCodec.validatePayload(payload);
+    SonarConfigCodec.validateAccount(payload);
     const plainJson = JSON.stringify(payload);
     const plainBytes = ConfigCryptoUtil.utf8ToBytes(plainJson);
     let encrypted: ConfigEncryptedBlob;
@@ -104,25 +104,25 @@ export class SonarConfigCodec {
     } catch (_err) {
       throw new ConfigCodecError('解密后配置格式损坏');
     }
-    SonarConfigCodec.validatePayload(payload);
-    return payload;
-  }
-
-  private static validatePayload(payload: SonarConfigPayload): void {
-    if (payload === null || payload.v !== SONAR_CONFIG_VERSION) {
+    if (payload === null || payload.v !== envelope.v) {
       throw new ConfigCodecError('不支持的配置版本');
     }
-    if (typeof payload.remoteServerUrl !== 'string' || payload.remoteServerUrl.trim().length === 0) {
-      throw new ConfigCodecError('缺少服务器地址');
+    SonarConfigCodec.validateAccount(payload);
+    if (!Array.isArray(payload.serverUrls)) {
+      throw new ConfigCodecError('服务器地址格式错误');
     }
+    return {
+      v: payload.v, serverUrls: normalizeServerAddresses(payload.serverUrls),
+      username: payload.username, password: payload.password
+    };
+  }
+
+  private static validateAccount(payload: SonarConfigPayload): void {
     if (typeof payload.username !== 'string' || payload.username.trim().length === 0) {
       throw new ConfigCodecError('缺少用户名');
     }
     if (typeof payload.password !== 'string' || payload.password.length === 0) {
       throw new ConfigCodecError('缺少密码');
-    }
-    if (typeof payload.localServerUrl !== 'string') {
-      throw new ConfigCodecError('本地服务器地址格式错误');
     }
   }
 }

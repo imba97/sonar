@@ -1,5 +1,4 @@
 import { connection } from '@kit.NetworkKit';
-import { wifiManager } from '@kit.ConnectivityKit';
 import { Logger } from './Logger';
 
 export type NetworkType = 'wifi' | 'cellular' | 'none' | 'other';
@@ -14,42 +13,7 @@ interface NetworkDetails {
   capabilities: connection.NetCapabilities;
 }
 
-/**
- * 网络状态检测工具。
- * 用于「非 WIFI 直接走远程、跳过本地探测」的门控，
- * 同时为后续缓存 / 听歌自动下载的流量提示预留接口。
- */
 export class NetworkStatus {
-  private static cachedWifiSsid: string = '';
-  private static wifiNetworkId: number = -1;
-  private static wifiRequest: number = 0;
-
-  static refreshCachedWifiSsid(): void {
-    const network: DefaultNetwork = NetworkStatus.getDefaultNetwork();
-    const request: number = ++NetworkStatus.wifiRequest;
-    if (network.type !== 'wifi' || network.id !== NetworkStatus.wifiNetworkId) {
-      NetworkStatus.cachedWifiSsid = '';
-      NetworkStatus.wifiNetworkId = network.type === 'wifi' ? network.id : -1;
-    }
-    if (network.type !== 'wifi') {
-      return;
-    }
-    try {
-      if (!wifiManager.isWifiActive()) {
-        NetworkStatus.cachedWifiSsid = '';
-        return;
-      }
-      wifiManager.getLinkedInfo().then((linkedInfo) => {
-        if (request === NetworkStatus.wifiRequest && NetworkStatus.getDefaultNetwork().id === network.id) {
-          NetworkStatus.cachedWifiSsid = NetworkStatus.normalizeSsid(linkedInfo.ssid);
-        }
-      }).catch((err: Error) => {
-        Logger.warn('NetworkStatus', `refreshCachedWifiSsid failed: ${err.message}`);
-      });
-    } catch (err) {
-      Logger.warn('NetworkStatus', `refreshCachedWifiSsid failed: ${(err as Error).message}`);
-    }
-  }
   private static readNetwork(): NetworkDetails | null {
     try {
       if (!connection.hasDefaultNetSync()) {
@@ -84,25 +48,6 @@ export class NetworkStatus {
 
   static isOnWifi(): boolean {
     return NetworkStatus.getNetworkType() === 'wifi';
-  }
-
-  static getWifiSsid(): string {
-    const network: DefaultNetwork = NetworkStatus.getDefaultNetwork();
-    if (network.type !== 'wifi') {
-      return '';
-    }
-    if (network.id === NetworkStatus.wifiNetworkId && NetworkStatus.cachedWifiSsid.length > 0) {
-      return NetworkStatus.cachedWifiSsid;
-    }
-    NetworkStatus.refreshCachedWifiSsid();
-    return '';
-  }
-
-  private static normalizeSsid(raw: string): string {
-    if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
-      return raw.substring(1, raw.length - 1);
-    }
-    return raw;
   }
 
   /**

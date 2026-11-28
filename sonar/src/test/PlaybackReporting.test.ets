@@ -12,7 +12,8 @@ export default function playbackReportingTest(): void {
     it('reports local playback when connected and saves listening history while disconnected', 0, async () => {
       const mocks: MockKit = new MockKit();
       const auth: SavedAuth = {
-        remoteServerUrl: 'https://example.test', activeEndpoint: 'remote', username: 'test', salt: 'test', token: 'test'
+        serverIdentity: 'https://example.test', serverUrls: ['https://example.test'],
+      activeEndpoint: 'https://example.test', username: 'test', salt: 'test', token: 'test'
       };
       const song: Song = {
         id: 'downloaded-track', parent: '', isDir: false, title: 'Downloaded track',

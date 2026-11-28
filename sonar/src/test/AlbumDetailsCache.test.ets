@@ -6,7 +6,8 @@ import { CancelToken } from '../main/ets/sonar/network/transport/CancelToken';
 
 function account(username: string): SavedAuth {
   return {
-    remoteServerUrl: 'https://example.test', activeEndpoint: 'remote', username, salt: 'test', token: 'test'
+    serverIdentity: 'https://example.test', serverUrls: ['https://example.test'],
+      activeEndpoint: 'https://example.test', username, salt: 'test', token: 'test'
   };
 }
 

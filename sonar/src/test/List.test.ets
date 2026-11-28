@@ -2,7 +2,7 @@ import albumDetailsCacheTest from './AlbumDetailsCache.test';
 import coverRequestsTest from './CoverRequests.test';
 import deferredWritesTest from './DeferredWrites.test';
 import httpRetryTest from './HttpRetry.test';
-import lanFailoverTest from './LanFailover.test';
+import endpointHealthTest from './EndpointHealth.test';
 import localUnitTest from './LocalUnit.test';
 import mediaCacheSnapshotTest from './MediaCacheSnapshot.test';
 import musicAlbumPagerTest from './MusicAlbumPager.test';
@@ -18,7 +18,7 @@ export default function testsuite() {
   localUnitTest();
   deferredWritesTest();
   httpRetryTest();
-  lanFailoverTest();
+  endpointHealthTest();
   albumDetailsCacheTest();
   coverRequestsTest();
   mediaCacheSnapshotTest();

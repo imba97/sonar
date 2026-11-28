@@ -11,7 +11,8 @@ export default function offlinePlaybackTest(): void {
   describe('OfflinePlayback', () => {
     it('fails locally when a selected offline file is missing', 0, async () => {
       const auth: SavedAuth = {
-        remoteServerUrl: 'https://example.test', activeEndpoint: 'remote', username: 'test', salt: 'test', token: 'test'
+        serverIdentity: 'https://example.test', serverUrls: ['https://example.test'],
+      activeEndpoint: 'https://example.test', username: 'test', salt: 'test', token: 'test'
       };
       const slot: PlayerSlot = new PlayerSlot();
       slot.streamResource = new OfflineTestResource('missing-offline-track', auth, true);

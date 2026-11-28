@@ -2,8 +2,10 @@ import { AuthPhase } from '../../auth/AuthSession';
 import { SavedAuth } from '../../auth/AuthStore';
 import { ToastUtil } from '../../common/ToastUtil';
 import { UiTokens } from '../../ui/tokens/UiTokens';
+import { ServerReachability } from '../../network/routing/EndpointTypes';
 import { ServerSettingsViewModel } from '../../viewmodel/ServerSettingsViewModel';
 import { AppButton } from '../buttons/AppButton';
+import { ServerAddressFields } from '../forms/ServerAddressFields';
 import { CardContainer } from '../layout/CardContainer';
 import { ServerConfigScanButton } from './ServerConfigScanButton';
 import { ServerConfigShareButton } from './ServerConfigShareButton';
@@ -12,7 +14,8 @@ import { ServerConfigShareButton } from './ServerConfigShareButton';
 export struct ServerSettingsContent {
   @Consume('appPathStack') private appPathStack: NavPathStack;
   @StorageProp('authPhase') @Watch('onAuthChanged') private authPhase: AuthPhase = 'booting';
-  @StorageProp('loggedInEndpoint') private endpoint: string = 'remote';
+  @StorageProp('loggedInServer') private endpoint: string = '';
+  @StorageProp('serverReachability') private reachability: ServerReachability = 'probing';
   @StorageProp('networkType') private networkType: string = 'none';
   @State private vm: ServerSettingsViewModel = new ServerSettingsViewModel();
 
@@ -40,7 +43,10 @@ export struct ServerSettingsContent {
     if (this.networkType === 'none') {
       return '已登录 · 当前无网络';
     }
-    return this.endpoint === 'local' ? '已登录 · 本地线路' : '已登录 · 远程线路';
+    if (this.reachability === 'probing') {
+      return '正在检测服务器地址…';
+    }
+    return this.reachability === 'reachable' ? '已连接' : '服务器暂时不可达';
   }
 
   private async save(): Promise<void> {
@@ -60,49 +66,16 @@ export struct ServerSettingsContent {
         Text(this.connectionStatus())
           .fontSize(14)
           .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
+        if (this.authPhase === 'authenticated' && this.networkType !== 'none' && this.reachability === 'reachable') {
+          Text(`当前地址 ${this.endpoint}`)
+            .fontSize(14)
+            .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
+            .wordBreak(WordBreak.BREAK_ALL)
+        }
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
     }
-  }
-
-  @LocalBuilder
-  private buildAddress(local: boolean) {
-    Column({ space: 8 }) {
-      Text(local ? '本地地址（可选）' : '远程地址')
-        .fontSize(13)
-        .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
-      if (this.vm.editing) {
-        TextInput({
-          text: local ? this.vm.localAddress : this.vm.remoteAddress,
-          placeholder: local ? 'http://192.168.1.10:4533' : 'https://example.com'
-        })
-          .width('100%')
-          .height(46)
-          .borderRadius(12)
-          .backgroundColor(UiTokens.COLOR_INPUT_BG)
-          .padding({ left: 12, right: 12 })
-          .fontSize(16)
-          .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
-          .placeholderColor(UiTokens.COLOR_TEXT_TERTIARY)
-          .enabled(!this.vm.saving)
-          .onChange((value: string): void => {
-            if (local) {
-              this.vm.localAddress = value;
-            } else {
-              this.vm.remoteAddress = value;
-            }
-          })
-      } else {
-        Text(local ? (this.vm.localAddress || '未填写') : this.vm.remoteAddress)
-          .fontSize(16)
-          .fontColor(local && this.vm.localAddress.length === 0 ? UiTokens.COLOR_TEXT_TERTIARY :
-            UiTokens.COLOR_TEXT_PRIMARY)
-          .wordBreak(WordBreak.BREAK_ALL)
-      }
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
   }
 
   @LocalBuilder
@@ -138,8 +111,17 @@ export struct ServerSettingsContent {
       }
       .width('100%')
 
-      this.buildAddress(false)
-      this.buildAddress(true)
+      ServerAddressFields({
+        addresses: this.vm.serverUrls,
+        editing: this.vm.editing,
+        isEnabled: !this.vm.saving && !this.vm.signingOut,
+        onAddressesChange: (urls: string[]): void => {
+          if (!this.vm.editing) {
+            this.vm.beginEditing();
+          }
+          this.vm.serverUrls = urls;
+        }
+      })
 
       if (this.vm.editing) {
         Row({ space: 12 }) {
@@ -154,7 +136,7 @@ export struct ServerSettingsContent {
               fullWidth: true,
               text: '保存',
               loading: this.vm.saving,
-              isEnabled: this.vm.remoteAddress.trim().length > 0,
+              isEnabled: this.vm.serverUrls.some((url: string): boolean => url.trim().length > 0),
               onPressed: (): void => { void this.save(); }
             })
           }

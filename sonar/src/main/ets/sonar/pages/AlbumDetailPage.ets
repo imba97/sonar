@@ -99,7 +99,7 @@ export struct AlbumDetailPage {
   private belongsToActiveAccount(route: AlbumDetailRouteParam | null): boolean {
     const owner: SavedAuth | null = AuthStore.getInstance().getCredentials();
     return this.authPhase === 'authenticated' && route !== null && owner !== null &&
-      route.ownerServer === owner.remoteServerUrl && route.ownerUsername === owner.username;
+      route.ownerServer === owner.serverIdentity && route.ownerUsername === owner.username;
   }
 
   private onAuthSnapshotChanged(): void {

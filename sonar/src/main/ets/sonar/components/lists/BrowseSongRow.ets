@@ -166,7 +166,7 @@ export struct BrowseSongRow {
       song,
       coverArtId: song.coverArt || this.coverArtId,
       coverCacheOnly: this.coverCacheOnly,
-      ownerServer: owner.remoteServerUrl,
+      ownerServer: owner.serverIdentity,
       ownerUsername: owner.username
     };
     this.appPathStack.pushPathByName('SongDetailPage', route);

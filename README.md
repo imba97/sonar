@@ -6,7 +6,7 @@ Sonar is a HarmonyOS music client compatible with SonicAPI/Subsonic servers, des
 
 - SonicAPI/Subsonic-compatible authentication and API requests.
 - Works with self-hosted servers like Navidrome.
-- Supports remote server URL and optional LAN/local URL switching.
+- Supports multiple addresses for the same server, with automatic latency-based selection and failover.
 - Song and album search, album library browsing, and album details.
 - Built with ArkTS + ArkUI (Stage model).
 

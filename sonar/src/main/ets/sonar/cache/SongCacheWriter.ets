@@ -1,16 +1,15 @@
 import { taskpool } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import { SubsonicApiError } from '../api/SubsonicTypes';
-import { EndpointType, SavedAuth } from '../auth/AuthStore';
+import { SavedAuth } from '../auth/AuthStore';
 import { CacheFileUtil } from '../common/CacheFileUtil';
 import { Logger } from '../common/Logger';
 import { SongCacheWriteResult, writeSongCachePart } from '../concurrency/SongCacheWriteTask';
 import { AuthContext } from '../network/auth/AuthContext';
+import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { CancelToken } from '../network/transport/CancelToken';
 import { isRetryableStreamError } from '../network/transport/HttpStreamTransport';
 import { SongCacheLimitError, SongDownloadOutcome } from './SongCacheTypes';
-
-const MAX_DOWNLOAD_ATTEMPTS: number = 2;
 
 export class SongCacheTransferControl {
   readonly sharedLimit: BigInt64Array = new BigInt64Array(new SharedArrayBuffer(BigInt64Array.BYTES_PER_ELEMENT));
@@ -36,14 +35,25 @@ export class SongCacheWriter {
 
   static async download(auth: SavedAuth, id: string, path: string, token: CancelToken,
     control: SongCacheTransferControl, canContinue: () => boolean): Promise<number | SongDownloadOutcome> {
-    let endpoint: EndpointType = auth.activeEndpoint;
+    const endpoints: string[] = EndpointRouter.rankedAddresses(auth);
+    if (endpoints.length === 1) {
+      endpoints.push(endpoints[0]);
+    }
     const cancel = (): void => control.cancel();
     token.onCancel(cancel);
     try {
-      for (let attempt: number = 1; attempt <= MAX_DOWNLOAD_ATTEMPTS && canContinue(); attempt++) {
+      for (const endpoint of endpoints) {
+        if (!canContinue()) {
+          return 'cancelled';
+        }
+        if (!auth.serverUrls.includes(endpoint)) {
+          continue;
+        }
         try {
           const url: string = AuthContext.buildMediaUrl('stream', ['id', id], auth, endpoint);
-          return await SongCacheWriter.streamToFile(url, path, token, control.sharedLimit);
+          const written: number = await SongCacheWriter.streamToFile(url, path, token, control.sharedLimit);
+          EndpointRouter.recordSuccess(auth, endpoint);
+          return written;
         } catch (err) {
           if (!canContinue()) {
             return 'cancelled';
@@ -56,7 +66,7 @@ export class SongCacheWriter {
           if (!isRetryableStreamError(error)) {
             return 'failed';
           }
-          endpoint = 'remote';
+          EndpointRouter.recordFailure(auth, endpoint, 'stream_failure');
         }
       }
       return canContinue() ? 'failed' : 'cancelled';

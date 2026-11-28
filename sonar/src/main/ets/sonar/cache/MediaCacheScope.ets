@@ -11,7 +11,7 @@ export class MediaCacheScope {
 
   constructor(cacheDir: string, filesDir: string, auth: SavedAuth) {
     this.auth = auth;
-    const server: string = SubsonicUrlUtil.normalizeServerUrl(auth.remoteServerUrl);
+    const server: string = SubsonicUrlUtil.normalizeServerUrl(auth.serverIdentity);
     this.key = MediaCacheScope.digest(JSON.stringify([server, auth.username]));
     this.directory = `${cacheDir}/sonar_media/${this.key}`;
     this.offlineDirectory = `${filesDir}/sonar_media/${this.key}/audio`;

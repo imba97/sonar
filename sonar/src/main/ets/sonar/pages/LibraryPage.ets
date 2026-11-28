@@ -79,7 +79,7 @@ export struct LibraryPage {
     }
     const route: AlbumDetailRouteParam = {
       album,
-      ownerServer: owner.remoteServerUrl,
+      ownerServer: owner.serverIdentity,
       ownerUsername: owner.username
     };
     this.appPathStack.pushPathByName('AlbumDetailPage', route);

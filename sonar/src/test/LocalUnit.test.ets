@@ -2,7 +2,7 @@ import { describe, beforeAll, beforeEach, afterEach, afterAll, it, expect } from
 import { SubsonicClient } from '../main/ets/sonar/api/SubsonicClient';
 import { SubsonicUrlUtil } from '../main/ets/sonar/network/api/SubsonicUrlUtil';
 import { SubsonicApiError } from '../main/ets/sonar/api/SubsonicTypes';
-import { AuthStore, SavedAuth } from '../main/ets/sonar/auth/AuthStore';
+import { normalizeServerAddresses } from '../main/ets/sonar/network/api/ServerAddresses';
 
 export default function localUnitTest() {
   describe('localUnitTest', () => {
@@ -52,20 +52,13 @@ export default function localUnitTest() {
       expect(empty.length).assertEqual(0);
     });
 
-    it('resolveEndpointUrl_localAndRemote', 0, () => {
-      const auth: SavedAuth = {
-        remoteServerUrl: 'https://remote.example.com',
-        localServerUrl: 'http://192.168.1.10:4533',
-        activeEndpoint: 'remote',
-        username: 'u',
-        salt: 's',
-        token: 't',
-        authMode: 'subsonicToken'
-      };
-      const localUrl = AuthStore.resolveEndpointUrl(auth, 'local');
-      const remoteUrl = AuthStore.resolveEndpointUrl(auth, 'remote');
-      expect(localUrl).assertEqual('http://192.168.1.10:4533');
-      expect(remoteUrl).assertEqual('https://remote.example.com');
+    it('normalizes and deduplicates multiple server addresses in input order', 0, () => {
+      const addresses: string[] = normalizeServerAddresses([
+        ' https://tunnel.example.com/ ', '', 'https://proxy.example.com/music',
+        'http://192.168.1.10:4533', 'https://tunnel.example.com'
+      ]);
+      expect(addresses.join(',')).assertEqual(
+        'https://tunnel.example.com,https://proxy.example.com/music,http://192.168.1.10:4533');
     });
   });
 }

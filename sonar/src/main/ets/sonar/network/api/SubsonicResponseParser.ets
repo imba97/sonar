@@ -48,10 +48,4 @@ export class SubsonicResponseParser {
     return err instanceof SubsonicApiError && err.code === 70;
   }
 
-  static shouldFallbackFromLocal(err: SubsonicApiError): boolean {
-    if (SubsonicResponseParser.isAuthError(err)) {
-      return false;
-    }
-    return SubsonicResponseParser.isRetryableError(err);
-  }
 }

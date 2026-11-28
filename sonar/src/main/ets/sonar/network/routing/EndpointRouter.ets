@@ -1,15 +1,13 @@
 import { connection } from '@kit.NetworkKit';
-import { common } from '@kit.AbilityKit';
-import { AuthStore, EndpointType, SavedAuth } from '../../auth/AuthStore';
+import { SubsonicApiError } from '../../api/SubsonicTypes';
+import { AuthStore, SavedAuth } from '../../auth/AuthStore';
 import { Logger } from '../../common/Logger';
 import { DefaultNetwork, NetworkStatus, NetworkType } from '../../common/NetworkStatus';
 import { AuthContext } from '../auth/AuthContext';
 import { CancelToken } from '../transport/CancelToken';
 import { HttpTransport } from '../transport/HttpTransport';
-import { EndpointChangeEvent, EndpointChangeListener, SwitchReason } from './EndpointTypes';
-import { LanFailoverCooldown } from './LanFailoverCooldown';
-import { LanProbeQualification } from './LanProbeQualification';
-import { WifiTrustCache } from './WifiTrustCache';
+import { EndpointHealth } from './EndpointHealth';
+import { EndpointChangeEvent, EndpointChangeListener, ServerReachability, SwitchReason } from './EndpointTypes';
 
 interface EndpointObservation {
   auth: SavedAuth;
@@ -17,39 +15,17 @@ interface EndpointObservation {
   registered: boolean;
 }
 
-interface LocalProbe {
-  auth: SavedAuth;
-  networkId: number;
-  token: CancelToken;
-  timer: number;
-  failures: number;
-  qualification: LanProbeQualification;
-  successReason: SwitchReason;
-}
-
-const UNKNOWN_PROBE_INTERVAL_MS: number = 10_000;
-const UNKNOWN_PROBE_MAX_ATTEMPTS: number = 3;
-const TRUSTED_PROBE_INTERVAL_MS: number = 3000;
-const TRUSTED_PROBE_MAX_ATTEMPTS: number = 5;
-const CONFIRM_LOCAL_INTERVAL_MS: number = 1500;
-const LOCAL_HEALTH_INTERVAL_MS: number = 20_000;
-const LOCAL_RECHECK_INTERVAL_MS: number = 60_000;
+const PROBE_INTERVAL_MS: number = 60_000;
+const RECOVERY_PROBE_INTERVAL_MS: number = 15_000;
 
 export class EndpointRouter {
-  private static readonly lanCooldown: LanFailoverCooldown = new LanFailoverCooldown();
-  private static readonly listeners: EndpointChangeListener[] = [];
+  private static readonly health: EndpointHealth = new EndpointHealth();
+  private static readonly listeners: Set<EndpointChangeListener> = new Set();
   private static readonly networkListeners: Set<() => void> = new Set();
   private static observer: EndpointObservation | null = null;
   private static network: DefaultNetwork | null = null;
-  private static probe: LocalProbe | null = null;
-
-  static getActiveEndpoint(): EndpointType {
-    return AuthStore.getInstance().getActiveEndpoint();
-  }
-
-  static isLocalBoostActive(): boolean {
-    return EndpointRouter.getActiveEndpoint() === 'local';
-  }
+  private static probeToken: CancelToken | null = null;
+  private static timer: number = -1;
 
   static getNetworkType(): NetworkType {
     return EndpointRouter.network?.type ?? NetworkStatus.getNetworkType();
@@ -61,17 +37,8 @@ export class EndpointRouter {
   }
 
   static subscribe(listener: EndpointChangeListener): () => void {
-    EndpointRouter.listeners.push(listener);
-    return (): void => {
-      const idx: number = EndpointRouter.listeners.indexOf(listener);
-      if (idx >= 0) {
-        EndpointRouter.listeners.splice(idx, 1);
-      }
-    };
-  }
-
-  static async init(context: common.Context): Promise<void> {
-    await WifiTrustCache.init(context);
+    EndpointRouter.listeners.add(listener);
+    return (): void => { EndpointRouter.listeners.delete(listener); };
   }
 
   static start(): void {
@@ -91,6 +58,12 @@ export class EndpointRouter {
       };
       netConnection.on('netAvailable', (): void => refresh());
       netConnection.on('netCapabilitiesChange', (): void => refresh());
+      netConnection.on('netConnectionPropertiesChange', (info: connection.NetConnectionPropertyInfo): void => {
+        if (EndpointRouter.observer === observer && EndpointRouter.isCurrent(auth) &&
+          info.netHandle.netId === EndpointRouter.network?.id) {
+          EndpointRouter.restartProbes(auth, true);
+        }
+      });
       netConnection.on('netLost', (lost: connection.NetHandle): void => refresh(lost.netId));
       netConnection.register((err) => {
         if (err) {
@@ -111,47 +84,77 @@ export class EndpointRouter {
     const observer: EndpointObservation | null = EndpointRouter.observer;
     EndpointRouter.observer = null;
     EndpointRouter.network = null;
-    EndpointRouter.stopProbe();
+    EndpointRouter.stopProbes();
+    EndpointRouter.health.clear();
     if (observer?.registered) {
       EndpointRouter.unregister(observer.connection);
     }
   }
 
-  static async validateRemoteReachable(auth: SavedAuth, cancelToken?: CancelToken): Promise<void> {
-    const url: string = AuthContext.buildRestUrl('ping.view', [], auth, 'remote');
-    await HttpTransport.probeRest(url, cancelToken);
-  }
-
-  static handBackToRemote(reason: SwitchReason, failedLocalUrl?: string): boolean {
-    const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
-    if (auth === null || auth.activeEndpoint !== 'local' ||
-      (failedLocalUrl !== undefined && auth.localServerUrl !== failedLocalUrl)) {
-      return false;
-    }
-    const probe: LocalProbe | null = EndpointRouter.probe;
-    EndpointRouter.switchEndpoint(auth, 'remote', reason);
-    if (probe !== null && EndpointRouter.isCurrentProbe(probe)) {
-      EndpointRouter.stopProbe();
-      EndpointRouter.startProbe(auth, probe.networkId, 'probe_success', EndpointRouter.lanCooldown.afterFailure());
-    }
-    return true;
-  }
-
-  static recordLocalRead(auth: SavedAuth, url: string | undefined): void {
-    if (EndpointRouter.isCurrent(auth) && auth.activeEndpoint === 'local' && auth.localServerUrl === url) {
-      EndpointRouter.lanCooldown.reset();
+  static reconfigure(auth: SavedAuth, previousEndpoint: string): void {
+    EndpointRouter.restartProbes(auth, false);
+    if (previousEndpoint !== auth.activeEndpoint) {
+      EndpointRouter.publishChange(previousEndpoint, auth.activeEndpoint, 'configuration');
     }
   }
 
-  private static unregister(netConnection: connection.NetConnection): void {
+  static async findReachable(auth: SavedAuth, attempt: CancelToken): Promise<string> {
+    const token: CancelToken = new CancelToken();
+    const cancel = (): void => token.cancel();
+    attempt.onCancel(cancel);
+    let serverError: SubsonicApiError | undefined;
     try {
-      netConnection.unregister((err) => {
-        if (err) {
-          Logger.warn('EndpointRouter', `unregister network listener failed: ${err.message}`);
+      return await Promise.any(auth.serverUrls.map(async (url: string): Promise<string> => {
+        try {
+          await EndpointRouter.ping(auth, url, token);
+          return url;
+        } catch (err) {
+          if (err instanceof SubsonicApiError && err.code > 0 && err.code < 100) {
+            serverError ??= err;
+          }
+          throw err as Error;
         }
-      });
-    } catch (err) {
-      Logger.warn('EndpointRouter', `stop network listener failed: ${(err as Error).message}`);
+      }));
+    } catch (_err) {
+      throw serverError ?? new SubsonicApiError(0, 'No server address responded');
+    } finally {
+      attempt.offCancel(cancel);
+      token.cancel();
+    }
+  }
+
+  static rankedAddresses(auth: SavedAuth): string[] {
+    return EndpointRouter.health.rank(auth.serverUrls, auth.activeEndpoint);
+  }
+
+  static recordSuccess(auth: SavedAuth, url: string): void {
+    if (!EndpointRouter.isCurrent(auth) || !auth.serverUrls.includes(url)) {
+      return;
+    }
+    EndpointRouter.health.recordSuccess(url);
+    if (EndpointRouter.health.isFailed(auth.activeEndpoint)) {
+      EndpointRouter.switchEndpoint(auth, url, 'request_failure');
+    }
+    EndpointRouter.publishReachability('reachable');
+  }
+
+  static recordFailure(auth: SavedAuth, url: string, reason: SwitchReason): void {
+    if (!EndpointRouter.isCurrent(auth) || !auth.serverUrls.includes(url) ||
+      EndpointRouter.getNetworkType() === 'none') {
+      return;
+    }
+    EndpointRouter.health.recordFailure(url);
+    if (auth.activeEndpoint === url) {
+      const next: string = EndpointRouter.rankedAddresses(auth)[0];
+      if (!EndpointRouter.health.isFailed(next)) {
+        EndpointRouter.switchEndpoint(auth, next, reason);
+      } else {
+        EndpointRouter.publishReachability('unreachable');
+        if (EndpointRouter.probeToken === null) {
+          EndpointRouter.stopProbes();
+          EndpointRouter.scheduleProbe(auth, RECOVERY_PROBE_INTERVAL_MS);
+        }
+      }
     }
   }
 
@@ -163,120 +166,111 @@ export class EndpointRouter {
       return;
     }
     EndpointRouter.network = current;
-    EndpointRouter.lanCooldown.reset();
-    EndpointRouter.stopProbe();
-    EndpointRouter.switchEndpoint(auth, 'remote', current.type === 'cellular' ? 'cellular' : 'network_change');
     AppStorage.setOrCreate<string>('networkType', current.type);
+    EndpointRouter.restartProbes(auth, true);
     for (const listener of EndpointRouter.networkListeners) {
       listener();
     }
-    NetworkStatus.refreshCachedWifiSsid();
-    if (current.type === 'wifi' && (auth.localServerUrl ?? '').length > 0) {
-      EndpointRouter.startProbe(auth, current.id, previous === null ? 'bootstrap_local' : 'probe_success', 0);
+  }
+
+  private static restartProbes(auth: SavedAuth, selectFirst: boolean): void {
+    EndpointRouter.stopProbes();
+    EndpointRouter.health.clear();
+    if (EndpointRouter.getNetworkType() !== 'none') {
+      EndpointRouter.publishReachability('probing');
+      void EndpointRouter.probe(auth, selectFirst);
+    } else {
+      EndpointRouter.publishReachability('unreachable');
     }
   }
 
-  private static startProbe(auth: SavedAuth, networkId: number, successReason: SwitchReason, delayMs: number): void {
-    const probe: LocalProbe = {
-      auth, networkId, token: new CancelToken(), timer: -1, failures: 0,
-      qualification: new LanProbeQualification(), successReason
-    };
-    EndpointRouter.probe = probe;
-    EndpointRouter.scheduleProbe(probe, delayMs);
-  }
-
-  private static async runProbe(probe: LocalProbe): Promise<void> {
-    probe.timer = -1;
-    if (!EndpointRouter.isCurrentProbe(probe)) {
-      return;
-    }
-    try {
-      const url: string = AuthContext.buildRestUrl('ping.view', [], probe.auth, 'local');
-      await HttpTransport.probeRest(url, probe.token, 'local');
-    } catch (err) {
-      if (EndpointRouter.isCurrentProbe(probe)) {
-        Logger.warn('EndpointRouter', `local probe failed: ${(err as Error).message}`);
-        EndpointRouter.retryProbe(probe);
-      }
-      return;
-    }
-    if (!EndpointRouter.isCurrentProbe(probe)) {
-      return;
-    }
-    probe.failures = 0;
-    if (probe.auth.activeEndpoint === 'remote') {
-      if (!probe.qualification.recordSuccess()) {
-        EndpointRouter.scheduleProbe(probe, CONFIRM_LOCAL_INTERVAL_MS);
+  private static async probe(auth: SavedAuth, selectFirst: boolean = false): Promise<void> {
+    EndpointRouter.timer = -1;
+    const token: CancelToken = new CancelToken();
+    EndpointRouter.probeToken = token;
+    const addresses: string[] = auth.serverUrls.slice();
+    let firstResponse: boolean = true;
+    await Promise.all(addresses.map(async (url: string): Promise<void> => {
+      const elapsed: number = await EndpointRouter.ping(auth, url, token).catch((): number => -1);
+      if (EndpointRouter.probeToken !== token || !EndpointRouter.isCurrent(auth)) {
         return;
       }
-      const ssid: string = NetworkStatus.getWifiSsid();
-      EndpointRouter.switchEndpoint(probe.auth, 'local', probe.successReason, ssid);
-      probe.successReason = 'probe_success';
-      if (ssid.length > 0) {
-        void WifiTrustCache.recordLocalSuccess(ssid);
+      if (elapsed < 0) {
+        EndpointRouter.health.recordFailure(url);
+        return;
       }
-    }
-    EndpointRouter.scheduleProbe(probe, LOCAL_HEALTH_INTERVAL_MS);
-  }
-
-  private static retryProbe(probe: LocalProbe): void {
-    probe.qualification.recordFailure();
-    probe.failures++;
-    EndpointRouter.switchEndpoint(probe.auth, 'remote', 'probe_failed');
-    const ssid: string = NetworkStatus.getWifiSsid();
-    const trusted: boolean = WifiTrustCache.isTrusted(ssid);
-    const maxAttempts: number = trusted ? TRUSTED_PROBE_MAX_ATTEMPTS : UNKNOWN_PROBE_MAX_ATTEMPTS;
-    if (probe.failures >= maxAttempts) {
-      if (trusted && probe.failures === maxAttempts) {
-        void WifiTrustCache.remove(ssid);
+      EndpointRouter.health.recordProbe(url, elapsed);
+      if (selectFirst && firstResponse) {
+        firstResponse = false;
+        EndpointRouter.switchEndpoint(auth, url, 'probe');
+        EndpointRouter.publishReachability('reachable');
       }
-      EndpointRouter.scheduleProbe(probe, LOCAL_RECHECK_INTERVAL_MS);
+    }));
+    if (EndpointRouter.probeToken !== token || !EndpointRouter.isCurrent(auth)) {
       return;
     }
-    const interval: number = trusted ? TRUSTED_PROBE_INTERVAL_MS : UNKNOWN_PROBE_INTERVAL_MS;
-    EndpointRouter.scheduleProbe(probe, interval);
-  }
-
-  private static scheduleProbe(probe: LocalProbe, delayMs: number): void {
-    if (EndpointRouter.probe === probe) {
-      probe.timer = setTimeout((): void => { void EndpointRouter.runProbe(probe); }, delayMs);
+    EndpointRouter.probeToken = null;
+    const reachable: boolean = addresses.some((url: string): boolean => !EndpointRouter.health.isFailed(url));
+    if (reachable) {
+      EndpointRouter.switchEndpoint(auth, EndpointRouter.health.chooseMeasured(addresses, auth.activeEndpoint), 'probe');
+    }
+    EndpointRouter.publishReachability(reachable ? 'reachable' : 'unreachable');
+    if (addresses.length > 1 || !reachable) {
+      EndpointRouter.scheduleProbe(auth, reachable ? PROBE_INTERVAL_MS : RECOVERY_PROBE_INTERVAL_MS);
     }
   }
 
-  private static stopProbe(): void {
-    const probe: LocalProbe | null = EndpointRouter.probe;
-    EndpointRouter.probe = null;
-    if (probe !== null) {
-      if (probe.timer >= 0) {
-        clearTimeout(probe.timer);
-      }
-      probe.token.cancel();
-    }
+  private static scheduleProbe(auth: SavedAuth, delay: number): void {
+    EndpointRouter.timer = setTimeout((): void => { void EndpointRouter.probe(auth); }, delay);
   }
 
-  private static isCurrentProbe(probe: LocalProbe): boolean {
-    if (EndpointRouter.probe !== probe || !EndpointRouter.isCurrent(probe.auth)) {
-      return false;
+  private static async ping(auth: SavedAuth, url: string, token: CancelToken): Promise<number> {
+    const start: number = Date.now();
+    await HttpTransport.probeRest(AuthContext.buildRestUrl('ping.view', [], auth, url), token);
+    return Math.max(1, Date.now() - start);
+  }
+
+  private static stopProbes(): void {
+    if (EndpointRouter.timer >= 0) {
+      clearTimeout(EndpointRouter.timer);
+      EndpointRouter.timer = -1;
     }
-    const network: DefaultNetwork = NetworkStatus.getDefaultNetwork();
-    return network.type === 'wifi' && network.id === probe.networkId;
+    EndpointRouter.probeToken?.cancel();
+    EndpointRouter.probeToken = null;
+  }
+
+  private static unregister(netConnection: connection.NetConnection): void {
+    try {
+      netConnection.unregister((err) => {
+        if (err) {
+          Logger.warn('EndpointRouter', `stop network listener failed: ${err.message}`);
+        }
+      });
+    } catch (err) {
+      Logger.warn('EndpointRouter', `stop network listener failed: ${(err as Error).message}`);
+    }
   }
 
   private static isCurrent(auth: SavedAuth): boolean {
     return auth === AuthStore.getInstance().getCredentials();
   }
 
-  private static switchEndpoint(auth: SavedAuth, to: EndpointType, reason: SwitchReason, ssid?: string): void {
-    const from: EndpointType = auth.activeEndpoint;
-    if (from === to || !EndpointRouter.isCurrent(auth)) {
-      return;
+  private static publishReachability(state: ServerReachability): void {
+    AppStorage.setOrCreate<string>('serverReachability', state);
+  }
+
+  private static switchEndpoint(auth: SavedAuth, to: string, reason: SwitchReason): void {
+    const from: string = auth.activeEndpoint;
+    if (from !== to) {
+      auth.activeEndpoint = to;
+      EndpointRouter.publishChange(from, to, reason);
     }
-    AuthStore.getInstance().setActiveEndpoint(to);
-    const activeServer: string = AuthStore.resolveEndpointUrl(auth, to);
-    AppStorage.setOrCreate<string>('loggedInServer', activeServer);
-    AppStorage.setOrCreate<string>('loggedInEndpoint', to);
-    const event: EndpointChangeEvent = { from, to, reason, ssid };
-    for (const listener of EndpointRouter.listeners.slice()) {
+  }
+
+  private static publishChange(from: string, to: string, reason: SwitchReason): void {
+    AppStorage.setOrCreate<string>('loggedInServer', to);
+    const event: EndpointChangeEvent = { from, to, reason };
+    for (const listener of Array.from(EndpointRouter.listeners)) {
       try {
         listener(event);
       } catch (err) {

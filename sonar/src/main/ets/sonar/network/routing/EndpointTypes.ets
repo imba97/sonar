@@ -1,22 +1,10 @@
-import { EndpointType } from '../../auth/AuthStore';
-
-export type { EndpointType };
-
-export type SwitchReason =
-  | 'bootstrap_local'
-  | 'network_change'
-  | 'cellular'
-  | 'probe_success'
-  | 'probe_failed'
-  | 'request_fallback'
-  | 'stream_fallback'
-  | 'manual';
+export type SwitchReason = 'probe' | 'request_failure' | 'stream_failure' | 'configuration';
+export type ServerReachability = 'probing' | 'reachable' | 'unreachable';
 
 export interface EndpointChangeEvent {
-  from: EndpointType;
-  to: EndpointType;
+  from: string;
+  to: string;
   reason: SwitchReason;
-  ssid?: string;
 }
 
 export type EndpointChangeListener = (event: EndpointChangeEvent) => void;

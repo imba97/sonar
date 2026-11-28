@@ -1,15 +1,14 @@
 import { SavedAuth } from '../auth/AuthStore';
-import { SubsonicUrlUtil } from '../network/api/SubsonicUrlUtil';
+import { normalizeServerAddresses } from '../network/api/ServerAddresses';
 
 const CONFIG_KIND: string = 'sonar-server';
-const CONFIG_VERSION: number = 1;
+const CONFIG_VERSION: number = 2;
 const MAX_QR_BYTES: number = 512;
 
 interface ServerConfigQrPayload {
   kind: string;
   version: number;
-  remoteServerUrl: string;
-  localServerUrl?: string;
+  serverUrls: string[];
   username: string;
   salt: string;
   token: string;
@@ -20,8 +19,7 @@ export class ServerConfigQrCodec {
     const payload: ServerConfigQrPayload = {
       kind: CONFIG_KIND,
       version: CONFIG_VERSION,
-      remoteServerUrl: auth.remoteServerUrl,
-      localServerUrl: auth.localServerUrl,
+      serverUrls: auth.serverUrls,
       username: auth.username,
       salt: auth.salt,
       token: auth.token
@@ -48,18 +46,17 @@ export class ServerConfigQrCodec {
     if (payload.version !== CONFIG_VERSION) {
       throw new Error('不支持此服务器二维码版本');
     }
-    if (typeof payload.remoteServerUrl !== 'string' ||
-      (payload.localServerUrl !== undefined && typeof payload.localServerUrl !== 'string') ||
-      typeof payload.username !== 'string' || payload.username.trim().length === 0 ||
+    if (!Array.isArray(payload.serverUrls) || typeof payload.username !== 'string' ||
+      payload.username.trim().length === 0 ||
       typeof payload.salt !== 'string' || !/^[a-z0-9]+$/i.test(payload.salt) ||
       typeof payload.token !== 'string' || !/^[a-f0-9]{32}$/i.test(payload.token)) {
       throw new Error('服务器二维码配置无效');
     }
-    const localAddress: string = payload.localServerUrl?.trim() ?? '';
+    const serverUrls: string[] = normalizeServerAddresses(payload.serverUrls);
     return {
-      remoteServerUrl: SubsonicUrlUtil.normalizeServerUrl(payload.remoteServerUrl),
-      localServerUrl: localAddress.length > 0 ? SubsonicUrlUtil.normalizeServerUrl(localAddress) : undefined,
-      activeEndpoint: 'remote',
+      serverIdentity: serverUrls[0],
+      serverUrls,
+      activeEndpoint: serverUrls[0],
       username: payload.username.trim(),
       salt: payload.salt,
       token: payload.token,

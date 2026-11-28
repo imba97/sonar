@@ -8,6 +8,7 @@ import { LoadingState } from '../components/feedback/LoadingState';
 import { CardContainer } from '../components/layout/CardContainer';
 import { ToastUtil } from '../common/ToastUtil';
 import { AuthContext } from '../network/auth/AuthContext';
+import { sameServerAddresses } from '../network/api/ServerAddresses';
 import { ConfigCodecError, SonarConfigCodec } from '../settings/SonarConfigCodec';
 import { UiTokens } from '../ui/tokens/UiTokens';
 
@@ -51,7 +52,7 @@ export struct ExportConfigPage {
   private async loadPasswordStatus(owner: SavedAuth, lookup: number): Promise<void> {
     const info = await AuthStore.getInstance().getRememberedLoginInfo();
     if (lookup === this.passwordLookup && owner === this.currentOwner()) {
-      this.hasSavedPassword = info.remoteServerUrl === owner.remoteServerUrl &&
+      this.hasSavedPassword = sameServerAddresses(info.serverUrls, owner.serverUrls) &&
         info.username === owner.username && info.password.length > 0;
     }
   }
@@ -94,7 +95,7 @@ export struct ExportConfigPage {
       if (!this.isCurrent(owner, generation)) {
         return;
       }
-      if (info.remoteServerUrl !== owner.remoteServerUrl || info.username !== owner.username) {
+      if (!sameServerAddresses(info.serverUrls, owner.serverUrls) || info.username !== owner.username) {
         throw new ConfigCodecError('无法读取当前账号的登录配置，请重新登录');
       }
       info.password = enteredServerPassword.length > 0 ? enteredServerPassword : info.password;

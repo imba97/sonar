@@ -4,7 +4,8 @@ import { ScrobbleRequests } from '../main/ets/sonar/network/api/ScrobbleRequests
 
 function account(username: string): SavedAuth {
   return {
-    remoteServerUrl: 'https://example.test', activeEndpoint: 'remote', username, salt: 'test', token: 'test'
+    serverIdentity: 'https://example.test', serverUrls: ['https://example.test'],
+      activeEndpoint: 'https://example.test', username, salt: 'test', token: 'test'
   };
 }
 

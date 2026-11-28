@@ -75,7 +75,7 @@ export struct SongDetailPage {
     const route: SongDetailRouteParam | null = this.route;
     const owner: SavedAuth | null = AuthStore.getInstance().getCredentials();
     return this.authPhase === 'authenticated' && owner !== null && route !== null && !!route.song?.id &&
-      route.ownerServer === owner.remoteServerUrl && route.ownerUsername === owner.username;
+      route.ownerServer === owner.serverIdentity && route.ownerUsername === owner.username;
   }
 
   private song(): Song {

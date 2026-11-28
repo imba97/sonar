@@ -266,11 +266,11 @@ export class RecentPlayHistoryStore {
     if (auth === null) {
       return '';
     }
-    let server: string = auth.remoteServerUrl;
+    let server: string = auth.serverIdentity;
     try {
-      server = SubsonicUrlUtil.normalizeServerUrl(auth.remoteServerUrl);
+      server = SubsonicUrlUtil.normalizeServerUrl(auth.serverIdentity);
     } catch (_err) {
-      server = auth.remoteServerUrl.trim();
+      server = auth.serverIdentity.trim();
     }
     return `${server}::${auth.username}`;
   }

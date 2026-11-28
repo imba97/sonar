@@ -1,6 +1,7 @@
-import { AuthStore, EndpointType, SavedAuth } from '../../auth/AuthStore';
+import { SavedAuth } from '../../auth/AuthStore';
 import { AuthContext } from '../auth/AuthContext';
 import { CancelToken } from '../transport/CancelToken';
+import { EndpointRouter } from '../routing/EndpointRouter';
 
 export class StreamResource {
   readonly songId: string;
@@ -18,15 +19,15 @@ export class StreamResource {
     return !this.cancelToken.isCancelled && this.auth === AuthContext.getCredentials();
   }
 
-  getEndpoint(): EndpointType {
+  getEndpoint(): string {
     return this.auth.activeEndpoint;
   }
 
-  getServerUrl(endpoint: EndpointType): string {
-    return AuthStore.resolveEndpointUrl(this.auth, endpoint);
+  reportEndpointFailure(endpoint: string): void {
+    EndpointRouter.recordFailure(this.auth, endpoint, 'stream_failure');
   }
 
-  resolveUrl(endpoint: EndpointType): string {
+  resolveUrl(endpoint: string): string {
     return AuthContext.buildMediaUrl('stream', ['id', this.songId], this.auth, endpoint);
   }
 }

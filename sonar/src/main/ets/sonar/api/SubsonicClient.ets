@@ -1,4 +1,4 @@
-import { EndpointType, SavedAuth } from '../auth/AuthStore';
+import { SavedAuth } from '../auth/AuthStore';
 import {
   AlbumDetailResponse,
   AlbumListResponse,
@@ -36,12 +36,7 @@ export class SubsonicClient {
   static configureRetryPolicy(_enableRetry: boolean, _maxAttempts: number = 3): void {
   }
 
-  static async buildLoginAuth(remoteUrl: string, localUrl: string | undefined,
-    username: string, password: string): Promise<SavedAuth> {
-    return await SubsonicApi.buildLoginAuth(remoteUrl, localUrl, username, password);
-  }
-
-  async pingEndpoint(auth: SavedAuth, endpoint: EndpointType, _enableRetry: boolean = true): Promise<void> {
+  async pingEndpoint(auth: SavedAuth, endpoint: string, _enableRetry: boolean = true): Promise<void> {
     await SubsonicApi.pingEndpoint(auth, endpoint);
   }
 

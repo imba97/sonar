@@ -1,6 +1,5 @@
 import { StreamResource } from '../../network/media/StreamResource';
 import { CancelToken } from '../../network/transport/CancelToken';
-import { EndpointRouter } from '../../network/routing/EndpointRouter';
 import { PipelineMetrics } from './PipelineMetrics';
 import { AudioRenderSinkListener, HeldPlayback, PipelineOrchestratorCallbacks, PlaySinkPhase }
   from './PlaybackPipelineEvents';
@@ -108,7 +107,8 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
 
   async onNetworkPathChanged(): Promise<void> {
     void this.standby.cancel();
-    if (this.active.streamResource?.isCurrent() && !this.active.canKeepStreamingOnNetworkChange()) {
+    if (!this.recovery.active && this.active.streamResource?.isCurrent() &&
+      !this.active.canKeepStreamingOnNetworkChange()) {
       if (this.wantsPlay) {
         const positionMs: number = this.getResumePositionMs();
         this.beginRecovery(positionMs);
@@ -231,13 +231,10 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
       void this.fallbackFromLocal(error, generation);
       return;
     }
-    if (this.active.isStreamingFrom('local')) {
-      if (!EndpointRouter.handBackToRemote('stream_fallback', this.active.getOpenedServerUrl())) {
-        void this.onNetworkPathChanged();
-      }
-      return;
-    }
     const canRetry: boolean = this.wantsPlay && !resource.localOnly && isRetryablePlaybackError(error);
+    if (canRetry) {
+      resource.reportEndpointFailure(this.active.getOpenedServerUrl());
+    }
     if (canRetry && !this.recovery.active) {
       this.beginRecovery(this.getResumePositionMs(), true);
     }

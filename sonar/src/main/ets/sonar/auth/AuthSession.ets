@@ -11,7 +11,7 @@ import { PlaybackService } from '../playback/PlaybackService';
 import { PlaybackPipeline } from '../playback/pipeline/PlaybackPipeline';
 import { RecentPlayHistoryStore } from '../settings/RecentPlayHistoryStore';
 import { SubsonicApi } from '../network/api/SubsonicApi';
-import { SubsonicUrlUtil } from '../network/api/SubsonicUrlUtil';
+import { normalizeServerAddresses, sameServerAddresses } from '../network/api/ServerAddresses';
 import { CancelToken } from '../network/transport/CancelToken';
 
 export type AuthPhase = 'booting' | 'anonymous' | 'authenticated';
@@ -76,7 +76,7 @@ export class AuthSession {
     return AuthSession.enqueueTransition(() => AuthSession.clearSession());
   }
 
-  static updateServerAddresses(current: SavedAuth, remoteAddress: string, localAddress: string,
+  static updateServerAddresses(current: SavedAuth, addresses: string[],
     cancelToken: CancelToken): Promise<void> {
     return AuthSession.enqueueTransition(async (): Promise<void> => {
       if (cancelToken.isCancelled) {
@@ -86,32 +86,24 @@ export class AuthSession {
       if (store.getCredentials() !== current || AuthSession.phase !== 'authenticated') {
         throw new Error('登录状态已变化，请重新打开服务器设置');
       }
-      const remoteServerUrl: string = SubsonicUrlUtil.normalizeServerUrl(remoteAddress);
-      const localServerUrl: string | undefined =
-        localAddress.trim().length > 0 ? SubsonicUrlUtil.normalizeServerUrl(localAddress) : undefined;
-      if (remoteServerUrl === current.remoteServerUrl && localServerUrl === current.localServerUrl) {
+      const serverUrls: string[] = normalizeServerAddresses(addresses);
+      if (sameServerAddresses(serverUrls, current.serverUrls)) {
         return;
       }
+      const endpoint: string = serverUrls.includes(current.activeEndpoint) ? current.activeEndpoint : serverUrls[0];
       const updated: SavedAuth = {
-        remoteServerUrl, localServerUrl, activeEndpoint: 'remote',
+        serverIdentity: current.serverIdentity, serverUrls, activeEndpoint: endpoint,
         username: current.username, salt: current.salt, token: current.token, authMode: current.authMode
       };
-      if (remoteServerUrl !== current.remoteServerUrl) {
-        await EndpointRouter.validateRemoteReachable(updated, cancelToken);
+      if (EndpointRouter.getNetworkType() !== 'none') {
+        updated.activeEndpoint = await EndpointRouter.findReachable(updated, cancelToken);
       }
       if (cancelToken.isCancelled) {
         return;
       }
-      const saved: SavedAuth = await store.updateServerAddresses(current, updated);
-      if (saved === current) {
-        EndpointRouter.stop();
-        EndpointRouter.start();
-      } else {
-        AuthSession.publishSnapshot('booting');
-        AuthSession.clearAccountMemory();
-        await AuthSession.enterAuthenticated(saved);
-      }
-      AuthSession.publishSnapshot('authenticated', saved);
+      const previous: string = await store.updateServerAddresses(current, serverUrls, updated.activeEndpoint);
+      EndpointRouter.reconfigure(current, previous);
+      AuthSession.publishSnapshot('authenticated', current);
     });
   }
 
@@ -156,15 +148,12 @@ export class AuthSession {
     const loggedIn: boolean = phase === 'authenticated';
     AppStorage.setOrCreate<boolean>('isLoggedIn', loggedIn);
     if (loggedIn && auth !== undefined) {
-      const activeServer: string = AuthStore.resolveEndpointUrl(auth, auth.activeEndpoint);
-      AppStorage.setOrCreate<string>('loggedInServer', activeServer);
+      AppStorage.setOrCreate<string>('loggedInServer', auth.activeEndpoint);
       AppStorage.setOrCreate<string>('loggedInUser', auth.username);
-      AppStorage.setOrCreate<string>('loggedInEndpoint', auth.activeEndpoint);
       return;
     }
     AppStorage.setOrCreate<string>('loggedInServer', '');
     AppStorage.setOrCreate<string>('loggedInUser', '');
-    AppStorage.setOrCreate<string>('loggedInEndpoint', 'remote');
   }
 
   private static async enterAuthenticated(auth: SavedAuth): Promise<void> {

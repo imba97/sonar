@@ -12,18 +12,16 @@ import {
   SubsonicApiError,
   SubsonicEnvelope
 } from '../../api/SubsonicTypes';
-import { EndpointType, SavedAuth } from '../../auth/AuthStore';
+import { SavedAuth } from '../../auth/AuthStore';
 import { Logger } from '../../common/Logger';
 import { RandomUtil } from '../../crypto/RandomUtil';
 import { AuthContext } from '../auth/AuthContext';
 import { AlbumDetailsCache } from './AlbumDetailsCache';
 import { ScrobbleRequests } from './ScrobbleRequests';
 import { SubsonicResponseParser } from './SubsonicResponseParser';
-import { SubsonicUrlUtil } from './SubsonicUrlUtil';
+import { normalizeServerAddresses } from './ServerAddresses';
 import { HttpTransport } from '../transport/HttpTransport';
-import { RoutedResponse } from '../transport/HttpTypes';
 import { CancelToken } from '../transport/CancelToken';
-import { EndpointRouter } from '../routing/EndpointRouter';
 
 interface ArtistIndexContainer {
   index?: ArtistIndex[] | ArtistIndex;
@@ -36,7 +34,7 @@ interface SingleOrArrayArtistIndex {
 
 interface EnvelopeRequestOptions {
   profile?: 'json' | 'submit';
-  disableFallback?: boolean;
+  nonIdempotent?: boolean;
   cancelToken?: CancelToken;
 }
 
@@ -67,14 +65,15 @@ export class SubsonicApi {
     return [value];
   }
 
-  static async buildLoginAuth(remoteUrl: string, localUrl: string | undefined,
+  static async buildLoginAuth(addresses: string[],
     username: string, password: string): Promise<SavedAuth> {
+    const serverUrls: string[] = normalizeServerAddresses(addresses);
     const salt: string = RandomUtil.generateSalt();
     const token: string = await AuthContext.tokenForPassword(password, salt);
     return {
-      remoteServerUrl: SubsonicUrlUtil.normalizeServerUrl(remoteUrl),
-      localServerUrl: localUrl !== undefined ? SubsonicUrlUtil.normalizeServerUrl(localUrl) : undefined,
-      activeEndpoint: 'remote',
+      serverIdentity: serverUrls[0],
+      serverUrls,
+      activeEndpoint: serverUrls[0],
       username,
       salt,
       token,
@@ -82,9 +81,9 @@ export class SubsonicApi {
     };
   }
 
-  static async pingEndpoint(auth: SavedAuth, endpoint: EndpointType): Promise<void> {
+  static async pingEndpoint(auth: SavedAuth, endpoint: string): Promise<void> {
     const url: string = AuthContext.buildRestUrl('ping.view', [], auth, endpoint);
-    await HttpTransport.probeRest(url, undefined, endpoint);
+    await HttpTransport.probeRest(url);
   }
 
   private static async requestEnvelope<T extends SubsonicEnvelope>(api: string,
@@ -93,23 +92,13 @@ export class SubsonicApi {
     if (auth === null) {
       throw new SubsonicApiError(-3, 'Not logged in');
     }
-    const profile: 'json' | 'submit' = opts.profile ?? 'json';
-    const disableFallback: boolean = opts.disableFallback ?? false;
-    const localUrl: string | undefined = auth.localServerUrl;
-    const response: RoutedResponse<string> = await HttpTransport.requestWithFallback({
-      buildUrl: (ep: EndpointType): string => AuthContext.buildRestUrl(api, extraParams, auth, ep),
-      profile: profile,
-      disableFallback: disableFallback,
+    return HttpTransport.requestWithFallback<T>({
+      auth,
+      buildUrl: (endpoint: string): string => AuthContext.buildRestUrl(api, extraParams, auth, endpoint),
+      profile: opts.profile ?? 'json',
+      nonIdempotent: opts.nonIdempotent,
       cancelToken: opts.cancelToken
-    });
-    if (opts.cancelToken?.isCancelled) {
-      throw new SubsonicApiError(0, 'Request cancelled');
-    }
-    const envelope: T = await SubsonicResponseParser.parseEnvelopeAsync<T>(response.value);
-    if (profile === 'json' && response.endpoint === 'local' && opts.cancelToken?.isCancelled !== true) {
-      EndpointRouter.recordLocalRead(auth, localUrl);
-    }
-    return envelope;
+    }, (text: string): Promise<T> => SubsonicResponseParser.parseEnvelopeAsync<T>(text));
   }
 
   static async getArtists(): Promise<ArtistsResponse> {
@@ -212,13 +201,9 @@ export class SubsonicApi {
     await SubsonicApi.scrobbles.share(auth, key, async (): Promise<void> => {
       // A timed out response may already have been written by the server.
       await SubsonicApi.requestEnvelope<SubsonicEnvelope>('scrobble.view', params, {
-        profile: 'submit', disableFallback: true
+        profile: 'submit', nonIdempotent: true
       });
     });
-  }
-
-  static async validateLoginRemote(auth: SavedAuth): Promise<void> {
-    await EndpointRouter.validateRemoteReachable(auth);
   }
 
   private static normalizeEpochMs(value: number): number {

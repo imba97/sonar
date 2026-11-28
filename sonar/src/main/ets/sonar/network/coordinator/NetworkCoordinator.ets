@@ -28,7 +28,7 @@ export class NetworkCoordinator {
 
   private static onEndpointChanged(event: EndpointChangeEvent): void {
     Logger.info('NetworkCoordinator',
-      `endpoint ${event.from}->${event.to} reason=${event.reason} ssid=${event.ssid ?? ''}`);
+      `endpoint ${event.from}->${event.to} reason=${event.reason}`);
     PlaybackPipelineBridge.notifyNetworkPathChanged(event);
   }
 }

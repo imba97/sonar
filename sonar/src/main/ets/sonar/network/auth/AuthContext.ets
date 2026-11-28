@@ -1,4 +1,4 @@
-import { AuthStore, EndpointType, SavedAuth } from '../../auth/AuthStore';
+import { AuthStore, SavedAuth } from '../../auth/AuthStore';
 import { SubsonicApiError } from '../../api/SubsonicTypes';
 import { Md5Util } from '../../crypto/Md5Util';
 import { SubsonicUrlUtil } from '../api/SubsonicUrlUtil';
@@ -17,33 +17,24 @@ export class AuthContext {
     return AuthStore.getInstance().getCredentials();
   }
 
-  static resolveActiveEndpoint(explicit?: EndpointType): EndpointType {
-    if (explicit !== undefined) {
-      return explicit;
-    }
-    return AuthStore.getInstance().getActiveEndpoint();
-  }
-
   static buildRestUrl(api: string, extraParams: string[] = [],
-    auth?: SavedAuth, targetEndpoint?: EndpointType): string {
+    auth?: SavedAuth, targetEndpoint?: string): string {
     return AuthContext.buildMediaPathUrl(api, extraParams, auth, targetEndpoint);
   }
 
   static buildMediaUrl(kind: MediaUrlKind, extraParams: string[] = [],
-    auth?: SavedAuth, targetEndpoint?: EndpointType): string {
+    auth?: SavedAuth, targetEndpoint?: string): string {
     const endpointName: string = kind === 'stream' ? 'stream.view' : 'getCoverArt.view';
     return AuthContext.buildMediaPathUrl(endpointName, extraParams, auth, targetEndpoint);
   }
 
   private static buildMediaPathUrl(endpoint: string, extraParams: string[] = [],
-    auth?: SavedAuth, targetEndpoint?: EndpointType): string {
+    auth?: SavedAuth, targetEndpoint?: string): string {
     const a: SavedAuth | null = auth ?? AuthStore.getInstance().getCredentials();
     if (a === null) {
       throw new SubsonicApiError(-3, 'Not logged in');
     }
-    const resolvedEndpoint: EndpointType = targetEndpoint ?? AuthContext.resolveActiveEndpoint();
-    const baseSource: string = AuthStore.resolveEndpointUrl(a, resolvedEndpoint);
-    const base: string = SubsonicUrlUtil.normalizeServerUrl(baseSource);
+    const base: string = SubsonicUrlUtil.normalizeServerUrl(targetEndpoint ?? a.activeEndpoint);
     const isBinaryMedia: boolean = endpoint === 'stream.view' || endpoint === 'getCoverArt.view';
     const allParams: string[] = [
       'u=' + encodeURIComponent(a.username),

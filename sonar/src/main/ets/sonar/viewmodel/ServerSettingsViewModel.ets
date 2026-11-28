@@ -5,8 +5,7 @@ import { CancelToken } from '../network/transport/CancelToken';
 
 @Observed
 export class ServerSettingsViewModel {
-  remoteAddress: string = '';
-  localAddress: string = '';
+  serverUrls: string[] = [''];
   username: string = '';
   editing: boolean = false;
   saving: boolean = false;
@@ -17,8 +16,7 @@ export class ServerSettingsViewModel {
 
   refresh(): void {
     this.owner = AuthStore.getInstance().getCredentials();
-    this.remoteAddress = this.owner?.remoteServerUrl ?? '';
-    this.localAddress = this.owner?.localServerUrl ?? '';
+    this.serverUrls = this.owner?.serverUrls.slice() ?? [''];
     this.username = this.owner?.username ?? '';
     this.editing = false;
     this.errorMessage = '';
@@ -33,8 +31,7 @@ export class ServerSettingsViewModel {
     if (!this.editing || this.saving || this.owner !== AuthStore.getInstance().getCredentials()) {
       return;
     }
-    this.remoteAddress = auth.remoteServerUrl;
-    this.localAddress = auth.localServerUrl ?? '';
+    this.serverUrls = auth.serverUrls.slice();
     this.errorMessage = '';
   }
 
@@ -51,7 +48,7 @@ export class ServerSettingsViewModel {
     this.saving = true;
     this.errorMessage = '';
     try {
-      await AuthSession.updateServerAddresses(this.owner, this.remoteAddress, this.localAddress, attempt);
+      await AuthSession.updateServerAddresses(this.owner, this.serverUrls.slice(), attempt);
       if (attempt.isCancelled) {
         return false;
       }
@@ -71,7 +68,7 @@ export class ServerSettingsViewModel {
   private describeSaveError(error: Error): string {
     if (error instanceof SubsonicApiError) {
       if (error.code === 0) {
-        return '无法连接远程服务器，请检查地址与网络';
+        return '所有服务器地址均无法连接，请检查地址与网络';
       }
       if (error.code === 40 || error.code === 41) {
         return '新服务器无法使用当前账号登录';

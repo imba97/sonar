@@ -50,12 +50,18 @@ export class CoverCacheSession {
     }
   }
 
-  private resolve(id: string): string | null {
-    return this.disk.resolve(id, true);
+  private resolveDiskPath(id: string, touch: boolean): string | null {
+    const previousBytes: number = this.disk.getUsedBytes();
+    const path: string | null = this.disk.resolve(id, touch);
+    if (path === null && previousBytes !== this.disk.getUsedBytes()) {
+      // An observer can discover the missing file while resolving its own source.
+      void Promise.resolve().then((): void => this.publishUsage([id]));
+    }
+    return path;
   }
 
   resolveDisplay(id: string, size: number): string | undefined {
-    const path: string | null = this.resolve(id);
+    const path: string | null = this.resolveDiskPath(id, true);
     if (path !== null) {
       return CacheFileUri.fromAbsolutePath(path);
     }
@@ -154,7 +160,7 @@ export class CoverCacheSession {
   }
 
   private async decodePixel(id: string, token: CancelToken): Promise<image.PixelMap | null> {
-    const path: string | null = this.resolve(id);
+    const path: string | null = this.resolveDiskPath(id, true);
     if (path !== null) {
       const local: image.PixelMap | null = await CoverDecodeScheduler.schedule(path, token);
       if (local !== null || !this.canLoadPixel(token)) {
@@ -163,7 +169,7 @@ export class CoverCacheSession {
       await this.removeCorrupt(id);
     }
     const input: string | ArrayBuffer | null = this.displays.contentForPlayback(id) ??
-      await this.fetchImage(id, token) ?? this.resolve(id);
+      await this.fetchImage(id, token) ?? this.resolveDiskPath(id, true);
     if (input === null || !this.canLoadPixel(token)) {
       return null;
     }
@@ -179,8 +185,7 @@ export class CoverCacheSession {
   }
 
   private async removeCorrupt(id: string): Promise<void> {
-    if (this.disk.hasEntry(id)) {
-      this.disk.remove(id);
+    if (this.disk.remove(id)) {
       await this.disk.flush();
       this.publishUsage([id]);
     }
@@ -188,7 +193,7 @@ export class CoverCacheSession {
 
   private fetchImage(id: string, pixelToken?: CancelToken): Promise<ArrayBuffer | null> {
     return this.downloads.run(id, (): boolean => this.isReady() && pixelToken?.isCancelled !== true &&
-      (pixelToken !== undefined || CoverCacheStore.hasCoverObservers(id)) && this.disk.resolve(id, false) === null,
+      (pixelToken !== undefined || CoverCacheStore.hasCoverObservers(id)) && this.resolveDiskPath(id, false) === null,
       async (token: CancelToken): Promise<ArrayBuffer | null> => {
         try {
           if (this.pixelLoads.hasActive(id) || this.allowsDiskCache()) {
@@ -226,7 +231,7 @@ export class CoverCacheSession {
         Logger.warn('CoverCache', `save failed ${id}: ${(err as Error).message}`);
       }
     }
-    if (this.disk.resolve(id, false) === null) {
+    if (this.resolveDiskPath(id, false) === null) {
       await this.displays.bufferDownload(id, content, mimeType, token);
     }
     return !token.isCancelled && this.isReady() ? content : null;

@@ -17,6 +17,7 @@ import { Logger } from '../../common/Logger';
 import { RandomUtil } from '../../crypto/RandomUtil';
 import { Md5Util } from '../../crypto/Md5Util';
 import { AuthContext } from '../auth/AuthContext';
+import { AlbumDetailsCache } from './AlbumDetailsCache';
 import { ScrobbleRequests } from './ScrobbleRequests';
 import { SubsonicResponseParser } from './SubsonicResponseParser';
 import { SubsonicUrlUtil } from './SubsonicUrlUtil';
@@ -50,9 +51,11 @@ interface SearchOptions {
 
 export class SubsonicApi {
   private static readonly scrobbles: ScrobbleRequests = new ScrobbleRequests();
+  private static readonly albumDetails: AlbumDetailsCache = new AlbumDetailsCache();
 
-  static clearInFlightMaps(): void {
+  static clearAccountRequests(): void {
     SubsonicApi.scrobbles.clear();
+    SubsonicApi.albumDetails.clear();
   }
   static toArray<T>(value: T | T[] | undefined): T[] {
     if (value === undefined) {
@@ -141,11 +144,17 @@ export class SubsonicApi {
   }
 
   static async getAlbum(id: string, cancelToken?: CancelToken): Promise<AlbumDetailResponse> {
-    const resp: AlbumDetailResponse =
-      await SubsonicApi.requestEnvelope<AlbumDetailResponse>('getAlbum.view', ['id', id], { cancelToken: cancelToken });
-    const rawSongs: Song[] | Song | undefined = resp.album.song as Song[] | Song | undefined;
-    resp.album.song = SubsonicApi.toArray<Song>(rawSongs);
-    return resp;
+    const auth: SavedAuth | null = AuthContext.getCredentials();
+    if (auth === null) {
+      throw new SubsonicApiError(-3, 'Not logged in');
+    }
+    return await SubsonicApi.albumDetails.load(auth, id, cancelToken, async (): Promise<AlbumDetailResponse> => {
+      const resp: AlbumDetailResponse =
+        await SubsonicApi.requestEnvelope<AlbumDetailResponse>('getAlbum.view', ['id', id], { cancelToken });
+      const rawSongs: Song[] | Song | undefined = resp.album.song as Song[] | Song | undefined;
+      resp.album.song = SubsonicApi.toArray<Song>(rawSongs);
+      return resp;
+    });
   }
 
   static async getSong(id: string, cancelToken?: CancelToken): Promise<Song> {

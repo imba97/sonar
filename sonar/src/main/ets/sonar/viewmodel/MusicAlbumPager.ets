@@ -95,17 +95,22 @@ export class MusicAlbumPager {
       const detail = await SubsonicApi.getAlbum(album.id, request.token);
       const tracks: Song[] = detail.album.song ?? [];
       const cover: string = album.coverArt ?? detail.album.coverArt ?? '';
-      for (const song of tracks) {
-        if (!song.coverArt && cover.length > 0) {
-          song.coverArt = cover;
-        }
-      }
-      return tracks;
+      return cover.length === 0 ? tracks :
+        tracks.map((song: Song): Song => song.coverArt ? song : MusicAlbumPager.withCoverArt(song, cover));
     } catch (err) {
       if (SubsonicResponseParser.isNotFound(err as Error)) {
         return [];
       }
       throw err as Error;
     }
+  }
+
+  private static withCoverArt(song: Song, coverArt: string): Song {
+    return {
+      id: song.id, parent: song.parent, isDir: song.isDir, title: song.title, album: song.album, artist: song.artist,
+      track: song.track, year: song.year, genre: song.genre, coverArt, albumId: song.albumId, size: song.size,
+      contentType: song.contentType, suffix: song.suffix, duration: song.duration, bitRate: song.bitRate,
+      path: song.path, playCount: song.playCount, created: song.created, starred: song.starred
+    };
   }
 }

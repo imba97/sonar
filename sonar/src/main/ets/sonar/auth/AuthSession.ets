@@ -63,9 +63,8 @@ export class AuthSession {
       if (previous !== null && previous !== auth) {
         AuthSession.publishSnapshot('booting');
       }
-      // 账号切换前置清理：拒绝复用旧账号的 in-flight scrobble/nowPlaying Promise，
-      // 防止同 songId 在新账号下被旧 Promise 的 endpoint/凭据上下文"劫持"导致跨账号污染。
-      SubsonicApi.clearInFlightMaps();
+      // 播放上报和专辑详情都随账号上下文切换。
+      SubsonicApi.clearAccountRequests();
       await AuthSession.enterAuthenticated(auth);
       AuthSession.publishSnapshot('authenticated', auth);
     });
@@ -147,8 +146,6 @@ export class AuthSession {
     NetworkCoordinator.shutdown();
     SongMetadataCache.clear();
     RecentPlayHistoryStore.getInstance().clearMemory();
-    // 账号上下文失效前先清理 in-flight scrobble/nowPlaying 任务，
-    // 防止旧账号请求穿透登出后被新账号或匿名态继承。
-    SubsonicApi.clearInFlightMaps();
+    SubsonicApi.clearAccountRequests();
   }
 }

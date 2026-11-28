@@ -7,6 +7,7 @@ import { SubsonicResponseParser } from '../api/SubsonicResponseParser';
 import { EndpointRouter } from '../routing/EndpointRouter';
 import { CancelToken } from './CancelToken';
 import { getHttpProfileConfig, HttpProfile } from './HttpProfiles';
+import { httpApiError, retryHttpRequest, throwIfHttpCancelled } from './HttpRequestRetry';
 import { FallbackRequest } from './HttpTypes';
 import { streamHttp } from './HttpStreamTransport';
 
@@ -29,29 +30,27 @@ export class HttpTransport {
 
   static async requestWithFallback(req: FallbackRequest): Promise<string> {
     return await HttpTransport.withFallback<string>(req, true,
-      (url: string) => HttpTransport.executeTextRequest(url, req.profile, req.cancelToken));
+      (url: string, skipRetry: boolean) => HttpTransport.executeTextRequest(url, req.profile, req.cancelToken, skipRetry));
   }
 
   static async requestBufferWithFallback(req: FallbackRequest): Promise<ArrayBuffer> {
     return await HttpTransport.withFallback<ArrayBuffer>(req, false,
-      (url: string) => HttpTransport.executeBufferRequest(url, req.profile, req.cancelToken));
+      (url: string, skipRetry: boolean) => HttpTransport.executeBufferRequest(url, req.profile, req.cancelToken, skipRetry));
   }
 
   private static async withFallback<T>(req: FallbackRequest, switchEndpoint: boolean,
-    execute: (url: string) => Promise<T>): Promise<T> {
+    execute: (url: string, skipConnectionRetry: boolean) => Promise<T>): Promise<T> {
     const store: AuthStore = AuthStore.getInstance();
     const auth = store.getCredentials();
     const preferred: EndpointType = EndpointRouter.getActiveEndpoint();
+    const mayFallback: boolean = preferred === 'local' && !req.disableFallback;
     try {
-      HttpTransport.throwIfCancelled(req.cancelToken);
-      return await execute(req.buildUrl(preferred));
+      throwIfHttpCancelled(req.cancelToken);
+      return await execute(req.buildUrl(preferred), mayFallback && store.hasLocalServerUrl());
     } catch (err) {
-      HttpTransport.throwIfCancelled(req.cancelToken);
-      const apiErr: SubsonicApiError = HttpTransport.asApiError(err);
-      const canFallback: boolean =
-        preferred === 'local' &&
-        !req.disableFallback &&
-        auth === store.getCredentials() &&
+      throwIfHttpCancelled(req.cancelToken);
+      const apiErr: SubsonicApiError = httpApiError(err as Object);
+      const canFallback: boolean = mayFallback && auth === store.getCredentials() &&
         store.hasLocalServerUrl() &&
         SubsonicResponseParser.shouldFallbackFromLocal(apiErr);
       if (!canFallback) {
@@ -61,45 +60,24 @@ export class HttpTransport {
       if (switchEndpoint) {
         EndpointRouter.handBackToRemote('request_fallback');
       }
-      HttpTransport.throwIfCancelled(req.cancelToken);
+      throwIfHttpCancelled(req.cancelToken);
       if (auth !== store.getCredentials()) {
         throw apiErr;
       }
-      return await execute(req.buildUrl('remote'));
+      return await execute(req.buildUrl('remote'), false);
     }
   }
 
   private static async executeTextRequest(url: string, profile: HttpProfile,
-    cancelToken?: CancelToken): Promise<string> {
-    return await HttpTransport.executeWithRetries<string>(profile, cancelToken,
-      (): Promise<string> => HttpTransport.requestOnceText(url, profile, cancelToken));
+    cancelToken?: CancelToken, skipConnectionRetry: boolean = false): Promise<string> {
+    return await retryHttpRequest<string>(profile, cancelToken,
+      (): Promise<string> => HttpTransport.requestOnceText(url, profile, cancelToken), skipConnectionRetry);
   }
 
   private static async executeBufferRequest(url: string, profile: HttpProfile,
-    cancelToken?: CancelToken): Promise<ArrayBuffer> {
-    return await HttpTransport.executeWithRetries<ArrayBuffer>(profile, cancelToken,
-      (): Promise<ArrayBuffer> => HttpTransport.requestOnceBuffer(url, profile, cancelToken));
-  }
-
-  private static async executeWithRetries<T>(profile: HttpProfile, cancelToken: CancelToken | undefined,
-    request: () => Promise<T>): Promise<T> {
-    const config = getHttpProfileConfig(profile);
-    let attempt: number = 1;
-    while (true) {
-      HttpTransport.throwIfCancelled(cancelToken);
-      try {
-        return await request();
-      } catch (err) {
-        HttpTransport.throwIfCancelled(cancelToken);
-        const apiErr: SubsonicApiError = HttpTransport.asApiError(err);
-        if (attempt >= config.maxAttemptsOnSameEndpoint ||
-          !SubsonicResponseParser.isRetryableError(apiErr)) {
-          throw apiErr;
-        }
-        Logger.warn('HttpTransport', `${profile} retry ${attempt}/${config.maxAttemptsOnSameEndpoint}: ${apiErr.message}`);
-        attempt++;
-      }
-    }
+    cancelToken?: CancelToken, skipConnectionRetry: boolean = false): Promise<ArrayBuffer> {
+    return await retryHttpRequest<ArrayBuffer>(profile, cancelToken,
+      (): Promise<ArrayBuffer> => HttpTransport.requestOnceBuffer(url, profile, cancelToken), skipConnectionRetry);
   }
 
   private static async requestOnceText(url: string, profile: HttpProfile,
@@ -126,12 +104,14 @@ export class HttpTransport {
 
   private static async requestOnceBuffer(url: string, profile: HttpProfile,
     cancelToken?: CancelToken): Promise<ArrayBuffer> {
-    HttpTransport.throwIfCancelled(cancelToken);
+    throwIfHttpCancelled(cancelToken);
     const config = getHttpProfileConfig(profile);
     const request = new rcp.Request(url, 'GET');
+    let timing: rcp.TimeInfo | undefined;
     const session = rcp.createSession({
       requestConfiguration: {
-        transfer: { timeout: { connectMs: config.connectTimeoutMs, transferMs: 0, inactivityMs: config.readTimeoutMs } }
+        transfer: { timeout: { connectMs: config.connectTimeoutMs, transferMs: 0, inactivityMs: config.readTimeoutMs } },
+        tracing: { httpEventsHandler: { onTimeInfo: (info: rcp.TimeInfo): void => { timing = info; } } }
       }
     });
     const cancel = (): void => {
@@ -144,11 +124,13 @@ export class HttpTransport {
     cancelToken?.onCancel(cancel);
     try {
       const response: rcp.Response = await session.fetch(request);
-      HttpTransport.throwIfCancelled(cancelToken);
+      throwIfHttpCancelled(cancelToken);
       if (response.statusCode !== 200) {
         throw new SubsonicApiError(response.statusCode, `HTTP ${response.statusCode}`);
       }
       return response.body ?? new ArrayBuffer(0);
+    } catch (err) {
+      throw httpApiError(err as Object, false, timing);
     } finally {
       cancelToken?.offCancel(cancel);
       try {
@@ -157,18 +139,5 @@ export class HttpTransport {
         Logger.warn('HttpTransport', `buffer close failed: ${(err as Error).message}`);
       }
     }
-  }
-
-  private static throwIfCancelled(cancelToken?: CancelToken): void {
-    if (cancelToken !== undefined && cancelToken.isCancelled) {
-      throw new SubsonicApiError(0, 'Request cancelled');
-    }
-  }
-
-  private static asApiError(err: Object): SubsonicApiError {
-    if (err instanceof SubsonicApiError) {
-      return err;
-    }
-    return new SubsonicApiError(0, (err as Error).message);
   }
 }

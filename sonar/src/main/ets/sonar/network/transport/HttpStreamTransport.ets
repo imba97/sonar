@@ -1,9 +1,9 @@
-import { BusinessError } from '@kit.BasicServicesKit';
 import { rcp } from '@kit.RemoteCommunicationKit';
 import { SubsonicApiError } from '../../api/SubsonicTypes';
 import { Logger } from '../../common/Logger';
 import { SubsonicResponseParser } from '../api/SubsonicResponseParser';
 import { getHttpProfileConfig, HttpProfile } from './HttpProfiles';
+import { httpApiError } from './HttpRequestRetry';
 import { StreamRequest } from './HttpTypes';
 
 const RETRYABLE_STREAM_CODES: Set<number> = new Set([
@@ -46,6 +46,7 @@ export async function streamHttp(opts: StreamRequest): Promise<Record<string, st
   let headerBlocks: number = 0;
   let statusCodes: number = 0;
   let receivedBody: boolean = false;
+  let timing: rcp.TimeInfo | undefined;
   let handlerError: Error | undefined;
   let finished: boolean = false;
   const checkResponseHeaders = (): void => {
@@ -66,6 +67,7 @@ export async function streamHttp(opts: StreamRequest): Promise<Record<string, st
       transfer: { timeout: { connectMs: profile.connectTimeoutMs, transferMs: 0, inactivityMs: profile.readTimeoutMs } },
       tracing: {
         httpEventsHandler: {
+          onTimeInfo: (info: rcp.TimeInfo): void => { timing = info; },
           onStatusCodeReceive: (status: number): void => {
             responseStatus = status;
             statusCodes++;
@@ -129,9 +131,8 @@ export async function streamHttp(opts: StreamRequest): Promise<Record<string, st
     if (opts.cancelToken?.isCancelled || err instanceof SubsonicApiError) {
       throw err as Error;
     }
-    const error: BusinessError = err as BusinessError;
     // Metadata retries and endpoint fallback use code 0 for network failures.
-    throw new SubsonicApiError(profileName === 'binaryStream' ? error.code : 0, error.message);
+    throw httpApiError(err as Object, profileName === 'binaryStream', timing);
   } finally {
     finished = true;
     opts.cancelToken?.offCancel(cancel);

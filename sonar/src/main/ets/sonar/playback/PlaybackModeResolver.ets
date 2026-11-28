@@ -9,6 +9,28 @@ export interface PlaybackNavResult {
   roundChange?: 'forward' | 'backward';
 }
 
+export function resolveQueuedPlayback(
+  queueSize: number,
+  currentIndex: number,
+  mode: PlaybackMode,
+  shuffleOrder: number[],
+  shuffleCursor: number,
+  index: number
+): PlaybackNavResult {
+  if (mode !== 'random') {
+    return { index, shuffleCursor: 0, reshuffleOrder: null };
+  }
+  if (shuffleOrder[shuffleCursor + 1] === index) {
+    return { index, shuffleCursor: shuffleCursor + 1, reshuffleOrder: null };
+  }
+  const order: number[] = shuffleOrder.length > 0 ? shuffleOrder.slice() :
+    ShuffleController.buildShuffleOrder(queueSize, currentIndex);
+  order.splice(order.indexOf(index), 1);
+  const cursor: number = order.indexOf(currentIndex) + 1;
+  order.splice(cursor, 0, index);
+  return { index, shuffleCursor: cursor, reshuffleOrder: order, sourceOrder: shuffleOrder };
+}
+
 export function resolveNextPlayback(
   queueSize: number,
   currentIndex: number,

@@ -1,5 +1,6 @@
 import { Song } from '../api/SubsonicTypes';
-import { resolveNextPlayback, resolvePreviousPlayback, PlaybackNavResult } from './PlaybackModeResolver';
+import { resolveNextPlayback, resolvePreviousPlayback, resolveQueuedPlayback, PlaybackNavResult }
+  from './PlaybackModeResolver';
 import { PlaybackMode } from './PlaybackSnapshot';
 import { PlaylistPersistence } from './PlaylistPersistence';
 import { PlaylistEntry, PlaylistSnapshot } from './PlaylistSnapshot';
@@ -137,6 +138,9 @@ export class PlaybackQueue {
     }
     const removingCurrent: boolean = this.index === index;
     const selected: number = removingCurrent ? this.replacementIndex() : this.index;
+    // Capture the planned order before removing an entry changes its indices.
+    const order: number[] = removingCurrent && this.mode === 'random' && selected >= 0 ?
+      this.next(false).reshuffleOrder ?? this.order : this.order;
     this.entries = this.entries.slice(0, index).concat(this.entries.slice(index + 1));
     this.index = selected > index ? selected - 1 : selected;
     this.consumePlayNext(entry.id);
@@ -144,15 +148,20 @@ export class PlaybackQueue {
     if (removingCurrent || this.index < 0) {
       this.positionMs = 0;
       this.consumePlayNext(this.entries[this.index]?.id);
+    }
+    if (this.index < 0) {
       this.resetOrder();
-    } else if (this.order.length > 0) {
-      this.order = ShuffleController.remapAfterRemove(this.order, index);
+    } else if (order.length > 0) {
+      this.order = ShuffleController.remapAfterRemove(order, index);
       this.cursor = this.order.indexOf(this.index);
     }
     this.publish();
   }
 
   replacementIndex(): number {
+    if (this.mode === 'random' && this.length > 1) {
+      return this.next(false).index;
+    }
     const next: number = this.playNextIndex();
     if (next >= 0) {
       return next;
@@ -180,7 +189,8 @@ export class PlaybackQueue {
       return this.nextPlan;
     }
     const next: number = this.playNextIndex();
-    const plan: PlaybackNavResult = next >= 0 ? this.planPlayNext(next) :
+    const plan: PlaybackNavResult = next >= 0 ?
+      resolveQueuedPlayback(this.length, this.index, this.mode, this.order, this.cursor, next) :
       resolveNextPlayback(this.length, this.index, this.mode, manual, this.order, this.cursor, this.nextRound);
     if (sharePlan) {
       this.nextPlan = plan;
@@ -247,21 +257,6 @@ export class PlaybackQueue {
     if (position >= 0) {
       this.playNextIds = this.playNextIds.slice(0, position).concat(this.playNextIds.slice(position + 1));
     }
-  }
-
-  private planPlayNext(index: number): PlaybackNavResult {
-    if (this.mode !== 'random') {
-      return { index, shuffleCursor: 0, reshuffleOrder: null };
-    }
-    if (this.order[this.cursor + 1] === index) {
-      return { index, shuffleCursor: this.cursor + 1, reshuffleOrder: null };
-    }
-    const order: number[] = this.order.length > 0 ? this.order.slice() :
-      ShuffleController.buildShuffleOrder(this.length, this.index);
-    order.splice(order.indexOf(index), 1);
-    const cursor: number = order.indexOf(this.index) + 1;
-    order.splice(cursor, 0, index);
-    return { index, shuffleCursor: cursor, reshuffleOrder: order, sourceOrder: this.order };
   }
 
   private clearAdjacentRounds(): void {

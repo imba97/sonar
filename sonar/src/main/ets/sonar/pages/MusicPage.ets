@@ -180,6 +180,7 @@ export struct MusicPage {
   private buildSongsList() {
     MusicListView({
       songs: this.vm.songs,
+      stableRows: !this.vm.isSearchMode && (this.vm.kind === 'frequent' || this.vm.kind === 'newest'),
       dataSource: this.vm.songRows,
       variant: 'browse',
       toneTabIndex: 0,

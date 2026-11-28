@@ -17,6 +17,7 @@ function emptyListContent() {
 @Component
 export struct MusicListView {
   @Prop @Watch('requestTone') songs: Song[] = [];
+  @Prop stableRows: boolean = false;
   @Prop toneTabIndex: number = -1;
   @Prop variant: 'album' | 'browse' | 'offline' = 'album';
   @Prop albumCoverArtId: string = '';
@@ -41,7 +42,7 @@ export struct MusicListView {
   }
 
   private usesStableSongRows(): boolean {
-    return this.variant === 'offline' || this.showRemoveFromRecent;
+    return this.stableRows || this.variant === 'offline' || this.showRemoveFromRecent;
   }
 
   private playSong(song: Song, index: number): void {

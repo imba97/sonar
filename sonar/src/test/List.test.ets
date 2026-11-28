@@ -4,6 +4,7 @@ import httpRetryTest from './HttpRetry.test';
 import lanFailoverTest from './LanFailover.test';
 import localUnitTest from './LocalUnit.test';
 import mediaCacheSnapshotTest from './MediaCacheSnapshot.test';
+import musicAlbumPagerTest from './MusicAlbumPager.test';
 import offlineAudioChecksTest from './OfflineAudioChecks.test';
 import offlinePlaybackTest from './OfflinePlayback.test';
 import playbackSelectionTest from './PlaybackSelection.test';
@@ -17,6 +18,7 @@ export default function testsuite() {
   lanFailoverTest();
   albumDetailsCacheTest();
   mediaCacheSnapshotTest();
+  musicAlbumPagerTest();
   playbackSelectionTest();
   playbackStallTest();
   offlinePlaybackTest();

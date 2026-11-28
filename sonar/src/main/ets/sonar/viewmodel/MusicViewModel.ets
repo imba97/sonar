@@ -8,7 +8,8 @@ import { LoadMoreAction, ResultPage, ResultPager } from './ResultPager';
 import { MusicAlbumPager } from './MusicAlbumPager';
 import { MusicListPage, MusicListSource } from './MusicListSource';
 import {
-  mergeRecentPageRows, omitRemovedPlays, RecentPageRows, RecentPlayChanges, resolveRecentPlayChanges
+  mergeRecentPageRows, omitRemovedPlays, RecentPageRows, RecentPlayChanges, recentHistoryAfterRemoval,
+  RecentHistoryAfterRemoval, resolveRecentPlayChanges
 } from './RecentPlayRows';
 import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
 
@@ -77,9 +78,10 @@ export class MusicViewModel {
   }
 
   async loadCurrentKind(): Promise<void> {
-    const retryAlbumPage: boolean = !this.isSearchMode && this.errorMessage.length > 0 && this.songs.length === 0 &&
-      (this.kind === 'newest' || this.kind === 'frequent');
-    await this.loadFirst(this.searchQuery, false, retryAlbumPage);
+    if (this.loadMoreAction === 'retry' && this.hasMore) {
+      return this.loadMore(true);
+    }
+    await this.loadFirst(this.searchQuery);
   }
 
   async reloadRandom(): Promise<ViewRequestError | undefined> {
@@ -94,8 +96,7 @@ export class MusicViewModel {
     await this.loadFirst(query.trim());
   }
 
-  private async loadFirst(query: string, refreshRandom: boolean = false,
-    retryAlbumPage: boolean = false): Promise<ViewRequestError | undefined> {
+  private async loadFirst(query: string, refreshRandom: boolean = false): Promise<ViewRequestError | undefined> {
     const request: ViewRequest = this.requests.begin();
     const keepSongs: boolean = refreshRandom && !this.isSearchMode;
     if (!keepSongs) {
@@ -103,7 +104,7 @@ export class MusicViewModel {
     }
     this.searchQuery = query;
     this.isLoading = true;
-    this.resetPagination(retryAlbumPage);
+    this.resetPagination();
     this.errorMessage = '';
     this.authExpired = false;
     let failureResult: ViewRequestError | undefined;
@@ -137,8 +138,11 @@ export class MusicViewModel {
       }
     } catch (err) {
       await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
-        if (!keepSongs || failure.expired) {
+        if (failure.expired) {
           this.updateSongs([]);
+        } else if (!this.isSearchMode && (this.kind === 'frequent' || this.kind === 'newest')) {
+          this.hasMore = true;
+          this.loadMoreAction = 'retry';
         }
         failureResult = failure;
         this.errorMessage = failure.message;
@@ -159,6 +163,7 @@ export class MusicViewModel {
     }
     const request: ViewRequest = this.requests.begin();
     this.isLoadingMore = true;
+    this.errorMessage = '';
     this.loadMoreAction = 'none';
     try {
       await this.loadPage(request);
@@ -184,9 +189,12 @@ export class MusicViewModel {
     if (this.isSearchMode || this.kind !== 'recent') {
       const page: ResultPage<Song> = this.isSearchMode ?
         await MusicListSource.searchPage(this.searchQuery, this.searchPager, request) :
-        await this.albumPager.next(this.kind, request);
+        await this.albumPager.next(this.kind, request, (songs: Song[]): void => {
+          this.songs = songs;
+          this.songRows.updateWithInsertions(songs);
+        });
       if (this.requests.isCurrent(request)) {
-        if (page.items.length > 0) {
+        if (this.isSearchMode && page.items.length > 0) {
           this.updateSongs(this.songs.concat(page.items), true);
         }
         this.hasMore = page.hasMore;
@@ -227,12 +235,12 @@ export class MusicViewModel {
     return store.snapshot();
   }
 
-  private resetPagination(retryAlbumPage: boolean = false): void {
+  private resetPagination(): void {
     this.isLoadingMore = false;
     this.loadMoreAction = 'none';
     this.hasMore = false;
     this.searchPager = new ResultPager(SEARCH_SONG_PAGE_SIZE);
-    this.albumPager = retryAlbumPage ? this.albumPager : new MusicAlbumPager();
+    this.albumPager = new MusicAlbumPager();
     this.unsubscribeRecent?.();
     this.unsubscribeRecent = null;
     this.recentOffset = 0;
@@ -278,23 +286,15 @@ export class MusicViewModel {
   }
 
   private removeRecentRow(songId: string): void {
-    const historyIndex: number = this.recentPlays.findIndex((entry: RecentPlayEntry): boolean => entry.songId === songId);
-    if (historyIndex >= 0) {
-      this.recentPlays = this.recentPlays.filter((entry: RecentPlayEntry): boolean => entry.songId !== songId);
-      if (historyIndex < this.recentOffset) {
-        this.recentOffset--;
-      }
-      if (this.recentOffset >= this.recentPlays.length) {
-        this.hasMore = false;
-        this.loadMoreAction = 'none';
-      }
-    }
-    const rowIndex: number = this.songs.findIndex((song: Song): boolean => song.id === songId);
-    if (rowIndex >= 0) {
-      if (rowIndex < this.confirmedSongCount) {
-        this.confirmedSongCount--;
-      }
-      this.songs = this.songRows.removeAt(rowIndex);
+    const history: RecentHistoryAfterRemoval = recentHistoryAfterRemoval(this.recentPlays, this.recentOffset,
+      this.songs, this.confirmedSongCount, songId);
+    this.recentPlays = history.entries;
+    this.recentOffset = history.offset;
+    this.confirmedSongCount = history.confirmedSongCount;
+    this.songs = this.songRows.removeAt(history.rowIndex);
+    if (history.reachedEnd) {
+      this.hasMore = false;
+      this.loadMoreAction = 'none';
     }
   }
 }

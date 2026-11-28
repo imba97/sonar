@@ -2,6 +2,30 @@ import { Song } from '../api/SubsonicTypes';
 import { RecentPlayEntry } from '../settings/RecentPlayHistoryStore';
 import { MusicListPage, MusicListSource } from './MusicListSource';
 
+export interface RecentHistoryAfterRemoval {
+  entries: readonly RecentPlayEntry[];
+  offset: number;
+  confirmedSongCount: number;
+  rowIndex: number;
+  reachedEnd: boolean;
+}
+
+export function recentHistoryAfterRemoval(entries: readonly RecentPlayEntry[], offset: number, songs: Song[],
+  confirmedSongCount: number, songId: string): RecentHistoryAfterRemoval {
+  const historyIndex: number = entries.findIndex((entry: RecentPlayEntry): boolean => entry.songId === songId);
+  const remaining: readonly RecentPlayEntry[] =
+    historyIndex < 0 ? entries : entries.filter((entry: RecentPlayEntry): boolean => entry.songId !== songId);
+  const nextOffset: number = historyIndex >= 0 && historyIndex < offset ? offset - 1 : offset;
+  const rowIndex: number = songs.findIndex((song: Song): boolean => song.id === songId);
+  return {
+    entries: remaining,
+    offset: nextOffset,
+    confirmedSongCount: rowIndex >= 0 && rowIndex < confirmedSongCount ? confirmedSongCount - 1 : confirmedSongCount,
+    rowIndex,
+    reachedEnd: historyIndex >= 0 && nextOffset >= remaining.length
+  };
+}
+
 export interface RecentPageRows {
   songs: Song[];
   confirmedSongCount: number;

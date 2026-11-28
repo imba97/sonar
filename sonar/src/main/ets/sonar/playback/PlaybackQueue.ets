@@ -121,8 +121,7 @@ export class PlaybackQueue {
     }
     if (additions.length > 0) {
       if (this.order.length > 0) {
-        this.order = this.order.concat(additions.map((_entry: PlaylistEntry, index: number): number =>
-          this.entries.length + index));
+        this.order = ShuffleController.mixAppendedEntries(this.order, this.cursor, additions.length);
       }
       this.entries = this.entries.concat(additions);
       this.clearAdjacentRounds();

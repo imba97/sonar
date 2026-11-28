@@ -31,6 +31,32 @@ export class ShuffleController {
     return ShuffleController.buildShuffleOrder(queueSize, first);
   }
 
+  static mixAppendedEntries(order: number[], cursor: number, addedCount: number): number[] {
+    const merged: number[] = order.slice(0, cursor + 1);
+    const added: number[] = [];
+    for (let index: number = 0; index < addedCount; index++) {
+      added.push(order.length + index);
+    }
+    let nextExisting: number = merged.length;
+    // Existing songs keep their relative order. Each new song can fill any remaining slot.
+    while (added.length > 0) {
+      const existingCount: number = order.length - nextExisting;
+      const draw: number = Math.floor(Math.random() * (existingCount + added.length));
+      if (draw < existingCount) {
+        merged.push(order[nextExisting++]);
+      } else {
+        const addedIndex: number = draw - existingCount;
+        merged.push(added[addedIndex]);
+        added[addedIndex] = added[added.length - 1];
+        added.pop();
+      }
+    }
+    for (; nextExisting < order.length; nextExisting++) {
+      merged.push(order[nextExisting]);
+    }
+    return merged;
+  }
+
   static remapAfterInsert(order: number[], insertAt: number, insertAfterCursor: number): number[] {
     const remapped: number[] = [];
     for (let i: number = 0; i < order.length; i++) {

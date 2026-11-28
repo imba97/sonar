@@ -226,7 +226,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
       return;
     }
     const generation: number = this.generation;
-    if (this.active.localPath !== null && this.allowLocal) {
+    if (this.active.localPath !== null && this.allowLocal && !resource.localOnly) {
       this.allowLocal = false;
       void this.fallbackFromLocal(error, generation);
       return;
@@ -236,7 +236,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
       void this.onNetworkPathChanged();
       return;
     }
-    const canRetry: boolean = this.wantsPlay && isRetryablePlaybackError(error);
+    const canRetry: boolean = this.wantsPlay && !resource.localOnly && isRetryablePlaybackError(error);
     if (canRetry && !this.recovery.active) {
       this.beginRecovery(this.getResumePositionMs(), true);
     }

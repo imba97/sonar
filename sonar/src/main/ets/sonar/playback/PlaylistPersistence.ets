@@ -20,6 +20,7 @@ export interface StoredPlaylist extends StoredPlaylistNavigation {
   songs: Song[];
   fallbackCoverArtIds: string[];
   playNextIndices: number[];
+  localOnlyIndices?: number[];
 }
 
 interface PendingPlaylist extends StoredPlaylistNavigation {
@@ -72,6 +73,7 @@ export class PlaylistPersistence {
       const playNextIndices: number[] = this.remapIndices(stored.playNextIndices, indexMap, currentIndex);
       return {
         songs, fallbackCoverArtIds, currentIndex, mode, playNextIndices,
+        localOnlyIndices: this.remapIndices(stored.localOnlyIndices ?? [], indexMap),
         positionMs: this.restorePosition(stored.positionMs, songs[currentIndex]),
         shuffleOrder: shuffleOrder.length === songs.length ? shuffleOrder : []
       };
@@ -123,6 +125,12 @@ export class PlaylistPersistence {
     }
     try {
       const store: preferences.Preferences = await this.open();
+      const localOnlyIndices: number[] = [];
+      snapshot.entries.forEach((entry: PlaylistEntry, index: number): void => {
+        if (entry.localOnly) {
+          localOnlyIndices.push(index);
+        }
+      });
       const stored: StoredPlaylist = {
         songs: snapshot.entries.map((entry: PlaylistEntry): Song => entry.song),
         fallbackCoverArtIds: snapshot.entries.map((entry: PlaylistEntry): string => entry.fallbackCoverArtId),
@@ -130,7 +138,8 @@ export class PlaylistPersistence {
         positionMs: snapshot.positionMs,
         mode: snapshot.mode,
         shuffleOrder: snapshot.shuffleOrder,
-        playNextIndices: this.resolvePlayNextIndices(snapshot)
+        playNextIndices: this.resolvePlayNextIndices(snapshot),
+        localOnlyIndices
       };
       await store.put(this.key, JSON.stringify(stored));
       await store.flush();

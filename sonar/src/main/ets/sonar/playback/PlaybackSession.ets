@@ -129,7 +129,7 @@ export class PlaybackSession {
     return this.commands.runLatestSelection(async (selection: CancelToken): Promise<void> => {
       const selected: PlaybackQueueSelection = offline ? await offlinePlaybackSelection(songs, index) : { songs, index };
       if (!selection.isCancelled) {
-        await this.replaceAndPlay(selected.songs, selected.index, coverArtId, selection);
+        await this.replaceAndPlay(selected.songs, selected.index, coverArtId, selection, offline);
       }
     });
   }
@@ -246,13 +246,14 @@ export class PlaybackSession {
     }
   }
 
-  private async replaceAndPlay(songs: Song[], index: number, coverArtId: string, selection?: CancelToken): Promise<void> {
+  private async replaceAndPlay(songs: Song[], index: number, coverArtId: string, selection?: CancelToken,
+    localOnly: boolean = false): Promise<void> {
     if (songs.length === 0 || !this.isUsable() || selection?.isCancelled) {
       return;
     }
     const safe: number = Number.isInteger(index) && index >= 0 && index < songs.length ? index : 0;
     this.engine.prepare(buildNowPlayingTrack(songs[safe], coverArtId));
-    this.queue.replace(songs, safe, coverArtId);
+    this.queue.replace(songs, safe, coverArtId, localOnly);
     await this.engine.startSelected(true, selection);
   }
 

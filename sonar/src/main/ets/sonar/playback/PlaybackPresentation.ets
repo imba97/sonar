@@ -99,9 +99,10 @@ export class PlaybackPresentation {
       this.autoPlayPending : this.player.isPlaybackRequested());
     let display: PlaybackDisplayState = this.snapshot.display;
     const sameTrack: boolean = display.track === track || display.track?.matches(track) === true;
+    const localOnly: boolean = this.player.getActiveStreamResource()?.localOnly === true;
     if (!sameTrack || display.phase !== phase || display.coverRevision !== this.coverRevision ||
-      display.isBuffering !== this.buffering || display.playRequested !== playRequested) {
-      display = new PlaybackDisplayState(track, phase, this.coverRevision, this.buffering, playRequested);
+      display.isBuffering !== this.buffering || display.playRequested !== playRequested || display.localOnly !== localOnly) {
+      display = new PlaybackDisplayState(track, phase, this.coverRevision, this.buffering, playRequested, localOnly);
     }
     this.snapshot = new PlaybackSnapshot(display, position, this.queue.playbackMode);
     PlaybackStore.publish(this.snapshot);

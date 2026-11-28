@@ -4,12 +4,14 @@ import { CancelToken } from '../transport/CancelToken';
 
 export class StreamResource {
   readonly songId: string;
+  readonly localOnly: boolean;
   readonly cancelToken: CancelToken = new CancelToken();
   private readonly auth: SavedAuth;
 
-  constructor(songId: string, auth: SavedAuth) {
+  constructor(songId: string, auth: SavedAuth, localOnly: boolean = false) {
     this.songId = songId;
     this.auth = auth;
+    this.localOnly = localOnly;
   }
 
   isCurrent(): boolean {

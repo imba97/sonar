@@ -31,7 +31,8 @@ export function refreshPlaybackPreload(preload: NextTrackPreloadCoordinator, que
     return;
   }
   const song: Song | null = queue.current();
-  const next: Song | null = song === null ? null : queue.at(queue.next(false).index);
+  const nextIndex: number = song === null ? -1 : queue.next(false).index;
+  const next: Song | null = queue.isLocalOnlyAt(nextIndex) ? null : queue.at(nextIndex);
   if (song === null || next === null) {
     preload.reset(song?.id ?? '');
     return;
@@ -47,13 +48,13 @@ export function refreshPlaybackPreload(preload: NextTrackPreloadCoordinator, que
 }
 
 export async function openSelectedPlayback(player: PipelineOrchestrator, songId: string, auth: SavedAuth,
-  durationMs: number, autoPlay: boolean, startMs: number, selection?: CancelToken): Promise<void> {
+  durationMs: number, autoPlay: boolean, startMs: number, selection?: CancelToken, localOnly: boolean = false): Promise<void> {
   if (selection?.isCancelled) {
     return;
   }
-  if (startMs === 0 && SongCache.resolveLocalPath(songId) === null &&
+  if (!localOnly && startMs === 0 && SongCache.resolveLocalPath(songId) === null &&
     await player.promoteStandbyToActive(songId, autoPlay)) {
     return;
   }
-  await player.startTrack(new StreamResource(songId, auth), durationMs, autoPlay, startMs, selection);
+  await player.startTrack(new StreamResource(songId, auth, localOnly), durationMs, autoPlay, startMs, selection);
 }

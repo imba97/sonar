@@ -4,6 +4,7 @@ export interface PlaylistEntry {
   readonly id: number;
   readonly song: Song;
   readonly fallbackCoverArtId: string;
+  readonly localOnly: boolean;
 }
 
 @Observed

@@ -38,19 +38,22 @@ export class PlaybackDisplayState {
   readonly isBuffering: boolean;
   /** 当前播放请求仍有效，点击主控制会暂停。 */
   readonly playRequested: boolean;
+  readonly localOnly: boolean;
 
   constructor(
     track: NowPlayingTrack | null,
     phase: PlaybackPhase,
     coverRevision: number,
     isBuffering: boolean = false,
-    playRequested: boolean = false
+    playRequested: boolean = false,
+    localOnly: boolean = false
   ) {
     this.track = track;
     this.phase = phase;
     this.coverRevision = coverRevision;
     this.isBuffering = isBuffering;
     this.playRequested = playRequested;
+    this.localOnly = localOnly;
   }
 
   static idle(): PlaybackDisplayState {

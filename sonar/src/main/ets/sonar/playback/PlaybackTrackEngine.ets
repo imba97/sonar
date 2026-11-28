@@ -96,10 +96,10 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     SongCache.cancelAutomaticDownload(song.id);
     SongCache.pin(song.id);
     this.reporting.bindSong(song);
-    this.cachePending = true;
+    this.cachePending = !this.queue.isLocalOnlyAt(this.queue.currentIndex);
     try {
       await openSelectedPlayback(this.player, song.id, this.auth, track.durationMs,
-        autoPlay, this.queue.resumePositionMs, selection);
+        autoPlay, this.queue.resumePositionMs, selection, this.queue.isLocalOnlyAt(this.queue.currentIndex));
     } catch (err) {
       this.onError(`play failed: ${(err as Error).message}`);
     } finally {

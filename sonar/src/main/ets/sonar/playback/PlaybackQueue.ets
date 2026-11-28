@@ -34,6 +34,7 @@ export class PlaybackQueue {
   get currentIndex(): number { return this.index; }
   get resumePositionMs(): number { return this.positionMs; }
   get playbackMode(): PlaybackMode { return this.mode; }
+  isLocalOnlyAt(index: number): boolean { return this.entries[index]?.localOnly === true; }
 
   current(): Song | null {
     return this.at(this.index);
@@ -54,8 +55,9 @@ export class PlaybackQueue {
   async restore(): Promise<void> {
     const saved = await this.persistence.load();
     if (saved !== null) {
+      const localOnly: Set<number> = new Set<number>(saved.localOnlyIndices);
       this.entries = saved.songs.map((song: Song, index: number): PlaylistEntry =>
-        PlaybackQueue.createEntry(song, saved.fallbackCoverArtIds[index]));
+        PlaybackQueue.createEntry(song, saved.fallbackCoverArtIds[index], localOnly.has(index)));
       this.index = saved.currentIndex;
       this.positionMs = saved.positionMs;
       this.lastCheckpointMs = saved.positionMs;
@@ -73,8 +75,8 @@ export class PlaybackQueue {
     this.publish(false);
   }
 
-  replace(songs: Song[], index: number, coverArtId: string): void {
-    this.entries = songs.map((song: Song): PlaylistEntry => PlaybackQueue.createEntry(song, coverArtId));
+  replace(songs: Song[], index: number, coverArtId: string, localOnly: boolean = false): void {
+    this.entries = songs.map((song: Song): PlaylistEntry => PlaybackQueue.createEntry(song, coverArtId, localOnly));
     this.playNextIds = [];
     this.index = index;
     this.positionMs = 0;
@@ -288,7 +290,7 @@ export class PlaybackQueue {
     });
   }
 
-  private static createEntry(song: Song, fallbackCoverArtId: string): PlaylistEntry {
-    return { id: PlaybackQueue.nextEntryId++, song, fallbackCoverArtId };
+  private static createEntry(song: Song, fallbackCoverArtId: string, localOnly: boolean = false): PlaylistEntry {
+    return { id: PlaybackQueue.nextEntryId++, song, fallbackCoverArtId, localOnly };
   }
 }

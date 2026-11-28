@@ -28,6 +28,9 @@ export class PlayerSlot {
         return path;
       }, positionMs, autoPlay);
     } else {
+      if (stream.localOnly) {
+        throw new Error('Offline audio file is unavailable');
+      }
       const endpoint: EndpointType = stream.getEndpoint();
       this.openedEndpoint = endpoint;
       await this.sink.openUrl(stream.resolveUrl(endpoint), positionMs, autoPlay);
@@ -35,7 +38,8 @@ export class PlayerSlot {
   }
 
   isOnCurrentEndpoint(): boolean {
-    return this.localPath !== null || this.openedEndpoint === this.streamResource?.getEndpoint();
+    return this.streamResource?.localOnly === true ||
+      this.localPath !== null || this.openedEndpoint === this.streamResource?.getEndpoint();
   }
 
   isStreamingFrom(endpoint: EndpointType): boolean {

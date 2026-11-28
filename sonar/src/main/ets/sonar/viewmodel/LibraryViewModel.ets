@@ -1,10 +1,19 @@
 import { Album } from '../api/SubsonicTypes';
+import { SavedAuth } from '../auth/AuthStore';
 import { SubsonicApi } from '../network/api/SubsonicApi';
 import { ListDataSource } from '../ui/layout/ListDataSource';
 import { LoadMoreAction, ResultPage, ResultPager } from './ResultPager';
 import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
 
 const PAGE_SIZE: number = 60;
+
+interface BrowseSnapshot {
+  auth: SavedAuth | null;
+  albums: Album[];
+  nextOffset: number;
+  hasMore: boolean;
+  loadMoreAction: LoadMoreAction;
+}
 
 @Observed
 export class LibraryViewModel {
@@ -19,6 +28,7 @@ export class LibraryViewModel {
   authExpired: boolean = false;
   private firstPageRequested: boolean = false;
   private pager: ResultPager = new ResultPager(PAGE_SIZE);
+  private browse: BrowseSnapshot | null = null;
   private readonly requests: ViewRequestGate = new ViewRequestGate();
 
   get isSearchMode(): boolean {
@@ -37,6 +47,7 @@ export class LibraryViewModel {
     this.authExpired = false;
     this.firstPageRequested = false;
     this.pager = new ResultPager(PAGE_SIZE);
+    this.browse = null;
   }
 
   async ensureLoaded(): Promise<void> {
@@ -48,16 +59,26 @@ export class LibraryViewModel {
   async searchAlbums(keyword: string): Promise<void> {
     const query: string = keyword.trim();
     const request: ViewRequest = this.requests.begin();
+    const restored: BrowseSnapshot | null = query.length === 0 && this.isSearchMode && this.browse?.auth === request.auth ?
+      this.browse : null;
     this.firstPageRequested = true;
-    this.updateAlbums([]);
     this.searchQuery = query;
-    this.isLoading = true;
+    this.isLoading = restored === null;
     this.isLoadingMore = false;
-    this.loadMoreAction = 'none';
-    this.hasMore = false;
+    this.loadMoreAction = restored?.loadMoreAction ?? 'none';
+    this.hasMore = restored?.hasMore ?? false;
     this.errorMessage = '';
     this.authExpired = false;
-    this.pager = new ResultPager(PAGE_SIZE);
+    this.pager = restored === null ? new ResultPager(PAGE_SIZE) :
+      new ResultPager(PAGE_SIZE, restored.nextOffset, restored.albums.map((album: Album): string => album.id));
+    this.updateAlbums(restored?.albums ?? []);
+    if (restored !== null) {
+      this.requests.finish(request);
+      return;
+    }
+    if (query.length === 0) {
+      this.browse = null;
+    }
 
     try {
       await this.loadPage(request, query);
@@ -90,6 +111,10 @@ export class LibraryViewModel {
           this.hasMore = false;
         } else {
           this.loadMoreAction = 'retry';
+          if (!this.isSearchMode && this.browse !== null) {
+            this.browse.nextOffset = this.pager.nextOffset;
+            this.browse.loadMoreAction = 'retry';
+          }
         }
       });
     } finally {
@@ -121,6 +146,12 @@ export class LibraryViewModel {
       }
       this.hasMore = page.hasMore;
       this.loadMoreAction = page.pauseRequired ? 'continue' : 'none';
+      if (query.length === 0) {
+        this.browse = {
+          auth: request.auth, albums: this.albums, nextOffset: this.pager.nextOffset,
+          hasMore: this.hasMore, loadMoreAction: this.loadMoreAction
+        };
+      }
     }
   }
 

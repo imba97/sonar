@@ -11,13 +11,17 @@ export interface ResultPage<T> {
 }
 
 export class ResultPager {
-  private offset: number = 0;
-  private readonly seenIds: Set<string> = new Set<string>();
+  private offset: number;
+  private readonly seenIds: Set<string>;
   private readonly pageSize: number;
 
-  constructor(pageSize: number) {
+  constructor(pageSize: number, offset: number = 0, seenIds: string[] = []) {
     this.pageSize = pageSize;
+    this.offset = offset;
+    this.seenIds = new Set<string>(seenIds);
   }
+
+  get nextOffset(): number { return this.offset; }
 
   async next<T, R>(request: ViewRequest, fetch: (offset: number, size: number) => Promise<T[]>,
     identify: (item: T) => string, resolve: (batch: T[]) => Promise<R[]>): Promise<ResultPage<R>> {

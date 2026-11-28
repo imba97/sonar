@@ -1,6 +1,6 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { SubsonicApiError } from '../api/SubsonicTypes';
-import { MIN_CACHED_AUDIO_BYTES } from '../cache/SongCacheTypes';
+import { MIN_CACHED_AUDIO_BYTES, SongCacheLimitError } from '../cache/SongCacheTypes';
 import { CacheFileUtil } from '../common/CacheFileUtil';
 import { Logger } from '../common/Logger';
 import { CancelToken } from '../network/transport/CancelToken';
@@ -8,14 +8,17 @@ import { streamHttp } from '../network/transport/HttpStreamTransport';
 
 export interface SongCacheWriteResult {
   written: number;
+  exceedsLimit?: boolean;
   errorMessage?: string;
   streamErrorCode?: number;
 }
 
 @Concurrent
 export async function writeSongCachePart(
-  url: string, partPath: string, cancellation: Int32Array
+  url: string, partPath: string, cancellation: Int32Array, maxBytes: number
 ): Promise<SongCacheWriteResult> {
+  const isIdentityEncoding = (headers: Record<string, string>): boolean =>
+    (headers['content-encoding'] ?? 'identity').trim().toLowerCase() === 'identity';
   const cancelToken: CancelToken = new CancelToken();
   const cancelIfRequested = (): void => {
     if (Atomics.load(cancellation, 0) !== 0) {
@@ -48,10 +51,18 @@ export async function writeSongCachePart(
     const headers: Record<string, string> = await streamHttp({
       url: url,
       cancelToken: cancelToken,
+      onHeaders: (received: Record<string, string>): void => {
+        if (isIdentityEncoding(received) && Number(received['content-length']) > maxBytes) {
+          throw new SongCacheLimitError();
+        }
+      },
       onChunk: (chunk: ArrayBuffer): void => {
         cancelIfRequested();
         if (cancelToken.isCancelled) {
           return;
+        }
+        if (chunk.byteLength + written + buffered > maxBytes) {
+          throw new SongCacheLimitError();
         }
         const bytes: Uint8Array = new Uint8Array(chunk);
         let offset: number = 0;
@@ -77,8 +88,7 @@ export async function writeSongCachePart(
       throw new Error(`Unexpected audio response type: ${contentType}`);
     }
     const length: string | undefined = headers['content-length'];
-    const encoding: string = (headers['content-encoding'] ?? 'identity').trim().toLowerCase();
-    if (length !== undefined && encoding === 'identity' && Number(length) !== byteCount) {
+    if (length !== undefined && isIdentityEncoding(headers) && Number(length) !== byteCount) {
       throw new Error(`Incomplete audio response: ${byteCount}/${length}`);
     }
     if (byteCount < MIN_CACHED_AUDIO_BYTES) {
@@ -92,6 +102,9 @@ export async function writeSongCachePart(
     return { written: written };
   } catch (err) {
     const error: Error = err as Error;
+    if (error instanceof SongCacheLimitError) {
+      return { written: 0, exceedsLimit: true };
+    }
     const result: SongCacheWriteResult = { written: 0, errorMessage: error.message };
     if (error instanceof SubsonicApiError) {
       result.streamErrorCode = error.code;

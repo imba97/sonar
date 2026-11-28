@@ -124,6 +124,11 @@ export class MediaCacheDisk {
     return this.usedBytes;
   }
 
+  availableFor(id: string, limit: number, pinnedId: string): number {
+    const reserved: number = id === pinnedId ? 0 : this.entries.get(pinnedId)?.sizeBytes ?? 0;
+    return Math.max(0, limit - reserved);
+  }
+
   flush(): Promise<void> {
     return this.persist.flush();
   }

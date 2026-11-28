@@ -11,7 +11,8 @@ import { MediaCacheDisk } from './MediaCacheDisk';
 import { MediaCacheScope } from './MediaCacheScope';
 import { SongCacheSettingsStore } from './SongCacheSettingsStore';
 import { SongCacheStore } from './SongCacheStore';
-import { MIN_CACHED_AUDIO_BYTES, SongCacheStatus, SongDownloadOutcome, SongDownloadRequest } from './SongCacheTypes';
+import { MIN_CACHED_AUDIO_BYTES, SongCacheLimitError, SongCacheStatus, SongDownloadOutcome,
+  SongDownloadRequest } from './SongCacheTypes';
 import { SongCacheWriter } from './SongCacheWriter';
 
 const MAX_DOWNLOAD_ATTEMPTS: number = 2;
@@ -258,12 +259,16 @@ export class SongCacheSession {
       let size: number;
       try {
         const url: string = AuthContext.buildMediaUrl('stream', ['id', id], this.scope.auth, endpoint);
-        size = await SongCacheWriter.streamToFile(url, path, download.token);
+        const budget: number = this.disk.availableFor(id, this.settings.getLimitBytes(), this.pinnedId);
+        size = await SongCacheWriter.streamToFile(url, path, download.token, budget);
       } catch (err) {
         if (!this.canContinue(download)) {
           return 'cancelled';
         }
         const error: Error = err as Error;
+        if (error instanceof SongCacheLimitError) {
+          return 'cacheFull';
+        }
         Logger.warn('SongCache', `download ${id} via ${endpoint} failed: ${error.message}`);
         if (!isRetryableStreamError(error)) {
           return 'failed';
@@ -276,7 +281,7 @@ export class SongCacheSession {
         return 'cancelled';
       }
       const limit: number = this.settings.getLimitBytes();
-      if (size > limit && this.pinnedId !== id) {
+      if (size > this.disk.availableFor(id, limit, this.pinnedId)) {
         CacheFileUtil.removeIfExists(path);
         return 'cacheFull';
       }

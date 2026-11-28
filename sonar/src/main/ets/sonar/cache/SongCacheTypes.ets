@@ -11,3 +11,9 @@ export interface SongDownloadRequest {
 }
 
 export const MIN_CACHED_AUDIO_BYTES: number = 4096;
+
+export class SongCacheLimitError extends Error {
+  constructor() {
+    super('Audio exceeds the available cache space');
+  }
+}

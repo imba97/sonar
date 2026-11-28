@@ -8,6 +8,7 @@ import { CancelToken } from '../transport/CancelToken';
 import { HttpTransport } from '../transport/HttpTransport';
 import { EndpointChangeEvent, EndpointChangeListener, SwitchReason } from './EndpointTypes';
 import { LanFailoverCooldown } from './LanFailoverCooldown';
+import { LanProbeQualification } from './LanProbeQualification';
 import { WifiTrustCache } from './WifiTrustCache';
 
 interface EndpointObservation {
@@ -22,7 +23,7 @@ interface LocalProbe {
   token: CancelToken;
   timer: number;
   failures: number;
-  successes: number;
+  qualification: LanProbeQualification;
   successReason: SwitchReason;
 }
 
@@ -30,7 +31,6 @@ const UNKNOWN_PROBE_INTERVAL_MS: number = 10_000;
 const UNKNOWN_PROBE_MAX_ATTEMPTS: number = 3;
 const TRUSTED_PROBE_INTERVAL_MS: number = 3000;
 const TRUSTED_PROBE_MAX_ATTEMPTS: number = 5;
-const REQUIRED_LOCAL_SUCCESSES: number = 2;
 const CONFIRM_LOCAL_INTERVAL_MS: number = 1500;
 const LOCAL_HEALTH_INTERVAL_MS: number = 20_000;
 const LOCAL_RECHECK_INTERVAL_MS: number = 60_000;
@@ -178,7 +178,8 @@ export class EndpointRouter {
 
   private static startProbe(auth: SavedAuth, networkId: number, successReason: SwitchReason, delayMs: number): void {
     const probe: LocalProbe = {
-      auth, networkId, token: new CancelToken(), timer: -1, failures: 0, successes: 0, successReason
+      auth, networkId, token: new CancelToken(), timer: -1, failures: 0,
+      qualification: new LanProbeQualification(), successReason
     };
     EndpointRouter.probe = probe;
     EndpointRouter.scheduleProbe(probe, delayMs);
@@ -204,8 +205,7 @@ export class EndpointRouter {
     }
     probe.failures = 0;
     if (probe.auth.activeEndpoint === 'remote') {
-      probe.successes++;
-      if (probe.successes < REQUIRED_LOCAL_SUCCESSES) {
+      if (!probe.qualification.recordSuccess()) {
         EndpointRouter.scheduleProbe(probe, CONFIRM_LOCAL_INTERVAL_MS);
         return;
       }
@@ -220,7 +220,7 @@ export class EndpointRouter {
   }
 
   private static retryProbe(probe: LocalProbe): void {
-    probe.successes = 0;
+    probe.qualification.recordFailure();
     probe.failures++;
     EndpointRouter.switchEndpoint(probe.auth, 'remote', 'probe_failed');
     const ssid: string = NetworkStatus.getWifiSsid();

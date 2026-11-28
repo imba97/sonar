@@ -22,6 +22,15 @@ async function withOfflineDirectory(test: (temporary: string, offline: string) =
 
 export default function offlineIndexTest(): void {
   describe('OfflineIndex', () => {
+    it('keeps unindexed saved audio beside an explicitly empty index', 0, async (): Promise<void> => {
+      await withOfflineDirectory(async (temporary: string, offline: string): Promise<void> => {
+        await TaskPoolRunner.writeMediaIndex(temporary, offline, [], []);
+        const result = await TaskPoolRunner.loadMediaIndex(temporary, '.mp3', 1, offline);
+        expect(result.entries.length).assertEqual(0);
+        expect(CacheFileUtil.fileSize(offline + '/' + TRACK_FILE)).assertEqual(3);
+      });
+    });
+
     it('keeps saved audio when no index can be recovered', 0, async (): Promise<void> => {
       await withOfflineDirectory(async (temporary: string, offline: string): Promise<void> => {
         let failed: boolean = false;

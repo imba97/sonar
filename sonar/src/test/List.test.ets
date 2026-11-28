@@ -1,4 +1,5 @@
 import albumDetailsCacheTest from './AlbumDetailsCache.test';
+import coverRequestsTest from './CoverRequests.test';
 import deferredWritesTest from './DeferredWrites.test';
 import httpRetryTest from './HttpRetry.test';
 import lanFailoverTest from './LanFailover.test';
@@ -17,6 +18,7 @@ export default function testsuite() {
   httpRetryTest();
   lanFailoverTest();
   albumDetailsCacheTest();
+  coverRequestsTest();
   mediaCacheSnapshotTest();
   musicAlbumPagerTest();
   playbackSelectionTest();

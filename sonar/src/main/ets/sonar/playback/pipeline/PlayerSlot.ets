@@ -3,6 +3,12 @@ import { SongCache } from '../../cache/SongCache';
 import { Logger } from '../../common/Logger';
 import { StreamResource } from '../../network/media/StreamResource';
 import { AudioRenderSink } from './AudioRenderSink';
+import { PlaySinkPhase } from './PlaybackPipelineEvents';
+
+export function keepHealthyRemoteSource(opened: EndpointType | null, preferred: EndpointType | undefined,
+  phase: PlaySinkPhase): boolean {
+  return opened === 'remote' && preferred === 'local' && (phase === 'playing' || phase === 'paused');
+}
 
 export class PlayerSlot {
   readonly sink: AudioRenderSink = new AudioRenderSink();
@@ -54,9 +60,8 @@ export class PlayerSlot {
   }
 
   canKeepStreamingOnNetworkChange(): boolean {
-    const phase = this.sink.getPhase();
-    return this.isOnCurrentEndpoint() || (this.isStreamingFrom('remote') &&
-      this.streamResource?.getEndpoint() === 'local' && (phase === 'playing' || phase === 'paused'));
+    return this.isOnCurrentEndpoint() ||
+      keepHealthyRemoteSource(this.openedEndpoint, this.streamResource?.getEndpoint(), this.sink.getPhase());
   }
 
   getOpenedServerUrl(): string {

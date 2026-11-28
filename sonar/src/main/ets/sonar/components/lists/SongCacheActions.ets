@@ -16,6 +16,7 @@ export function songCacheStatusLabel(status: SongCacheStatus): string {
   switch (status) {
     case 'queued': return '排队中';
     case 'downloading': return '下载中';
+    case 'saving': return '正在保存';
     case 'cached': return '临时缓存';
     case 'saved': return '已保留离线';
     default: return '未缓存';
@@ -26,6 +27,7 @@ export function songCacheActionLabel(status: SongCacheStatus): string {
   switch (status) {
     case 'queued':
     case 'downloading': return '取消下载';
+    case 'saving': return songCacheStatusLabel(status);
     case 'cached': return '保留离线';
     case 'saved': return '移除离线缓存';
     default: return '下载到本地';
@@ -43,6 +45,8 @@ export async function applySongCacheAction(context: UIContext, song: Song, owner
       if (SongCache.cancelManualDownload(song.id)) {
         ToastUtil.showInContext(context, `已取消下载：${song.title}`);
       }
+      return;
+    case 'saving':
       return;
     case 'saved':
       await removeSongDownload(context, song, owner);

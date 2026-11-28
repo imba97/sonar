@@ -128,15 +128,17 @@ export struct BrowseSongRow {
         action: (): void => {
           void this.appendSongToPlaylist(song);
         }
-      },
-      {
+      }
+    ];
+    if (cacheStatus !== 'saving') {
+      items.push({
         value: songCacheActionLabel(cacheStatus),
         enabled: owner !== null,
         action: (): void => {
           void applySongCacheAction(this.getUIContext(), song, owner, cacheStatus);
         }
-      }
-    ];
+      });
+    }
     if (cacheStatus === 'cached') {
       items.push({
         value: '移除缓存',

@@ -31,7 +31,7 @@ export class ManualSongDownloads {
 
   status(songId: string, active: ManualDownloadTransfer | null): SongCacheStatus {
     if (active?.manual) {
-      return 'downloading';
+      return active.committing ? 'saving' : 'downloading';
     }
     return this.queued.has(songId) ? 'queued' : 'none';
   }

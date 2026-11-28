@@ -153,30 +153,33 @@ export struct SongDetailPage {
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
 
-        Column() {
-          Button(this.removingCache ? '处理中…' : songCacheActionLabel(this.cacheStatus))
-            .constraintSize({ minHeight: 44 })
-            .padding({ left: 14, right: 14 })
-            .fontSize(14)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
-            .backgroundColor(UiTokens.COLOR_PRIMARY_SOFT_BG)
-            .enabled(!this.removingCache)
-            .onClick((): void => { void this.handleCacheAction(); })
-          if (this.cacheStatus === 'cached') {
-            Button('移除缓存')
+        if (this.cacheStatus !== 'saving') {
+          Column() {
+            Button(this.removingCache ? '处理中…' : songCacheActionLabel(this.cacheStatus))
               .constraintSize({ minHeight: 44 })
               .padding({ left: 14, right: 14 })
               .fontSize(14)
-              .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
-              .backgroundColor(Color.Transparent)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
+              .backgroundColor(UiTokens.COLOR_PRIMARY_SOFT_BG)
               .enabled(!this.removingCache)
-              .onClick((): void => { void this.handleCacheAction(true); })
+              .onClick((): void => { void this.handleCacheAction(); })
+            if (this.cacheStatus === 'cached') {
+              Button('移除缓存')
+                .constraintSize({ minHeight: 44 })
+                .padding({ left: 14, right: 14 })
+                .fontSize(14)
+                .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
+                .backgroundColor(Color.Transparent)
+                .enabled(!this.removingCache)
+                .onClick((): void => { void this.handleCacheAction(true); })
+            }
           }
+          .flexShrink(0)
         }
-        .flexShrink(0)
       }
       .width('100%')
+      .constraintSize({ minHeight: 44 })
     }
   }
 

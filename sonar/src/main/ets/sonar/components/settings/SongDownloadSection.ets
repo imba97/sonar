@@ -25,7 +25,7 @@ export struct SongDownloadSection {
           .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
           .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(task.phase === 'saving' ? '正在保存' : songCacheStatusLabel(task.phase))
+        Text(songCacheStatusLabel(task.phase))
           .fontSize(13)
           .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
       }

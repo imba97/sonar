@@ -30,6 +30,20 @@ export struct AlbumDetailPage {
     ToastUtil.show(this, message, 1600);
   }
 
+  private albumTitle(): string {
+    return this.vm.album?.title || this.vm.album?.name ||
+      this.route?.album.title || this.route?.album.name || '未知专辑';
+  }
+
+  private artistLine(): string {
+    const artist: string = this.vm.album?.artist || this.route?.album.artist || '未知歌手';
+    return this.vm.album === null ? artist : `${artist} · ${this.vm.songs.length} 首`;
+  }
+
+  private coverArtId(): string {
+    return this.vm.album?.coverArt || this.route?.album.coverArt || '';
+  }
+
   @Builder
   buildAlbumCoverMenu() {
     MoreMenuIconButton({
@@ -56,9 +70,9 @@ export struct AlbumDetailPage {
     if (!this.belongsToActiveAccount(this.route) || this.vm.album === null || this.vm.songs.length === 0) {
       return;
     }
-    const title: string = this.vm.album.title ?? this.vm.album.name ?? '专辑';
+    const title: string = this.albumTitle();
     try {
-      const result: PlaylistAppendResult = await PlaybackService.appendToPlaylist(this.vm.songs, this.vm.album.coverArt);
+      const result: PlaylistAppendResult = await PlaybackService.appendToPlaylist(this.vm.songs, this.coverArtId());
       this.showToast(playlistAppendMessage(result, title));
     } catch (err) {
       const message: string = (err as Error).message;
@@ -73,8 +87,7 @@ export struct AlbumDetailPage {
     }
     this._playAllLoading = true;
     try {
-      const coverArt: string = this.vm.album.coverArt ?? '';
-      await PlaybackService.playQueue(this.vm.songs, 0, coverArt);
+      await PlaybackService.playQueue(this.vm.songs, 0, this.coverArtId());
     } catch (err) {
       const message: string = (err as Error).message;
       this.showToast(message.length > 0 ? message : '播放专辑失败');
@@ -98,7 +111,7 @@ export struct AlbumDetailPage {
 
   private openDestination(context: NavDestinationContext): void {
     const route: AlbumDetailRouteParam | null = (context.pathInfo.param as AlbumDetailRouteParam | undefined) ?? null;
-    if (route === null || typeof route.albumId !== 'string' || route.albumId.trim().length === 0 ||
+    if (route === null || typeof route.album?.id !== 'string' || route.album.id.trim().length === 0 ||
       !this.belongsToActiveAccount(route)) {
       return;
     }
@@ -109,7 +122,7 @@ export struct AlbumDetailPage {
   private loadAlbum(): void {
     const route: AlbumDetailRouteParam | null = this.route;
     if (route !== null && this.belongsToActiveAccount(route) && !this.vm.isLoading) {
-      void this.vm.load(route.albumId);
+      void this.vm.load(route.album.id);
     }
   }
 
@@ -121,8 +134,8 @@ export struct AlbumDetailPage {
   buildAlbumHeader() {
     Column() {
       Stack({ alignContent: Alignment.TopEnd }) {
-        if (this.vm.album !== null && this.vm.album.coverArt !== undefined && this.vm.album.coverArt.length > 0) {
-          CachedCoverImage({ coverArtId: this.vm.album.coverArt, displaySize: 480, tileSize: 180, radius: 18 })
+        if (this.coverArtId().length > 0) {
+          CachedCoverImage({ coverArtId: this.coverArtId(), displaySize: 480, tileSize: 180, radius: 18 })
         } else {
           Column() {
             Text('♪')
@@ -143,19 +156,17 @@ export struct AlbumDetailPage {
       .width(180)
       .height(180)
 
-      if (this.vm.album !== null) {
-        Text(this.vm.album.title ?? this.vm.album.name ?? '未知专辑')
-          .fontSize(20)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
-          .margin({ top: 14 })
-          .width('100%')
-          .textAlign(TextAlign.Center)
-        Text(`${this.vm.album.artist} · ${this.vm.songs.length} 首`)
-          .fontSize(13)
-          .fontColor(UiTokens.COLOR_MUSIC_ARTIST)
-          .margin({ top: 6 })
-      }
+      Text(this.albumTitle())
+        .fontSize(20)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
+        .margin({ top: 14 })
+        .width('100%')
+        .textAlign(TextAlign.Center)
+      Text(this.artistLine())
+        .fontSize(13)
+        .fontColor(UiTokens.COLOR_MUSIC_ARTIST)
+        .margin({ top: 6 })
     }
     .width('100%')
     .padding({ top: 8, bottom: 14 })
@@ -173,40 +184,39 @@ export struct AlbumDetailPage {
   }
 
   @LocalBuilder
-  buildEmptyAlbum() {
-    EmptyState({ icon: '', title: '暂无曲目' })
-  }
-
-  @LocalBuilder
-  buildStatus() {
-    if (this.route === null) {
-      EmptyState({ icon: '', title: '专辑详情不可用' })
-    } else if (this.vm.isLoading) {
-      LoadingState({ message: '正在加载专辑详情…' })
-    } else {
-      ErrorState({
-        message: this.vm.errorMessage.length > 0 ? this.vm.errorMessage : '专辑详情加载失败',
-        onRetryPress: () => this.loadAlbum()
-      })
+  buildTrackStatus() {
+    Row() {
+      if (this.vm.album !== null) {
+        EmptyState({ icon: '', title: '暂无曲目' })
+      } else if (this.vm.isLoading) {
+        LoadingState({ message: '正在加载专辑详情…' })
+      } else {
+        ErrorState({
+          message: this.vm.errorMessage.length > 0 ? this.vm.errorMessage : '专辑详情加载失败',
+          onRetryPress: () => this.loadAlbum()
+        })
+      }
     }
+    .width('100%')
+    .padding({ top: 12, bottom: 16 })
   }
 
   @LocalBuilder
   buildDestinationContent() {
     Column() {
-      if (this.route !== null && this.vm.album !== null) {
+      if (this.route !== null) {
         MusicListView({
           songs: this.vm.songs,
           dataSource: this.vm.songRows,
           scroller: this.scroller,
           header: this.buildListHeader,
-          emptyContent: this.buildEmptyAlbum,
-          albumCoverArtId: this.vm.album?.coverArt ?? '',
+          emptyContent: this.buildTrackStatus,
+          albumCoverArtId: this.coverArtId(),
           bottomOffset: ImmersivePageOffsets.secondaryContentEnd(this.bottomInset) + 16
         })
       } else {
         Column() {
-          this.buildStatus()
+          EmptyState({ icon: '', title: '专辑详情不可用' })
         }
         .width('100%')
         .layoutWeight(1)

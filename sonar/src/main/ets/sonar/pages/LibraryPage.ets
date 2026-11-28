@@ -72,13 +72,13 @@ export struct LibraryPage {
     ToastUtil.show(this, message, 1600);
   }
 
-  private openAlbumDetails(albumId: string): void {
+  private openAlbumDetails(album: Album): void {
     const owner: SavedAuth | null = AuthStore.getInstance().getCredentials();
-    if (this.authPhase !== 'authenticated' || owner === null || albumId.trim().length === 0) {
+    if (this.authPhase !== 'authenticated' || owner === null || album.id.trim().length === 0) {
       return;
     }
     const route: AlbumDetailRouteParam = {
-      albumId,
+      album,
       ownerServer: owner.remoteServerUrl,
       ownerUsername: owner.username
     };
@@ -184,7 +184,7 @@ export struct LibraryPage {
               })
             }
             .margin({ bottom: LibraryGridLayout.mainAxisItemGap() })
-            .onClick(() => this.openAlbumDetails(album.id))
+            .onClick(() => this.openAlbumDetails(album))
           }, (album: Album, index: number) => `${album.id}_${index}`)
         }
       }

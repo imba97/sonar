@@ -52,15 +52,18 @@ export class SonarConfigCodec {
   }
 
   static async importConfig(base64Input: string, password: string): Promise<SonarConfigPayload> {
-    const trimmed = base64Input.trim();
-    if (trimmed.length === 0) {
+    const base64: string = base64Input.replace(/\s+/g, '');
+    if (base64.length === 0) {
       throw new ConfigCodecError('配置内容为空');
     }
     SonarConfigCodec.requirePassword(password);
+    if (base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
+      throw new ConfigCodecError('无效的 Base64 配置');
+    }
     const base64Helper = new util.Base64Helper();
     let envelopeJson: string;
     try {
-      const envelopeBytes = base64Helper.decodeSync(trimmed);
+      const envelopeBytes = base64Helper.decodeSync(base64);
       envelopeJson = ConfigCryptoUtil.bytesToUtf8(envelopeBytes);
     } catch (_err) {
       throw new ConfigCodecError('无效的 Base64 配置');

@@ -4,13 +4,13 @@ import { SubsonicApi } from '../network/api/SubsonicApi';
 import { MusicTabSettingsStore } from '../settings/MusicTabSettingsStore';
 import { RecentPlayEntry, RecentPlayHistoryStore, RecentPlayRemovalResult } from '../settings/RecentPlayHistoryStore';
 import { ListDataSource } from '../ui/layout/ListDataSource';
-import { AlbumPage, AlbumPager, LoadMoreAction } from './AlbumPager';
+import { LoadMoreAction, ResultPage, ResultPager } from './ResultPager';
 import { MUSIC_ALBUM_PAGE_SIZE, MusicListPage, MusicListSource } from './MusicListSource';
 import { omitRemovedPlays, RecentPlayChanges, resolveRecentPlayChanges } from './RecentPlayRows';
 import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
 
 const RANDOM_SONGS_SIZE: number = 100;
-const SEARCH_SONGS_SIZE: number = 50;
+const SEARCH_SONG_PAGE_SIZE: number = 50;
 
 @Observed
 export class MusicViewModel {
@@ -20,14 +20,13 @@ export class MusicViewModel {
   songs: Song[] = [];
   readonly songRows: ListDataSource<Song> = new ListDataSource<Song>();
   searchQuery: string = '';
-  isSearchMode: boolean = false;
   isLoading: boolean = false;
   isLoadingMore: boolean = false;
   loadMoreAction: LoadMoreAction = 'none';
   hasMore: boolean = false;
   errorMessage: string = '';
   authExpired: boolean = false;
-  private albumPager: AlbumPager = new AlbumPager(MUSIC_ALBUM_PAGE_SIZE);
+  private pager: ResultPager = new ResultPager(MUSIC_ALBUM_PAGE_SIZE);
   private recentOffset: number = 0;
   private recentPlays: readonly RecentPlayEntry[] = [];
   private pendingRecent: readonly RecentPlayEntry[] | null = null;
@@ -41,11 +40,14 @@ export class MusicViewModel {
     return MusicViewModel.session;
   }
 
+  get isSearchMode(): boolean {
+    return this.searchQuery.length > 0;
+  }
+
   reset(): void {
     this.requests.cancel();
     this.updateSongs([]);
     this.searchQuery = '';
-    this.isSearchMode = false;
     this.isLoading = false;
     this.resetPagination();
     this.errorMessage = '';
@@ -93,7 +95,6 @@ export class MusicViewModel {
       this.updateSongs([]);
     }
     this.searchQuery = query;
-    this.isSearchMode = query.length > 0;
     this.isLoading = true;
     this.resetPagination();
     this.errorMessage = '';
@@ -110,14 +111,7 @@ export class MusicViewModel {
         this.kindRestored = true;
       }
 
-      if (query.length > 0) {
-        const response = await SubsonicApi.search3(query, {
-          artistCount: 0, albumCount: 0, songCount: SEARCH_SONGS_SIZE, cancelToken: request.token
-        });
-        if (this.requests.isCurrent(request)) {
-          this.updateSongs(response.searchResult3?.song ?? []);
-        }
-      } else if (this.kind === 'random') {
+      if (query.length === 0 && this.kind === 'random') {
         const songs: Song[] = refreshRandom || this.randomSongs === null ?
           await SubsonicApi.getRandomSongs(RANDOM_SONGS_SIZE, request.token) : this.randomSongs;
         if (this.requests.isCurrent(request)) {
@@ -125,7 +119,7 @@ export class MusicViewModel {
           this.updateSongs(songs);
         }
       } else {
-        if (this.kind === 'recent') {
+        if (query.length === 0 && this.kind === 'recent') {
           const entries: RecentPlayEntry[] = await this.watchRecent(request.auth);
           if (!this.requests.isCurrent(request)) {
             return undefined;
@@ -180,8 +174,10 @@ export class MusicViewModel {
   }
 
   private async loadPage(request: ViewRequest): Promise<void> {
-    if (this.kind !== 'recent') {
-      const page: AlbumPage<Song> = await MusicListSource.albumPage(this.kind, this.albumPager, this.songs, request);
+    if (this.isSearchMode || this.kind !== 'recent') {
+      const page: ResultPage<Song> = this.isSearchMode ?
+        await MusicListSource.searchPage(this.searchQuery, this.pager, request) :
+        await MusicListSource.albumPage(this.kind, this.pager, this.songs, request);
       if (this.requests.isCurrent(request)) {
         if (page.items.length > 0) {
           this.updateSongs(this.songs.concat(page.items), true);
@@ -230,7 +226,7 @@ export class MusicViewModel {
     this.isLoadingMore = false;
     this.loadMoreAction = 'none';
     this.hasMore = false;
-    this.albumPager = new AlbumPager(MUSIC_ALBUM_PAGE_SIZE);
+    this.pager = new ResultPager(this.isSearchMode ? SEARCH_SONG_PAGE_SIZE : MUSIC_ALBUM_PAGE_SIZE);
     this.unsubscribeRecent?.();
     this.unsubscribeRecent = null;
     this.recentOffset = 0;

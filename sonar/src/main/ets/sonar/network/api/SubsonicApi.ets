@@ -43,6 +43,7 @@ interface SearchOptions {
   albumCount?: number;
   albumOffset?: number;
   songCount?: number;
+  songOffset?: number;
   cancelToken?: CancelToken;
 }
 
@@ -179,7 +180,8 @@ export class SubsonicApi {
       'artistCount', String(options.artistCount ?? 20),
       'albumCount', String(options.albumCount ?? 20),
       'albumOffset', String(options.albumOffset ?? 0),
-      'songCount', String(options.songCount ?? 20)
+      'songCount', String(options.songCount ?? 20),
+      'songOffset', String(options.songOffset ?? 0)
     ], { cancelToken: options.cancelToken });
     if (resp.searchResult3 !== undefined) {
       resp.searchResult3.artist = SubsonicApi.toArray(resp.searchResult3.artist);

@@ -1,6 +1,7 @@
 import { MusicListKind, Song } from '../api/SubsonicTypes';
 import { AuthPhase } from '../auth/AuthSession';
 import { SuccessButton } from '../components/buttons/SuccessButton';
+import { GlassSearchBar } from '../components/forms/GlassSearchBar';
 import {
   MUSIC_KIND_INDEX_RANDOM,
   MusicKindSegment,
@@ -27,10 +28,12 @@ export struct MusicPage {
   @StorageProp('topRectHeight') topInset: number = 0;
   @StorageProp('bottomRectHeight') bottomInset: number = 0;
   @State vm: MusicViewModel = MusicViewModel.getInstance();
+  @State private searchDraft: string = '';
   @State private refreshSpinDeg: number = 0;
   @State private randomRefreshing: boolean = false;
 
   aboutToAppear(): void {
+    this.searchDraft = this.vm.searchQuery;
     this.onAuthSnapshotChanged();
   }
 
@@ -39,7 +42,29 @@ export struct MusicPage {
       void this.vm.activate();
     } else {
       this.vm.reset();
+      this.searchDraft = '';
     }
+  }
+
+  private updateSearchDraft(value: string): void {
+    this.searchDraft = value;
+    if (value.length === 0 && this.vm.isSearchMode) {
+      this.submitSearch('');
+    }
+  }
+
+  private submitSearch(value: string): void {
+    const query: string = value.trim();
+    this.searchDraft = query;
+    if (query === this.vm.searchQuery && (this.vm.isLoading || this.vm.errorMessage.length === 0)) {
+      return;
+    }
+    this.scrollToListStart();
+    void this.vm.searchSongs(query);
+  }
+
+  private scrollToListStart(): void {
+    this.tabScrollerBridge.scrollerForTab(0).scrollToIndex(0, false);
   }
 
   private retryLoad(): void {
@@ -66,7 +91,8 @@ export struct MusicPage {
 
   private async handleKindSelect(index: number): Promise<void> {
     const nextKind: MusicListKind = musicKindFromIndex(index);
-    if (index === MUSIC_KIND_INDEX_RANDOM &&
+    this.searchDraft = '';
+    if (!this.vm.isSearchMode && index === MUSIC_KIND_INDEX_RANDOM &&
       musicKindToIndex(this.vm.kind) === MUSIC_KIND_INDEX_RANDOM) {
       if (this.randomRefreshing || this.vm.isLoading) {
         return;
@@ -83,14 +109,23 @@ export struct MusicPage {
       }
       return;
     }
+    if (this.vm.isSearchMode || nextKind !== this.vm.kind) {
+      this.scrollToListStart();
+    }
     await this.vm.setKind(nextKind);
   }
 
   @LocalBuilder
   buildMusicListHeader() {
     Column({ space: UiTokens.SECTION_GAP }) {
+      GlassSearchBar({
+        keyword: this.searchDraft,
+        placeholder: '搜索歌曲',
+        onKeywordChange: (value: string): void => this.updateSearchDraft(value),
+        onSubmit: (value: string): void => this.submitSearch(value)
+      })
       MusicKindSegment({
-        selectedIndex: musicKindToIndex(this.vm.kind),
+        selectedIndex: this.vm.isSearchMode ? -1 : musicKindToIndex(this.vm.kind),
         refreshSpinDeg: this.refreshSpinDeg,
         onSelect: (index: number) => {
           void this.handleKindSelect(index);
@@ -107,7 +142,7 @@ export struct MusicPage {
   @LocalBuilder
   buildListStatus() {
     if (this.vm.isLoading) {
-      LoadingState({ message: '正在加载歌曲…' })
+      LoadingState({ message: this.vm.isSearchMode ? '正在搜索歌曲…' : '正在加载歌曲…' })
     } else if (this.vm.errorMessage.length > 0) {
       Column() {
         ErrorState({
@@ -131,8 +166,9 @@ export struct MusicPage {
     } else {
       EmptyState({
         icon: '',
-        title: this.vm.loadMoreAction === 'continue' ? '暂未找到歌曲' : '暂无歌曲',
-        subtitle: this.vm.loadMoreAction === 'continue' ? '可以继续查找后续专辑' : '还没有可展示的曲目',
+        title: this.vm.isSearchMode || this.vm.loadMoreAction === 'continue' ? '未找到歌曲' : '暂无歌曲',
+        subtitle: this.vm.loadMoreAction === 'continue' ? '可以继续加载更多结果' :
+          (this.vm.isSearchMode ? '试试其他关键词' : '还没有可展示的曲目'),
         contentPaddingTop: 56
       })
     }
@@ -148,7 +184,7 @@ export struct MusicPage {
       scroller: this.tabScrollerBridge.scrollerForTab(0),
       header: this.buildMusicListHeader,
       emptyContent: this.buildListStatus,
-      showRemoveFromRecent: this.vm.kind === 'recent',
+      showRemoveFromRecent: !this.vm.isSearchMode && this.vm.kind === 'recent',
       isLoadingMore: this.vm.isLoadingMore,
       loadMoreAction: this.vm.loadMoreAction,
       bottomOffset: ImmersivePageOffsets.tabContentEnd(this.bottomInset, this.rootTabActive),

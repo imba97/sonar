@@ -4,7 +4,7 @@ import { SongMetadataCache } from '../cache/SongMetadataCache';
 import { SubsonicApi } from '../network/api/SubsonicApi';
 import { SubsonicResponseParser } from '../network/api/SubsonicResponseParser';
 import { RecentPlayEntry } from '../settings/RecentPlayHistoryStore';
-import { AlbumPage, AlbumPager } from './AlbumPager';
+import { ResultPage, ResultPager } from './ResultPager';
 import { ViewRequest } from './ViewRequestGate';
 
 const RECENT_PAGE_SIZE: number = 60;
@@ -19,21 +19,34 @@ export interface MusicListPage {
 }
 
 export class MusicListSource {
-  static async albumPage(kind: MusicListKind, pager: AlbumPager, currentSongs: Song[],
-    request: ViewRequest): Promise<AlbumPage<Song>> {
+  static async albumPage(kind: MusicListKind, pager: ResultPager, currentSongs: Song[],
+    request: ViewRequest): Promise<ResultPage<Song>> {
     const type: string = kind === 'frequent' ? 'frequent' : 'newest';
     const seenSongs: Set<string> = new Set(currentSongs.map((song: Song): string => song.id));
-    const page: AlbumPage<Song> = await pager.next<Song>(request,
+    const page: ResultPage<Song> = await pager.next<Album, Song>(request,
       async (offset: number, size: number): Promise<Album[]> => {
         const response = await SubsonicApi.getAlbumList2(type, size, offset, request.token);
         return response.albumList2.album ?? [];
       },
+      (album: Album): string => album.id,
       async (albums: Album[]): Promise<Song[]> =>
         MusicListSource.unseenSongs(await MusicListSource.loadAlbums(albums, request), seenSongs));
     if (kind === 'frequent') {
       page.items.sort((left: Song, right: Song): number => (right.playCount ?? 0) - (left.playCount ?? 0));
     }
     return page;
+  }
+
+  static searchPage(query: string, pager: ResultPager, request: ViewRequest): Promise<ResultPage<Song>> {
+    return pager.next<Song, Song>(request,
+      async (offset: number, size: number): Promise<Song[]> => {
+        const response = await SubsonicApi.search3(query, {
+          artistCount: 0, albumCount: 0, songCount: size, songOffset: offset, cancelToken: request.token
+        });
+        return response.searchResult3?.song ?? [];
+      },
+      (song: Song): string => song.id,
+      (songs: Song[]): Promise<Song[]> => Promise.resolve(songs));
   }
 
   static async recentPage(entries: readonly RecentPlayEntry[], offset: number, request: ViewRequest): Promise<MusicListPage> {

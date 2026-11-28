@@ -1,17 +1,16 @@
-import { Album } from '../api/SubsonicTypes';
 import { ViewRequest } from './ViewRequestGate';
 
 const MAX_PAGES_PER_SCAN: number = 4;
 
 export type LoadMoreAction = 'none' | 'retry' | 'continue';
 
-export interface AlbumPage<T> {
+export interface ResultPage<T> {
   items: T[];
   hasMore: boolean;
   pauseRequired: boolean;
 }
 
-export class AlbumPager {
+export class ResultPager {
   private offset: number = 0;
   private readonly seenIds: Set<string> = new Set<string>();
   private readonly pageSize: number;
@@ -20,27 +19,28 @@ export class AlbumPager {
     this.pageSize = pageSize;
   }
 
-  async next<T>(request: ViewRequest, fetch: (offset: number, size: number) => Promise<Album[]>,
-    resolve: (albums: Album[]) => Promise<T[]>): Promise<AlbumPage<T>> {
+  async next<T, R>(request: ViewRequest, fetch: (offset: number, size: number) => Promise<T[]>,
+    identify: (item: T) => string, resolve: (batch: T[]) => Promise<R[]>): Promise<ResultPage<R>> {
     for (let scanned: number = 0; scanned < MAX_PAGES_PER_SCAN; scanned++) {
       request.requireActive();
-      const albums: Album[] = await fetch(this.offset, this.pageSize);
+      const batch: T[] = await fetch(this.offset, this.pageSize);
       request.requireActive();
       const batchIds: Set<string> = new Set<string>();
-      const unseen: Album[] = albums.filter((album: Album): boolean => {
-        if (this.seenIds.has(album.id) || batchIds.has(album.id)) {
+      const unseen: T[] = batch.filter((item: T): boolean => {
+        const id: string = identify(item);
+        if (this.seenIds.has(id) || batchIds.has(id)) {
           return false;
         }
-        batchIds.add(album.id);
+        batchIds.add(id);
         return true;
       });
-      const items: T[] = unseen.length > 0 ? await resolve(unseen) : [];
+      const items: R[] = unseen.length > 0 ? await resolve(unseen) : [];
       request.requireActive();
-      this.offset += albums.length;
+      this.offset += batch.length;
       for (const id of batchIds) {
         this.seenIds.add(id);
       }
-      const hasMore: boolean = albums.length >= this.pageSize;
+      const hasMore: boolean = batch.length >= this.pageSize;
       if (items.length > 0 || !hasMore) {
         return { items, hasMore, pauseRequired: false };
       }

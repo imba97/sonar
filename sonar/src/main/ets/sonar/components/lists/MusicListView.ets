@@ -4,7 +4,7 @@ import { PlaybackService } from '../../playback/PlaybackService';
 import { BarToneSampler } from '../../ui/color/BarToneSampler';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { ListDataSource } from '../../ui/layout/ListDataSource';
-import { LoadMoreAction } from '../../viewmodel/AlbumPager';
+import { LoadMoreAction } from '../../viewmodel/ResultPager';
 import { BrowseSongRow } from './BrowseSongRow';
 import { ListPaginationFooter } from './ListPaginationFooter';
 import { buildSongDivider } from './SongListText';

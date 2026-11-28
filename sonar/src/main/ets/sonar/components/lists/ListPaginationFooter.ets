@@ -1,5 +1,5 @@
 import { UiTokens } from '../../ui/tokens/UiTokens';
-import { LoadMoreAction } from '../../viewmodel/AlbumPager';
+import { LoadMoreAction } from '../../viewmodel/ResultPager';
 import { PrimaryButton } from '../buttons/PrimaryButton';
 
 @Component

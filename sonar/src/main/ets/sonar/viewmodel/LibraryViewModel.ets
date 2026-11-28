@@ -1,7 +1,7 @@
 import { Album } from '../api/SubsonicTypes';
 import { SubsonicApi } from '../network/api/SubsonicApi';
 import { ListDataSource } from '../ui/layout/ListDataSource';
-import { AlbumPage, AlbumPager, LoadMoreAction } from './AlbumPager';
+import { LoadMoreAction, ResultPage, ResultPager } from './ResultPager';
 import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
 
 const PAGE_SIZE: number = 60;
@@ -18,7 +18,7 @@ export class LibraryViewModel {
   errorMessage: string = '';
   authExpired: boolean = false;
   private firstPageRequested: boolean = false;
-  private pager: AlbumPager = new AlbumPager(PAGE_SIZE);
+  private pager: ResultPager = new ResultPager(PAGE_SIZE);
   private readonly requests: ViewRequestGate = new ViewRequestGate();
 
   get isSearchMode(): boolean {
@@ -36,7 +36,7 @@ export class LibraryViewModel {
     this.errorMessage = '';
     this.authExpired = false;
     this.firstPageRequested = false;
-    this.pager = new AlbumPager(PAGE_SIZE);
+    this.pager = new ResultPager(PAGE_SIZE);
   }
 
   async ensureLoaded(): Promise<void> {
@@ -57,7 +57,7 @@ export class LibraryViewModel {
     this.hasMore = false;
     this.errorMessage = '';
     this.authExpired = false;
-    this.pager = new AlbumPager(PAGE_SIZE);
+    this.pager = new ResultPager(PAGE_SIZE);
 
     try {
       await this.loadPage(request, query);
@@ -111,8 +111,9 @@ export class LibraryViewModel {
   }
 
   private async loadPage(request: ViewRequest, query: string): Promise<void> {
-    const page: AlbumPage<Album> = await this.pager.next<Album>(request,
+    const page: ResultPage<Album> = await this.pager.next<Album, Album>(request,
       (offset: number, size: number): Promise<Album[]> => this.fetchAlbums(request, query, offset, size),
+      (album: Album): string => album.id,
       (albums: Album[]): Promise<Album[]> => Promise.resolve(albums));
     if (this.requests.isCurrent(request)) {
       if (page.items.length > 0) {

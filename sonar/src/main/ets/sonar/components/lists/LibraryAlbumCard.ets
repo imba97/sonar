@@ -1,6 +1,5 @@
 import { Album } from '../../api/SubsonicTypes';
 import { CardContainer } from '../layout/CardContainer';
-import { AutoMarqueeText } from '../layout/AutoMarqueeText';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { BarToneSampler } from '../../ui/color/BarToneSampler';
 import { CachedCoverImage } from './CachedCoverImage';
@@ -72,14 +71,14 @@ export struct LibraryAlbumCard {
         this.buildAlbumCover()
 
         Column({ space: 4 }) {
-          AutoMarqueeText({
-            text: this.album.title ?? this.album.name ?? '未知专辑',
-            fontSize: 15,
-            fontWeight: FontWeight.Medium,
-            fontColor: UiTokens.COLOR_TEXT_PRIMARY
-          })
+          Text(this.album.title ?? this.album.name ?? '未知专辑')
+            .fontSize(15)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
             .width('100%')
             .height(UiTokens.LIBRARY_CARD_TITLE_HEIGHT)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
 
           Text(this.album.artist.length > 0 ? this.album.artist : '未知歌手')
             .fontSize(13)

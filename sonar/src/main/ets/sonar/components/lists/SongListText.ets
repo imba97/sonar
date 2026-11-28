@@ -44,7 +44,7 @@ export struct SongListTitle {
       secondaryText: this.artist,
       secondaryFontSize: 11,
       secondaryFontColor: UiTokens.COLOR_MUSIC_ARTIST,
-      secondaryGapVp: 6
+      marqueeEnabled: this.highlighted
     })
   }
 }

@@ -13,6 +13,7 @@ export class MediaCacheDisk {
   // Oldest first. Persist the order so reopening the account retains the eviction order.
   private readonly entries: Map<string, CachedMediaFile> = new Map<string, CachedMediaFile>();
   private usedBytes: number = 0;
+  private offlineBytes: number = 0;
   private newestId: string = '';
 
   constructor(directory: string, extension: string, minimumSize: number) {
@@ -39,8 +40,12 @@ export class MediaCacheDisk {
       const result: CacheIndexResult = await TaskPoolRunner.loadMediaIndex(
         this.directory, this.extension, this.minimumSize);
       this.entries.clear();
+      this.offlineBytes = 0;
       for (const entry of result.entries) {
         this.entries.set(entry.id, entry);
+        if (entry.keepOffline === true) {
+          this.offlineBytes += entry.sizeBytes;
+        }
       }
       this.usedBytes = result.usedBytes;
       this.newestId = result.entries[result.entries.length - 1]?.id ?? '';
@@ -86,11 +91,38 @@ export class MediaCacheDisk {
     if (id === this.newestId && old?.fileName === fileName && old.sizeBytes === sizeBytes) {
       return;
     }
+    const entry: CachedMediaFile = { id: id, fileName: fileName, sizeBytes: sizeBytes };
+    if (old?.keepOffline === true) {
+      entry.keepOffline = true;
+      this.offlineBytes += sizeBytes - old.sizeBytes;
+    }
     this.entries.delete(id);
-    this.entries.set(id, { id: id, fileName: fileName, sizeBytes: sizeBytes });
+    this.entries.set(id, entry);
     this.usedBytes += sizeBytes - (old?.sizeBytes ?? 0);
     this.newestId = id;
     this.persist.markDirty();
+  }
+
+  recordWithinLimit(id: string, fileName: string, sizeBytes: number, limit: number, pinnedId: string,
+    keepOffline: boolean): string[] {
+    this.record(id, fileName, sizeBytes);
+    const removed: string[] = this.evict(limit, pinnedId);
+    if (keepOffline) {
+      this.keepOffline(id);
+    }
+    return removed;
+  }
+
+  keepOffline(id: string): boolean {
+    const entry: CachedMediaFile | undefined = this.entries.get(id);
+    if (entry === undefined || entry.keepOffline === true) {
+      return false;
+    }
+    entry.keepOffline = true;
+    this.offlineBytes += entry.sizeBytes;
+    this.persist.markDirty();
+    void this.persist.flush();
+    return true;
   }
 
   remove(id: string): boolean {
@@ -100,6 +132,9 @@ export class MediaCacheDisk {
     }
     this.entries.delete(id);
     this.usedBytes -= entry.sizeBytes;
+    if (entry.keepOffline === true) {
+      this.offlineBytes -= entry.sizeBytes;
+    }
     if (id === this.newestId) {
       this.newestId = '';
     }
@@ -109,12 +144,13 @@ export class MediaCacheDisk {
 
   evict(limit: number, pinnedId: string): string[] {
     const removed: string[] = [];
-    for (const id of this.entries.keys()) {
-      if (this.usedBytes <= limit) {
+    const target: number = Math.max(limit, this.reservedBytes(pinnedId));
+    for (const entry of this.entries.values()) {
+      if (this.usedBytes <= target) {
         break;
       }
-      if (id !== pinnedId && this.remove(id)) {
-        removed.push(id);
+      if (entry.id !== pinnedId && entry.keepOffline !== true && this.remove(entry.id)) {
+        removed.push(entry.id);
       }
     }
     return removed;
@@ -124,9 +160,20 @@ export class MediaCacheDisk {
     return this.usedBytes;
   }
 
+  getOfflineBytes(): number {
+    return this.offlineBytes;
+  }
+
   availableFor(id: string, limit: number, pinnedId: string): number {
-    const reserved: number = id === pinnedId ? 0 : this.entries.get(pinnedId)?.sizeBytes ?? 0;
-    return Math.max(0, limit - reserved);
+    return Math.max(0, limit - this.reservedBytes(pinnedId, id));
+  }
+
+  private reservedBytes(pinnedId: string, replacingId: string = ''): number {
+    const replacing: CachedMediaFile | undefined = this.entries.get(replacingId);
+    const pinned: CachedMediaFile | undefined = this.entries.get(pinnedId);
+    const replacingBytes: number = replacing?.keepOffline === true ? replacing.sizeBytes : 0;
+    const pinnedBytes: number = pinnedId !== replacingId && pinned?.keepOffline !== true ? pinned?.sizeBytes ?? 0 : 0;
+    return this.offlineBytes - replacingBytes + pinnedBytes;
   }
 
   flush(): Promise<void> {

@@ -26,6 +26,7 @@ export struct CacheSettingsSection {
   @Prop @Watch('syncMode') mode: AutoCacheMode = 'wifi_only';
   @Prop @Watch('syncLimit') limitGb: CacheLimitGb = 2;
   @Prop usedBytes: number = 0;
+  @Prop offlineBytes: number = 0;
   @Prop showUsage: boolean = false;
   @Prop loadState: CacheSettingsLoadState = 'loading';
   onRetryLoad: () => void = () => {};
@@ -52,6 +53,15 @@ export struct CacheSettingsSection {
   private syncLimit(): void {
     this.limitIndex = CACHE_LIMITS.indexOf(this.limitGb);
     this.limitLabel = LIMIT_OPTIONS[this.limitIndex].value;
+  }
+
+  private usageDescription(): string {
+    if (!this.showUsage) {
+      return '登录后查看当前账号用量';
+    }
+    const usage: string = `已用 ${SongCacheStore.formatBytes(this.usedBytes)} / ${this.limitGb} GB`;
+    return this.offlineBytes > 0 ?
+      usage + `\n已保留离线 ${SongCacheStore.formatBytes(this.offlineBytes)}` : usage;
   }
 
   private async saveMode(index: number): Promise<void> {
@@ -120,8 +130,7 @@ export struct CacheSettingsSection {
       Row() {
         this.rowLabel({
           title: '缓存上限',
-          description: this.showUsage ? `已用 ${SongCacheStore.formatBytes(this.usedBytes)} / ${this.limitGb} GB` :
-            '登录后查看当前账号用量'
+          description: this.usageDescription()
         })
         Select(LIMIT_OPTIONS)
           .selected($$this.limitIndex)

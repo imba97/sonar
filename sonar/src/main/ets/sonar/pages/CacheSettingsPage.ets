@@ -13,6 +13,7 @@ import { UiTokens } from '../ui/tokens/UiTokens';
 export struct CacheSettingsPage {
   @StorageProp('authPhase') private authPhase: AuthPhase = 'booting';
   @StorageProp('songCacheUsedBytes') private songCacheUsedBytes: number = 0;
+  @StorageProp('songCacheOfflineBytes') private songCacheOfflineBytes: number = 0;
   @StorageProp('songCacheLimitGb') private songCacheLimitGb: CacheLimitGb = 2;
   @StorageProp('songCacheAutoMode') private songCacheAutoMode: AutoCacheMode = 'wifi_only';
   @StorageProp('coverCacheUsedBytes') private coverCacheUsedBytes: number = 0;
@@ -65,6 +66,7 @@ export struct CacheSettingsPage {
         mode: this.songCacheAutoMode,
         limitGb: this.songCacheLimitGb,
         usedBytes: this.songCacheUsedBytes,
+        offlineBytes: this.songCacheOfflineBytes,
         showUsage: this.authPhase === 'authenticated',
         loadState: this.songLoadState,
         onRetryLoad: (): void => { void this.loadSongSettings(); },

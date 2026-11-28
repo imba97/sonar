@@ -6,6 +6,7 @@ export interface CachedMediaFile {
   id: string;
   fileName: string;
   sizeBytes: number;
+  keepOffline?: boolean;
 }
 
 export interface CacheIndexResult {
@@ -61,7 +62,11 @@ export function loadCacheIndex(directory: string, extension: string, minimumSize
     seen.add(record.id);
     sizes.delete(record.fileName);
     usedBytes += actualSize;
-    entries.push({ id: record.id, fileName: record.fileName, sizeBytes: actualSize });
+    const entry: CachedMediaFile = { id: record.id, fileName: record.fileName, sizeBytes: actualSize };
+    if (record.keepOffline === true) {
+      entry.keepOffline = true;
+    }
+    entries.push(entry);
     changed = changed || record.sizeBytes !== actualSize;
   }
 

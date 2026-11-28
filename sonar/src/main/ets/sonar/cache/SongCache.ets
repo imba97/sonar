@@ -49,7 +49,7 @@ export class SongCache {
       return;
     }
     SongCache.session = null;
-    SongCacheStore.publishUsedBytes(0);
+    SongCacheStore.publishUsage(0, 0);
     SongCacheStore.publishManualDownloads([]);
     SongCacheStore.refreshObservedSongs();
     SongCache.releaseTask = session.release();

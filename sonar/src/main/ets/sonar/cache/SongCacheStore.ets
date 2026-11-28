@@ -1,6 +1,7 @@
 import { AutoCacheMode, CacheLimitGb, ManualSongDownloadTask } from './SongCacheTypes';
 
 const KEY_USED_BYTES: string = 'songCacheUsedBytes';
+const KEY_OFFLINE_BYTES: string = 'songCacheOfflineBytes';
 const KEY_LIMIT_GB: string = 'songCacheLimitGb';
 const KEY_AUTO_CACHE_MODE: string = 'songCacheAutoMode';
 
@@ -61,9 +62,10 @@ export class SongCacheStore {
     return value ?? 2;
   }
 
-  static publishUsedBytes(bytes: number): void {
+  static publishUsage(bytes: number, offlineBytes: number): void {
     SongCacheStore.ensureInitialized();
     AppStorage.setOrCreate<number>(KEY_USED_BYTES, bytes);
+    AppStorage.setOrCreate<number>(KEY_OFFLINE_BYTES, offlineBytes);
   }
 
   static publishLimitGb(limitGb: CacheLimitGb): void {

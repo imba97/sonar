@@ -61,7 +61,10 @@ export class PlaybackPresentation {
   }
 
   positionMs(): number {
-    return this.buffering ? this.frozenPosition : this.player.getPositionMs();
+    if (this.buffering) {
+      return this.frozenPosition;
+    }
+    return this.player.getActiveStreamResource() !== null ? this.player.getPositionMs() : this.queue.resumePositionMs;
   }
 
   checkpointPosition(): void {
@@ -94,7 +97,8 @@ export class PlaybackPresentation {
   }
 
   private displayPositionMs(): number {
-    return this.phase === 'idle' || this.phase === 'loading' ? this.queue.resumePositionMs : this.positionMs();
+    return !this.buffering && (this.phase === 'idle' || this.phase === 'loading') ?
+      this.queue.resumePositionMs : this.positionMs();
   }
 
   reset(): void {

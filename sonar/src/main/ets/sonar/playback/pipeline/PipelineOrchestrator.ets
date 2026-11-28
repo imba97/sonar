@@ -5,6 +5,7 @@ import { AudioRenderSinkListener, HeldPlayback, PipelineOrchestratorCallbacks, P
   from './PlaybackPipelineEvents';
 import { isRetryablePlaybackError, PlaybackRecovery } from './PlaybackRecovery';
 import { PlayerSlot } from './PlayerSlot';
+import { RetiringPlayerSlots } from './RetiringPlayerSlots';
 import { StandbyPlayer } from './StandbyPlayer';
 
 export class PipelineOrchestrator implements AudioRenderSinkListener {
@@ -12,6 +13,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
   private active: PlayerSlot = new PlayerSlot();
   private readonly standby: StandbyPlayer = new StandbyPlayer();
   private readonly recovery: PlaybackRecovery = new PlaybackRecovery();
+  private readonly retiring: RetiringPlayerSlots = new RetiringPlayerSlots();
   private generation: number = 0;
   private wantsPlay: boolean = false;
   private allowLocal: boolean = true;
@@ -39,7 +41,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     this.callbacks = null;
     this.standby.setFailureCallback(null);
     this.invalidateActive();
-    await Promise.all([this.active.release(), this.standby.cancel()]);
+    await Promise.all([this.active.release(), this.standby.cancel(), this.retiring.drain()]);
   }
 
   getActiveStreamResource(): StreamResource | null {
@@ -47,10 +49,12 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
   }
 
   async startTrack(resource: StreamResource, durationMs: number, autoPlay: boolean, positionMs: number): Promise<void> {
-    const retiring: Promise<void> =
-      this.active.streamResource === null ? Promise.resolve() : this.cancel();
+    if (this.active.streamResource !== null) {
+      this.cancel();
+    }
     const generation: number = ++this.generation;
-    await Promise.all([retiring, this.standby.cancel()]);
+    void this.standby.cancel();
+    await this.retiring.waitForCapacity();
     if (this.released || generation !== this.generation || !resource.isCurrent()) {
       resource.cancelToken.cancel();
       return;
@@ -63,10 +67,11 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     PipelineMetrics.recordTrackStart();
   }
 
-  cancel(): Promise<void> {
+  cancel(): void {
     this.invalidateActive();
-    this.active.clearStream();
-    return this.active.sink.stop();
+    if (this.active.streamResource !== null) {
+      this.active = this.retiring.handoff(this.active, new PlayerSlot(), this);
+    }
   }
 
   prepareStandby(resource: StreamResource, durationMs: number): Promise<void> {
@@ -86,18 +91,10 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     if (slot === null) {
       return false;
     }
-    const previous: PlayerSlot = this.active;
     this.invalidateActive();
-    const generation: number = this.generation;
-    this.active = slot;
+    this.active = this.retiring.handoff(this.active, slot, this);
     this.wantsPlay = autoPlay;
     this.allowLocal = true;
-    slot.sink.setListener(this);
-    await previous.release();
-    if (generation !== this.generation) {
-      // Recovery or another transition already owns the transferred slot.
-      return true;
-    }
     if (this.wantsPlay) {
       await slot.sink.setPlaying(true);
     } else if (slot.sink.getPhase() === 'paused') {
@@ -139,7 +136,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     this.wantsPlay = true;
     const phase: PlaySinkPhase = this.getPhase();
     if ((this.held === null || this.recovery.active) &&
-      (phase === 'loading' || phase === 'playing' || phase === 'paused')) {
+      (phase === 'loading' || phase === 'buffering' || phase === 'playing' || phase === 'paused')) {
       await this.active.sink.setPlaying(true);
     } else {
       const positionMs: number = this.getResumePositionMs();
@@ -185,7 +182,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
   }
 
   isBuffering(): boolean {
-    return this.recovery.active;
+    return this.recovery.active || this.getPhase() === 'buffering';
   }
 
   onPhaseChanged(phase: PlaySinkPhase): void {

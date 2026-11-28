@@ -26,6 +26,9 @@ export function createPlaybackPreload(player: PipelineOrchestrator, auth: SavedA
 
 export function refreshPlaybackPreload(preload: NextTrackPreloadCoordinator, queue: PlaybackQueue,
   player: PipelineOrchestrator, presentation: PlaybackPresentation): void {
+  if (presentation.buffering) {
+    return;
+  }
   const song: Song | null = queue.current();
   const next: Song | null = song === null ? null : queue.at(queue.next(false).index);
   if (song === null || next === null) {
@@ -40,4 +43,13 @@ export function refreshPlaybackPreload(preload: NextTrackPreloadCoordinator, que
     remainingMs,
     phase: presentation.phase
   });
+}
+
+export async function openSelectedPlayback(player: PipelineOrchestrator, songId: string, auth: SavedAuth,
+  durationMs: number, autoPlay: boolean, startMs: number): Promise<void> {
+  if (startMs === 0 && SongCache.resolveLocalPath(songId) === null &&
+    await player.promoteStandbyToActive(songId, autoPlay)) {
+    return;
+  }
+  await player.startTrack(new StreamResource(songId, auth), durationMs, autoPlay, startMs);
 }

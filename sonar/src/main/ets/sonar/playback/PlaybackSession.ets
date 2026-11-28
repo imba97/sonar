@@ -135,15 +135,19 @@ export class PlaybackSession {
   }
 
   playAlbumAll(album: Album): Promise<void> {
-    return this.albums.play(album.id, (loaded: AlbumDetailContainer, token: CancelToken): Promise<void> =>
-      this.commands.run(async (): Promise<void> => {
-        if (token.isCancelled) {
-          return;
+    return this.albums.play(album.id, (token: CancelToken): Promise<void> =>
+      this.commands.runLatestSelection(async (): Promise<void> => {
+        if (!token.isCancelled) {
+          this.engine.suspendForAlbumLoad();
         }
-        if (loaded.song.length === 0) {
-          throw new Error('EMPTY_ALBUM');
+      }), (loaded: AlbumDetailContainer, token: CancelToken): Promise<void> =>
+      this.commands.runLatestSelection(async (selection: CancelToken): Promise<void> => {
+        if (!token.isCancelled) {
+          if (loaded.song.length === 0) {
+            throw new Error('EMPTY_ALBUM');
+          }
+          await this.replaceAndPlay(loaded.song, 0, album.coverArt ?? loaded.coverArt ?? '', selection);
         }
-        await this.replaceAndPlay(loaded.song, 0, album.coverArt ?? loaded.coverArt ?? '');
       }));
   }
 
@@ -191,7 +195,7 @@ export class PlaybackSession {
       const next: Song | null = this.queue.at(replacement);
       const preview: NowPlayingTrack | null = next === null ? null :
         buildNowPlayingTrack(next, this.queue.fallbackCoverArtAt(replacement));
-      await this.engine.prepare(preview, autoPlay);
+      this.engine.prepare(preview, autoPlay);
       if (this.isUsable()) {
         this.queue.remove(index);
         await this.engine.startSelected(autoPlay);
@@ -243,15 +247,13 @@ export class PlaybackSession {
   }
 
   private async replaceAndPlay(songs: Song[], index: number, coverArtId: string, selection?: CancelToken): Promise<void> {
-    if (songs.length === 0 || !this.isUsable()) {
+    if (songs.length === 0 || !this.isUsable() || selection?.isCancelled) {
       return;
     }
     const safe: number = Number.isInteger(index) && index >= 0 && index < songs.length ? index : 0;
-    await this.engine.prepare(buildNowPlayingTrack(songs[safe], coverArtId));
-    if (this.isUsable() && !selection?.isCancelled) {
-      this.queue.replace(songs, safe, coverArtId);
-      await this.engine.startSelected();
-    }
+    this.engine.prepare(buildNowPlayingTrack(songs[safe], coverArtId));
+    this.queue.replace(songs, safe, coverArtId);
+    await this.engine.startSelected();
   }
 
   private selectAndPlay(index: number): Promise<void> {
@@ -265,11 +267,9 @@ export class PlaybackSession {
   private async switchTrack(index: number, apply: () => void): Promise<void> {
     const song: Song | null = this.queue.at(index);
     if (song !== null) {
-      await this.engine.prepare(buildNowPlayingTrack(song, this.queue.fallbackCoverArtAt(index)));
-      if (this.isUsable()) {
-        apply();
-        await this.engine.startSelected();
-      }
+      this.engine.prepare(buildNowPlayingTrack(song, this.queue.fallbackCoverArtAt(index)));
+      apply();
+      await this.engine.startSelected();
     }
   }
 

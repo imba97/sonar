@@ -1,4 +1,4 @@
-export type PlaySinkPhase = 'idle' | 'loading' | 'playing' | 'paused' | 'stopped' | 'completed' | 'error';
+export type PlaySinkPhase = 'idle' | 'loading' | 'buffering' | 'playing' | 'paused' | 'stopped' | 'completed' | 'error';
 
 export interface HeldPlayback {
   positionMs: number;

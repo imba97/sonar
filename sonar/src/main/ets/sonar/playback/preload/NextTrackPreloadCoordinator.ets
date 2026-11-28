@@ -81,6 +81,11 @@ export class NextTrackPreloadCoordinator {
     this.standbyFailed = false;
   }
 
+  suspendForBuffering(currentSongId: string): void {
+    this.cancelActive(currentSongId);
+    this.deps.cancelDownload(currentSongId);
+  }
+
   onEndpointChanged(): void {
     if (this.active?.kind === 'standby' || !this.deps.shouldAutoCacheNow()) {
       this.cancelActive();

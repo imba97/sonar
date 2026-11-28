@@ -1,5 +1,5 @@
 import { media } from '@kit.MediaKit';
-import { Logger } from '../../common/Logger';
+import { releaseAudioPlayer } from './AudioPlayerLifecycle';
 import { AudioRenderSource } from './AudioRenderSource';
 import { AudioRenderSinkListener, PlaySinkPhase } from './PlaybackPipelineEvents';
 
@@ -48,7 +48,7 @@ export class AudioRenderSink {
       if (generation === this.generation) {
         this.idle = player;
       } else {
-        await AudioRenderSink.releasePlayer(player);
+        await releaseAudioPlayer(player);
       }
     });
   }
@@ -81,12 +81,13 @@ export class AudioRenderSink {
 
   release(): Promise<void> {
     const generation: number = ++this.generation;
+    this.current?.muteForRelease();
     return this.enqueue(async (): Promise<void> => {
       await this.disposeCurrent();
       const idle: media.AVPlayer | null = this.idle;
       this.idle = null;
       if (idle !== null) {
-        await AudioRenderSink.releasePlayer(idle);
+        await releaseAudioPlayer(idle);
       }
       if (generation === this.generation) {
         this.setPhase('idle');
@@ -106,11 +107,15 @@ export class AudioRenderSink {
         const player: media.AVPlayer = this.idle ?? await media.createAVPlayer();
         this.idle = null;
         if (generation !== this.generation) {
-          await AudioRenderSink.releasePlayer(player);
+          await releaseAudioPlayer(player);
           return;
         }
         const listener: AudioRenderSinkListener = {
-          onPhaseChanged: (phase: PlaySinkPhase): void => this.setPhase(phase),
+          onPhaseChanged: (phase: PlaySinkPhase): void => {
+            if (generation === this.generation) {
+              this.setPhase(phase);
+            }
+          },
           onPositionChanged: (position: number): void => this.listener?.onPositionChanged(position),
           onSeekCompleted: (position: number): void => this.listener?.onSeekCompleted(position),
           onDurationChanged: (duration: number): void => this.listener?.onDurationChanged(duration),
@@ -147,16 +152,6 @@ export class AudioRenderSink {
     if (phase !== this.phase) {
       this.phase = phase;
       this.listener?.onPhaseChanged(phase);
-    }
-  }
-
-  static async releasePlayer(player: media.AVPlayer): Promise<void> {
-    try {
-      if (player.state !== 'released') {
-        await player.release();
-      }
-    } catch (err) {
-      Logger.warn('AudioRenderSink', `release failed: ${(err as Error).message}`);
     }
   }
 }

@@ -18,7 +18,8 @@ export function toAVMetadata(track: NowPlayingTrack, cover: image.PixelMap | nul
 
 export function toAVPlaybackState(display: PlaybackDisplayState): avSession.PlaybackState {
   if (display.isBuffering) {
-    return avSession.PlaybackState.PLAYBACK_STATE_BUFFERING;
+    // The system media panel can keep advancing its clock in PLAYBACK_STATE_BUFFERING.
+    return avSession.PlaybackState.PLAYBACK_STATE_PAUSE;
   }
   if (display.phase === 'playing') {
     return avSession.PlaybackState.PLAYBACK_STATE_PLAY;

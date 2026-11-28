@@ -62,7 +62,7 @@ export class PlaybackDisplayState {
   }
 
   isPlaying(): boolean {
-    return this.phase === 'playing';
+    return this.phase === 'playing' && !this.isBuffering;
   }
 
   hasFailed(): boolean {

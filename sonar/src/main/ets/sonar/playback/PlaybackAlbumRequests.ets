@@ -20,7 +20,8 @@ export class PlaybackAlbumRequests {
     this.pendingPlay = null;
   }
 
-  async play(id: string, apply: (album: AlbumDetailContainer, token: CancelToken) => Promise<void>): Promise<void> {
+  async play(id: string, prepare: (token: CancelToken) => Promise<void>,
+    apply: (album: AlbumDetailContainer, token: CancelToken) => Promise<void>): Promise<void> {
     if (this.lifetime.isCancelled) {
       return;
     }
@@ -28,6 +29,7 @@ export class PlaybackAlbumRequests {
     const token: CancelToken = new CancelToken();
     this.pendingPlay = token;
     try {
+      await prepare(token);
       const album: AlbumDetailContainer | null = await this.load(id, token);
       if (album !== null) {
         await apply(album, token);

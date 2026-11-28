@@ -1,6 +1,8 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { media } from '@kit.MediaKit';
 import { Logger } from '../../common/Logger';
+import { muteRetiringAudioPlayer, releaseAudioPlayer } from './AudioPlayerLifecycle';
+import { OnlineAudioBuffer } from './OnlineAudioBuffer';
 import { AudioRenderSinkListener, PlaySinkPhase } from './PlaybackPipelineEvents';
 import { createPlaybackTimeoutError } from './PlaybackRecovery';
 
@@ -12,6 +14,7 @@ export class AudioRenderSource {
   private readonly listener: AudioRenderSinkListener;
   private readonly isCurrent: () => boolean;
   private localFile: fileIo.File | null = null;
+  private buffer: OnlineAudioBuffer | null = null;
   private active: boolean = true;
   private wantsPlay: boolean;
   private intent: number = 0;
@@ -43,33 +46,29 @@ export class AudioRenderSource {
       this.localFile = file;
       this.player.fdSrc = { fd: file.fd, offset: 0, length: fileIo.statSync(file.fd).size };
     } else {
+      this.buffer = new OnlineAudioBuffer(this.player, this.listener.onPhaseChanged);
       this.player.url = input;
     }
   }
 
   async release(): Promise<void> {
     this.active = false;
+    this.buffer?.stop();
     this.clearTimeout();
-    try {
-      if (this.player.state !== 'released') {
-        await this.player.release();
+    await releaseAudioPlayer(this.player);
+    if (this.localFile !== null) {
+      try {
+        fileIo.closeSync(this.localFile);
+      } catch (err) {
+        Logger.warn('AudioRenderSource', `close failed: ${(err as Error).message}`);
       }
-    } catch (err) {
-      Logger.warn('AudioRenderSource', `release failed: ${(err as Error).message}`);
-    } finally {
-      if (this.localFile !== null) {
-        try {
-          fileIo.closeSync(this.localFile);
-        } catch (err) {
-          Logger.warn('AudioRenderSource', `close failed: ${(err as Error).message}`);
-        }
-        this.localFile = null;
-      }
+      this.localFile = null;
     }
   }
 
   getPositionMs(): number { return this.position; }
   getDurationMs(): number { return this.duration; }
+  muteForRelease(): void { muteRetiringAudioPlayer(this.player); }
 
   getResumePositionMs(): number {
     return this.queuedSeek ?? this.seekTarget ?? (this.initialSeek > 0 ? this.initialSeek : this.position);
@@ -77,10 +76,16 @@ export class AudioRenderSource {
 
   async setPlaying(playing: boolean): Promise<void> {
     this.wantsPlay = playing;
+    if (!playing) {
+      this.buffer?.stop();
+    }
     this.intent++;
     if (this.isActive() && !this.opening) {
       try {
         await this.applyPlaybackIntent();
+        if (!this.wantsPlay && this.isActive() && this.player.state === 'paused') {
+          this.reportPhase('paused');
+        }
       } catch (err) {
         this.fail(err as Error);
       }
@@ -108,8 +113,11 @@ export class AudioRenderSource {
       }
     });
     this.player.on('timeUpdate', (position: number): void => {
-      if (this.isActive() && !this.opening && this.seekTarget === null && this.player.state !== 'completed') {
+      if (this.isActive() && !this.opening && this.seekTarget === null && this.player.state !== 'completed' &&
+        !this.buffer?.isWaitingForData()) {
+        const advanced: boolean = position > this.position;
         this.position = position;
+        this.buffer?.observeProgress(advanced);
         this.listener.onPositionChanged(position);
       }
     });
@@ -127,7 +135,10 @@ export class AudioRenderSource {
   private async onStateChange(state: string): Promise<void> {
     switch (state) {
       case 'initialized':
-        await this.player.prepare();
+        await this.buffer?.configure();
+        if (this.isActive()) {
+          await this.player.prepare();
+        }
         return;
       case 'prepared':
         this.updateDuration(this.player.duration);
@@ -153,23 +164,23 @@ export class AudioRenderSource {
         } else if (this.seekTarget === null && this.opening) {
           await this.settleOpening();
         } else if (!this.opening) {
-          this.listener.onPhaseChanged('playing');
+          this.reportPhase('playing');
         }
         return;
       case 'paused':
-        if (!this.opening) {
-          this.listener.onPhaseChanged('paused');
+        if (!this.opening && !(this.wantsPlay && this.buffer?.isBuffering())) {
+          this.reportPhase('paused');
         }
         return;
       case 'stopped':
         if (!this.opening) {
-          this.listener.onPhaseChanged('stopped');
+          this.reportPhase('stopped');
         }
         return;
       case 'completed':
         if (!this.opening && this.seekTarget === null) {
           this.position = 0;
-          this.listener.onPhaseChanged('completed');
+          this.reportPhase('completed');
           this.listener.onCompleted();
         }
         return;
@@ -250,8 +261,12 @@ export class AudioRenderSource {
   private finishOpening(phase: PlaySinkPhase): void {
     this.opening = false;
     this.clearTimeout();
-    this.listener.onPhaseChanged(phase);
+    this.reportPhase(phase);
     this.listener.onPositionChanged(this.position);
+  }
+
+  private reportPhase(phase: PlaySinkPhase): void {
+    this.listener.onPhaseChanged(this.buffer?.updatePhase(phase) ?? phase);
   }
 
   private fail(error: Error): void {
@@ -263,7 +278,7 @@ export class AudioRenderSource {
     if (this.player.state === 'playing') {
       void this.player.pause().catch((): void => {});
     }
-    this.listener.onPhaseChanged('error');
+    this.reportPhase('error');
     this.listener.onError(error);
   }
 

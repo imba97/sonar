@@ -12,7 +12,7 @@ import { PipelineOrchestrator } from './pipeline/PipelineOrchestrator';
 import { PipelineOrchestratorCallbacks, PlaySinkPhase } from './pipeline/PlaybackPipelineEvents';
 import { PlaybackPipeline } from './pipeline/PlaybackPipeline';
 import { NextTrackPreloadCoordinator } from './preload/NextTrackPreloadCoordinator';
-import { createPlaybackPreload, refreshPlaybackPreload } from './preload/PlaybackPreload';
+import { createPlaybackPreload, openSelectedPlayback, refreshPlaybackPreload } from './preload/PlaybackPreload';
 import { PreloadDeviceCapability } from './preload/PreloadDeviceCapability';
 
 const POSITION_PUBLISH_MS: number = 1000;
@@ -50,7 +50,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     await PreloadDeviceCapability.probe();
   }
 
-  async prepare(track: NowPlayingTrack | null, autoPlay: boolean = true): Promise<void> {
+  prepare(track: NowPlayingTrack | null, autoPlay: boolean = true): void {
     this.generation++;
     this.preparing = true;
     this.preload.retainForSelection(track?.id ?? '');
@@ -63,21 +63,20 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     if (activeId.length > 0 && activeId !== track?.id) {
       SongCache.cancelAutomaticDownload(activeId);
     }
-    try {
-      await this.player.cancel();
-    } catch (err) {
-      this.preparing = false;
-      this.presentation.clearPreview();
-      this.presentation.phase = PlaybackPresentation.fromSink(this.player.getPhase());
-      this.presentation.publish();
-      if (this.isPlaybackRequested()) {
-        this.reporting.onPlaying((): number => this.presentation.positionMs());
-      }
-      throw err as Error;
-    }
+    this.player.cancel();
     this.reporting.clear();
     this.presentation.buffering = false;
     PlaybackPipeline.onTrackStopped();
+  }
+
+  suspendForAlbumLoad(): void {
+    if (this.hasPlaybackIntent()) {
+      this.presentation.checkpointPosition();
+      this.prepare(null);
+      this.preparing = false;
+      this.presentation.phase = 'paused';
+      this.presentation.publish();
+    }
   }
 
   async startSelected(autoPlay: boolean = true): Promise<void> {
@@ -99,12 +98,8 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     this.reporting.bindSong(song);
     this.cachePending = true;
     try {
-      const isLocal: boolean = SongCache.resolveLocalPath(song.id) !== null;
-      const startMs: number = this.queue.resumePositionMs;
-      const promoted: boolean = !isLocal && startMs === 0 && await this.player.promoteStandbyToActive(song.id, autoPlay);
-      if (!promoted) {
-        await this.player.startTrack(new StreamResource(song.id, this.auth), track.durationMs, autoPlay, startMs);
-      }
+      await openSelectedPlayback(this.player, song.id, this.auth, track.durationMs,
+        autoPlay, this.queue.resumePositionMs);
     } catch (err) {
       this.onError(`play failed: ${(err as Error).message}`);
     } finally {
@@ -114,7 +109,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
 
   async play(): Promise<void> {
     const sink: PlaySinkPhase = this.player.getPhase();
-    if (sink === 'playing' || this.player.getActiveStreamResource() === null) {
+    if (sink === 'playing' || (sink === 'buffering' && this.isPlaybackRequested()) || !this.hasStream()) {
       return;
     }
     if (sink === 'completed') {
@@ -196,14 +191,20 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     if (this.preparing || !this.hasStream()) {
       return;
     }
+    if (sink === 'buffering') {
+      this.onEnterBuffering(this.player.getPositionMs());
+      this.preload.suspendForBuffering(this.queue.current()?.id ?? '');
+      return;
+    }
+    if (this.player.isBuffering()) {
+      return;
+    }
+    this.presentation.buffering = false;
     const phase: PlaybackPhase = PlaybackPresentation.fromSink(sink);
     if (phase === 'playing') {
       this.reporting.onPlaying((): number => this.presentation.positionMs());
     } else {
       this.reporting.stopPlaying();
-    }
-    if (this.presentation.buffering && phase !== 'playing') {
-      return;
     }
     if (phase === 'loading' && this.presentation.phase === 'playing') {
       return;
@@ -224,7 +225,6 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
 
   onExitBuffering(): void {
     this.presentation.buffering = false;
-    this.presentation.publish();
   }
 
   onPositionChanged(positionMs: number): void {

@@ -6,6 +6,7 @@ import { MusicListView } from '../components/lists/MusicListView';
 import { SecondaryHdsDestination } from '../components/navigation/SecondaryHdsDestination';
 import { ImmersivePageOffsets } from '../ui/layout/ImmersivePageOffsets';
 import { ListDataSource } from '../ui/layout/ListDataSource';
+import { UiTokens } from '../ui/tokens/UiTokens';
 
 @Component
 export struct OfflineSongsPage {
@@ -48,14 +49,22 @@ export struct OfflineSongsPage {
 
   @LocalBuilder
   private buildContent() {
-    MusicListView({
-      songs: this.songs,
-      dataSource: this.rows,
-      scroller: this.scroller,
-      variant: 'offline',
-      header: this.buildHeader,
-      emptyContent: this.buildEmptyState,
-      bottomOffset: ImmersivePageOffsets.secondaryContentEnd(this.bottomInset)
+    Column() {
+      MusicListView({
+        songs: this.songs,
+        dataSource: this.rows,
+        scroller: this.scroller,
+        variant: 'offline',
+        header: this.buildHeader,
+        emptyContent: this.buildEmptyState,
+        bottomOffset: ImmersivePageOffsets.secondaryContentEnd(this.bottomInset)
+      })
+    }
+    .width('100%')
+    .height('100%')
+    .linearGradient({
+      angle: 160,
+      colors: [[UiTokens.COLOR_BG_GRADIENT_TOP, 0], [UiTokens.COLOR_BG_GRADIENT_BOTTOM, 1]]
     })
   }
 

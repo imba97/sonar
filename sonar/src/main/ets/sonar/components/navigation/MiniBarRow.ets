@@ -1,6 +1,7 @@
 import { PlaybackService } from '../../playback/PlaybackService';
 import { PlaybackDisplayState } from '../../playback/PlaybackSnapshot';
 import { PLAYBACK_DISPLAY_KEY } from '../../playback/PlaybackStore';
+import { PLAYLIST_COUNT_KEY } from '../../playback/PlaylistStore';
 import { PlaylistSheetController } from '../playlist/PlaylistSheetController';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import {
@@ -19,6 +20,7 @@ const TONE_ANIMATION_MS: number = 280;
 export struct MiniBarRow {
   @StorageProp(BAR_TONE_FOREGROUND_KEY) private colors: BarToneForegroundColors = DEFAULT_BAR_TONE;
   @StorageProp(PLAYBACK_DISPLAY_KEY) private playback: PlaybackDisplayState = PlaybackDisplayState.idle();
+  @StorageProp(PLAYLIST_COUNT_KEY) private playlistCount: number = 0;
   @StorageProp(MINI_BAR_COMPACT_KEY) @Watch('onCompactChange') private compact: boolean = true;
 
   private dragging: boolean = false;
@@ -68,10 +70,20 @@ export struct MiniBarRow {
   }
 
   private title(): string {
-    return this.playback.showMiniPlayer ? this.playback.track?.title || '未知曲目' : '当前未播放音乐';
+    if (this.playback.showMiniPlayer) {
+      return this.playback.track?.title || '未知曲目';
+    }
+    return this.playlistCount > 0 ? '播放列表' : '当前未播放音乐';
+  }
+
+  private pendingLabel(): string {
+    return `${this.playlistCount} 首待播放`;
   }
 
   private trackAccessibilityLabel(): string {
+    if (!this.playback.showMiniPlayer && this.playlistCount > 0) {
+      return `打开播放列表，${this.pendingLabel()}`;
+    }
     const status: string = playbackStatusText(this.playback);
     return `打开播放列表，${this.title()}${status.length > 0 ? `，${status}` : ''}`;
   }
@@ -83,13 +95,14 @@ export struct MiniBarRow {
         text: this.title(),
         fontSize: UiTokens.MINI_BAR_TITLE_FONT_SIZE,
         fontWeight: FontWeight.Medium,
-        fontColor: this.playback.showMiniPlayer ? this.colors.barPrimary : this.colors.tabInactive
+        fontColor: this.playback.showMiniPlayer || this.playlistCount > 0 ? this.colors.barPrimary : this.colors.tabInactive
       })
         .width('100%')
         .height(UiTokens.MINI_BAR_TITLE_LINE_HEIGHT)
         .animation({ duration: TONE_ANIMATION_MS, curve: Curve.EaseInOut })
-      if (this.playback.showMiniPlayer) {
-        Text(playbackStatusText(this.playback) || this.playback.track?.artist || '未知歌手')
+      if (this.playback.showMiniPlayer || this.playlistCount > 0) {
+        Text(this.playback.showMiniPlayer ?
+          playbackStatusText(this.playback) || this.playback.track?.artist || '未知歌手' : this.pendingLabel())
           .fontSize(UiTokens.MINI_BAR_ARTIST_FONT_SIZE)
           .fontColor(this.colors.barSecondary)
           .maxLines(1)

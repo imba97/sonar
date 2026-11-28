@@ -1,6 +1,7 @@
 import { PlaybackService } from '../../playback/PlaybackService';
 import { PlaybackDisplayState } from '../../playback/PlaybackSnapshot';
 import { PLAYBACK_DISPLAY_KEY } from '../../playback/PlaybackStore';
+import { PLAYLIST_COUNT_KEY } from '../../playback/PlaylistStore';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { playbackControlAppearance } from '../playback/PlaybackControlAppearance';
 import { MiniBarCoverDisc } from './MiniBarCoverDisc';
@@ -11,6 +12,7 @@ export struct MiniBarPlaybackControl {
   @Prop @Watch('syncControl') compact: boolean = true;
   @StorageProp(PLAYBACK_DISPLAY_KEY) @Watch('syncControl')
   private playback: PlaybackDisplayState = PlaybackDisplayState.idle();
+  @StorageProp(PLAYLIST_COUNT_KEY) @Watch('syncControl') private playlistCount: number = 0;
   @State private badgeOpacity: number = 0;
 
   private hideTimer: number = -1;
@@ -27,7 +29,7 @@ export struct MiniBarPlaybackControl {
   }
 
   private canToggle(): boolean {
-    return !this.compact && this.playback.showMiniPlayer;
+    return !this.compact && (this.playback.showMiniPlayer || this.playlistCount > 0);
   }
 
   private syncControl(): void {
@@ -89,7 +91,7 @@ export struct MiniBarPlaybackControl {
       .width(UiTokens.FLOATING_TAB_BAR_HEIGHT - 2 * UiTokens.MINI_BAR_BALL_COVER_INSET)
       .aspectRatio(1)
       .borderRadius('50%')
-      .backgroundColor(UiTokens.PLAYBACK_CONTROL_SCRIM)
+      .backgroundColor(this.playback.showMiniPlayer ? UiTokens.PLAYBACK_CONTROL_SCRIM : UiTokens.COLOR_PRIMARY)
       .opacity(this.badgeOpacity)
       .animation({ duration: UiTokens.MINI_BAR_COVER_CONTROL_FADE_MS, curve: Curve.EaseOut })
       .hitTestBehavior(HitTestMode.None)
@@ -98,7 +100,9 @@ export struct MiniBarPlaybackControl {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      MiniBarCoverDisc({ idleIconColor: this.idleIconColor })
+      if (this.playback.showMiniPlayer || !this.canToggle()) {
+        MiniBarCoverDisc({ idleIconColor: this.idleIconColor })
+      }
       this.playbackBadge()
     }
     .width(UiTokens.FLOATING_TAB_BAR_HEIGHT)
@@ -106,7 +110,7 @@ export struct MiniBarPlaybackControl {
     .flexShrink(0)
     .accessibilityLevel(this.canToggle() ? 'yes' : 'no')
     .accessibilityText(this.canToggle() ? playbackControlAppearance(this.playback).label : '')
-    .hitTestBehavior(this.compact ? HitTestMode.None : HitTestMode.Default)
+    .hitTestBehavior(this.canToggle() ? HitTestMode.Default : HitTestMode.None)
     .onClick(() => {
       void this.toggle();
     })

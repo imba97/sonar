@@ -50,6 +50,7 @@ export class SongCache {
     }
     SongCache.session = null;
     SongCacheStore.publishUsedBytes(0);
+    SongCacheStore.publishManualDownloads([]);
     SongCacheStore.refreshObservedSongs();
     SongCache.releaseTask = session.release();
     try {
@@ -93,12 +94,12 @@ export class SongCache {
     SongCache.current()?.cancelAutomatic(id);
   }
 
-  static requestDownload(id: string): SongDownloadRequest {
-    return SongCache.current()?.requestDownload(id) ?? { state: 'unavailable' };
+  static requestDownload(id: string, title: string): SongDownloadRequest {
+    return SongCache.current()?.requestDownload(id, title) ?? { state: 'unavailable' };
   }
 
-  static cancelManualDownload(id: string): boolean {
-    return SongCache.current()?.cancelManualDownload(id) ?? false;
+  static cancelManualDownload(id: string, taskId?: number): boolean {
+    return SongCache.current()?.cancelManualDownload(id, taskId) ?? false;
   }
 
   static enqueueAutoDownload(id: string): void {

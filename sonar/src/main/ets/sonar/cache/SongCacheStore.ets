@@ -1,4 +1,4 @@
-import { AutoCacheMode, CacheLimitGb } from './SongCacheTypes';
+import { AutoCacheMode, CacheLimitGb, ManualSongDownloadTask } from './SongCacheTypes';
 
 const KEY_USED_BYTES: string = 'songCacheUsedBytes';
 const KEY_LIMIT_GB: string = 'songCacheLimitGb';
@@ -33,6 +33,10 @@ export class SongCacheStore {
     for (const id of Array.from(SongCacheStore.songListeners.keys())) {
       SongCacheStore.publishSong(id);
     }
+  }
+
+  static publishManualDownloads(tasks: ManualSongDownloadTask[]): void {
+    AppStorage.setOrCreate<ManualSongDownloadTask[]>('songManualDownloads', tasks);
   }
 
   static ensureInitialized(): void {

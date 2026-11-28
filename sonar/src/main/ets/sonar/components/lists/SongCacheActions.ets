@@ -51,7 +51,7 @@ export async function applySongCacheAction(context: UIContext, song: Song, owner
 }
 
 async function requestSongDownload(context: UIContext, song: Song, owner: SavedAuth): Promise<void> {
-  const request: SongDownloadRequest = SongCache.requestDownload(song.id);
+  const request: SongDownloadRequest = SongCache.requestDownload(song.id, song.title);
   switch (request.state) {
     case 'cached':
       ToastUtil.showInContext(context, `已在缓存中：${song.title}`);

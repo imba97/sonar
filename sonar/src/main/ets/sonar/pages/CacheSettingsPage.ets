@@ -5,6 +5,7 @@ import { SongCache } from '../cache/SongCache';
 import { SongCacheSettingsStore } from '../cache/SongCacheSettingsStore';
 import { AutoCacheMode, CacheLimitGb } from '../cache/SongCacheTypes';
 import { CacheSettingsLoadState, CacheSettingsSection } from '../components/settings/CacheSettingsSection';
+import { SongDownloadSection } from '../components/settings/SongDownloadSection';
 import { CoverCache } from '../playback/CoverCache';
 import { UiTokens } from '../ui/tokens/UiTokens';
 
@@ -53,6 +54,10 @@ export struct CacheSettingsPage {
 
   build() {
     Column({ space: UiTokens.SECTION_GAP }) {
+      if (this.authPhase === 'authenticated') {
+        SongDownloadSection()
+      }
+
       CacheSettingsSection({
         title: '音乐缓存',
         modeTitle: '边听边下',

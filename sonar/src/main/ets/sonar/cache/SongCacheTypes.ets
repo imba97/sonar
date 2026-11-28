@@ -6,6 +6,13 @@ export type SongDownloadOutcome = 'completed' | 'failed' | 'cancelled' | 'cacheF
 export type SongCacheStatus = 'none' | 'queued' | 'downloading' | 'cached';
 export type SongCacheRemoval = 'removed' | 'missing' | 'inUse' | 'unavailable' | 'failed';
 
+export interface ManualSongDownloadTask {
+  songId: string;
+  taskId: number;
+  title: string;
+  phase: 'queued' | 'downloading' | 'saving';
+}
+
 export interface SongDownloadRequest {
   state: 'queued' | 'inProgress' | 'cached' | 'unavailable';
   completion?: Promise<SongDownloadOutcome>;

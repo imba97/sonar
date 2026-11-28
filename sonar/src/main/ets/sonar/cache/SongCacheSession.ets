@@ -41,7 +41,7 @@ export class SongCacheSession {
     this.scope = scope;
     this.disk = new MediaCacheDisk(`${scope.directory}/audio`, '.mp3', MIN_CACHED_AUDIO_BYTES);
     this.loading = this.disk.load();
-    this.unsubscribeNetwork = EndpointRouter.subscribeNetworkType((): void => this.checkActiveDownload());
+    this.unsubscribeNetwork = EndpointRouter.subscribeDefaultNetwork((): void => this.checkActiveDownload());
     this.unsubscribeMode = this.settings.subscribeAutoCacheMode((): void => this.checkActiveDownload());
   }
 

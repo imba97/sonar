@@ -2,6 +2,7 @@ import { CacheDownloadQueue } from '../cache/CacheDownloadQueue';
 import { CoverCacheStore } from '../cache/CoverCacheStore';
 import { MediaCacheScope } from '../cache/MediaCacheScope';
 import { Logger } from '../common/Logger';
+import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { CancelToken } from '../network/transport/CancelToken';
 import { COVER_REQUEST_SIZE, downloadCoverImage, encodeCoverSource, readCoverMimeType } from './CoverImageDownload';
 
@@ -19,6 +20,7 @@ interface VisibleCover {
   observers: number;
   token: CancelToken;
   requested: boolean;
+  loading: boolean;
   source?: string;
   playbackContent?: ArrayBuffer;
 }
@@ -30,16 +32,24 @@ export class CoverDisplaySources {
   private readonly buffered: Map<string, BufferedCover> = new Map();
   private readonly scope: MediaCacheScope;
   private readonly downloadToCache: (id: string) => Promise<void>;
+  private readonly unsubscribeNetwork: () => void;
+  private readonly unsubscribeEndpoint: () => void;
+  private refreshQueued: boolean = false;
+  private revision: number = 0;
 
   constructor(scope: MediaCacheScope, downloadToCache: (id: string) => Promise<void>) {
     this.scope = scope;
     this.downloadToCache = downloadToCache;
+    this.unsubscribeNetwork = EndpointRouter.subscribeDefaultNetwork((): void => this.scheduleRefresh());
+    this.unsubscribeEndpoint = EndpointRouter.subscribe((): void => this.scheduleRefresh());
   }
+
+  get networkRevision(): number { return this.revision; }
 
   retain(id: string, size: number): () => void {
     const key: string = this.visibleKey(id, size);
     const entry: VisibleCover = this.visible.get(key) ??
-      { id, size, observers: 0, token: new CancelToken(), requested: false };
+      { id, size, observers: 0, token: new CancelToken(), requested: false, loading: false };
     entry.observers++;
     this.visible.set(key, entry);
     let attached: boolean = true;
@@ -97,12 +107,42 @@ export class CoverDisplaySources {
   }
 
   async clear(): Promise<void> {
+    this.unsubscribeNetwork();
+    this.unsubscribeEndpoint();
     for (const entry of this.visible.values()) {
       entry.token.cancel();
     }
     this.visible.clear();
     this.buffered.clear();
     await this.queue.clear();
+  }
+
+  private scheduleRefresh(): void {
+    if (this.refreshQueued) {
+      return;
+    }
+    this.refreshQueued = true;
+    // A default network change can also switch the server endpoint.
+    void Promise.resolve().then((): void => {
+      this.refreshQueued = false;
+      if (this.scope.isCurrent() && EndpointRouter.getNetworkType() !== 'none') {
+        this.refreshMissing();
+      }
+    });
+  }
+
+  private refreshMissing(): void {
+    this.revision++;
+    const ids: Set<string> = new Set<string>();
+    for (const entry of this.visible.values()) {
+      if (!entry.loading && entry.source === undefined && !this.buffered.has(entry.id)) {
+        entry.requested = false;
+        ids.add(entry.id);
+      }
+    }
+    for (const id of ids) {
+      CoverCacheStore.publishCover(id);
+    }
   }
 
   private canBuffer(id: string, token: CancelToken): boolean {
@@ -125,6 +165,8 @@ export class CoverDisplaySources {
     if (entry === undefined || !this.scope.isCurrent()) {
       return;
     }
+    const revision: number = this.revision;
+    entry.loading = true;
     try {
       const content: ArrayBuffer = await downloadCoverImage(entry.id, this.scope.auth, entry.token, entry.size);
       if (entry.token.isCancelled || !this.scope.isCurrent()) {
@@ -143,6 +185,12 @@ export class CoverDisplaySources {
     } catch (err) {
       if (!entry.token.isCancelled && this.scope.isCurrent()) {
         Logger.warn('CoverCache', `load displayed cover failed ${entry.id}: ${(err as Error).message}`);
+      }
+    } finally {
+      entry.loading = false;
+      if (revision !== this.revision && entry.source === undefined && !entry.token.isCancelled && this.scope.isCurrent()) {
+        entry.requested = false;
+        CoverCacheStore.publishCover(entry.id);
       }
     }
   }

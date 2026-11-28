@@ -191,8 +191,10 @@ export class CoverCacheSession {
     }
   }
 
-  private fetchImage(id: string, pixelToken?: CancelToken): Promise<ArrayBuffer | null> {
-    return this.downloads.run(id, (): boolean => this.isReady() && pixelToken?.isCancelled !== true &&
+  private async fetchImage(id: string, pixelToken?: CancelToken): Promise<ArrayBuffer | null> {
+    const revision: number = this.displays.networkRevision;
+    const content: ArrayBuffer | null = await this.downloads.run(id, (): boolean =>
+      this.isReady() && pixelToken?.isCancelled !== true &&
       (pixelToken !== undefined || CoverCacheStore.hasCoverObservers(id)) && this.resolveDiskPath(id, false) === null,
       async (token: CancelToken): Promise<ArrayBuffer | null> => {
         try {
@@ -210,6 +212,11 @@ export class CoverCacheSession {
         }
         return null;
       });
+    if (content === null && this.isReady() && revision !== this.displays.networkRevision &&
+      CoverCacheStore.hasCoverObservers(id)) {
+      CoverCacheStore.publishCover(id);
+    }
+    return content;
   }
 
   private async download(id: string, token: CancelToken): Promise<ArrayBuffer | null> {

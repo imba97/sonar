@@ -31,7 +31,7 @@ const TRUSTED_PROBE_MAX_ATTEMPTS: number = 5;
 
 export class EndpointRouter {
   private static readonly listeners: EndpointChangeListener[] = [];
-  private static readonly networkTypeListeners: Set<() => void> = new Set();
+  private static readonly networkListeners: Set<() => void> = new Set();
   private static observer: EndpointObservation | null = null;
   private static network: DefaultNetwork | null = null;
   private static probe: LocalProbe | null = null;
@@ -48,9 +48,9 @@ export class EndpointRouter {
     return EndpointRouter.network?.type ?? NetworkStatus.getNetworkType();
   }
 
-  static subscribeNetworkType(listener: () => void): () => void {
-    EndpointRouter.networkTypeListeners.add(listener);
-    return (): void => { EndpointRouter.networkTypeListeners.delete(listener); };
+  static subscribeDefaultNetwork(listener: () => void): () => void {
+    EndpointRouter.networkListeners.add(listener);
+    return (): void => { EndpointRouter.networkListeners.delete(listener); };
   }
 
   static subscribe(listener: EndpointChangeListener): () => void {
@@ -144,10 +144,8 @@ export class EndpointRouter {
     EndpointRouter.network = current;
     EndpointRouter.stopProbe();
     AppStorage.setOrCreate<string>('networkType', current.type);
-    if (previous?.type !== current.type) {
-      for (const listener of EndpointRouter.networkTypeListeners) {
-        listener();
-      }
+    for (const listener of EndpointRouter.networkListeners) {
+      listener();
     }
     NetworkStatus.refreshCachedWifiSsid();
     EndpointRouter.switchEndpoint(auth, 'remote', current.type === 'cellular' ? 'cellular' : 'network_change');

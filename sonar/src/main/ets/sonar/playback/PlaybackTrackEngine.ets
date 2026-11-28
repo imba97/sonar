@@ -95,7 +95,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     // The same song may already be downloading as the next track.
     SongCache.cancelAutomaticDownload(song.id);
     SongCache.pin(song.id);
-    this.reporting.bindSong(song, localOnly);
+    this.reporting.bindSong(song);
     this.cachePending = !localOnly;
     try {
       await openSelectedPlayback(this.player, song.id, this.auth, this.presentation.snapshot.display.track?.durationMs ?? 0,

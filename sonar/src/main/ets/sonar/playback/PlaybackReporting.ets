@@ -3,6 +3,7 @@ import { SubsonicClient } from '../api/SubsonicClient';
 import { AuthStore, SavedAuth } from '../auth/AuthStore';
 import { Logger } from '../common/Logger';
 import { SongMetadataCache } from '../cache/SongMetadataCache';
+import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { RecentPlayHistoryStore } from '../settings/RecentPlayHistoryStore';
 
 const HEARTBEAT_MS: number = 15_000;
@@ -12,7 +13,6 @@ const MAX_THRESHOLD_MS: number = 240_000;
 export class PlaybackReporting {
   private readonly auth: SavedAuth;
   private song: Song | null = null;
-  private localOnly: boolean = false;
   private generation: number = 0;
   private completed: boolean = false;
   private playedAtMs: number | undefined;
@@ -26,9 +26,8 @@ export class PlaybackReporting {
     this.auth = auth;
   }
 
-  bindSong(song: Song, localOnly: boolean): void {
+  bindSong(song: Song): void {
     this.song = song;
-    this.localOnly = localOnly;
     this.generation++;
     this.completed = false;
     this.playedAtMs = undefined;
@@ -39,7 +38,7 @@ export class PlaybackReporting {
 
   restart(): void {
     if (this.song !== null) {
-      this.bindSong(this.song, this.localOnly);
+      this.bindSong(this.song);
     }
   }
 
@@ -53,9 +52,6 @@ export class PlaybackReporting {
 
   onPlaying(positionMs: () => number): void {
     this.lastPositionMs ??= positionMs();
-    if (this.localOnly) {
-      return;
-    }
     if (!this.reportedStart) {
       this.reportedStart = true;
       this.nowPlaying(positionMs());
@@ -84,7 +80,7 @@ export class PlaybackReporting {
 
   nowPlaying(positionMs: number): void {
     const song: Song | null = this.song;
-    if (song !== null && !this.localOnly && this.hasAuth()) {
+    if (song !== null && this.hasAuth() && EndpointRouter.getNetworkType() !== 'none') {
       void SubsonicClient.getInstance().reportNowPlaying(song.id, positionMs).catch((err: Error): void => {
         Logger.warn('PlaybackReporting', `now playing failed: ${err.message}`);
       });
@@ -104,16 +100,16 @@ export class PlaybackReporting {
     if (this.listenedMs < threshold) {
       return;
     }
-    const generation: number = this.generation;
-    this.completed = true;
     const playedAtMs: number = this.playedAtMs ?? Date.now();
     if (this.playedAtMs === undefined) {
       this.playedAtMs = playedAtMs;
       this.historyWrites = Promise.all([this.historyWrites, this.recordHistory(song, playedAtMs)]).then((): void => {});
     }
-    if (this.localOnly) {
+    if (EndpointRouter.getNetworkType() === 'none') {
       return;
     }
+    const generation: number = this.generation;
+    this.completed = true;
     try {
       await SubsonicClient.getInstance().submitScrobble(song.id, playedAtMs);
     } catch (err) {

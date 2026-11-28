@@ -7,27 +7,53 @@ import { AppButton } from '../components/buttons/AppButton';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { CardContainer } from '../components/layout/CardContainer';
 import { ToastUtil } from '../common/ToastUtil';
+import { AuthContext } from '../network/auth/AuthContext';
 import { ConfigCodecError, SonarConfigCodec } from '../settings/SonarConfigCodec';
 import { UiTokens } from '../ui/tokens/UiTokens';
 
 @Component
 export struct ExportConfigPage {
-  @StorageProp('authPhase') @Watch('resetDraft') private authPhase: AuthPhase = 'booting';
+  @StorageProp('authPhase') @Watch('onOwnerChanged') private authPhase: AuthPhase = 'booting';
   @State private exportPassword: string = '';
+  @State private serverPassword: string = '';
+  @State private hasSavedPassword: boolean = false;
   @State private exportedBase64: string = '';
   @State private isGenerating: boolean = false;
   @State private errorMessage: string = '';
   private generation: number = 0;
   private resultOwner: SavedAuth | null = null;
   private isCopying: boolean = false;
+  private visible: boolean = false;
+  private passwordLookup: number = 0;
 
-  aboutToDisappear(): void {
-    this.resetDraft();
+  aboutToAppear(): void {
+    this.visible = true;
+    this.onOwnerChanged();
   }
 
-  private resetDraft(): void {
+  aboutToDisappear(): void {
+    this.visible = false;
+    this.onOwnerChanged();
+  }
+
+  private onOwnerChanged(): void {
+    const lookup: number = ++this.passwordLookup;
     this.exportPassword = '';
+    this.serverPassword = '';
+    this.hasSavedPassword = false;
     this.invalidateOutput();
+    const owner: SavedAuth | null = this.currentOwner();
+    if (this.visible && owner !== null) {
+      void this.loadPasswordStatus(owner, lookup);
+    }
+  }
+
+  private async loadPasswordStatus(owner: SavedAuth, lookup: number): Promise<void> {
+    const info = await AuthStore.getInstance().getRememberedLoginInfo();
+    if (lookup === this.passwordLookup && owner === this.currentOwner()) {
+      this.hasSavedPassword = info.remoteServerUrl === owner.remoteServerUrl &&
+        info.username === owner.username && info.password.length > 0;
+    }
   }
 
   private invalidateOutput(): void {
@@ -56,7 +82,8 @@ export struct ExportConfigPage {
   private async generateConfig(): Promise<void> {
     const owner: SavedAuth | null = this.currentOwner();
     const password: string = this.exportPassword;
-    if (owner === null || this.isGenerating || password.trim().length === 0) {
+    const enteredServerPassword: string = this.serverPassword;
+    if (owner === null || this.isGenerating || !this.canGenerate()) {
       return;
     }
     this.invalidateOutput();
@@ -69,6 +96,13 @@ export struct ExportConfigPage {
       }
       if (info.remoteServerUrl !== owner.remoteServerUrl || info.username !== owner.username) {
         throw new ConfigCodecError('无法读取当前账号的登录配置，请重新登录');
+      }
+      info.password = enteredServerPassword.length > 0 ? enteredServerPassword : info.password;
+      if (info.password.length === 0 || await AuthContext.tokenForPassword(info.password, owner.salt) !== owner.token) {
+        throw new ConfigCodecError('服务器密码与当前登录不匹配');
+      }
+      if (!this.isCurrent(owner, generation)) {
+        return;
       }
       const config: string = await SonarConfigCodec.exportConfig(info, password);
       if (this.isCurrent(owner, generation)) {
@@ -84,6 +118,10 @@ export struct ExportConfigPage {
         this.isGenerating = false;
       }
     }
+  }
+
+  private canGenerate(): boolean {
+    return this.exportPassword.trim().length > 0 && (this.hasSavedPassword || this.serverPassword.length > 0);
   }
 
   private async copyToClipboard(): Promise<void> {
@@ -116,6 +154,18 @@ export struct ExportConfigPage {
         .fontSize(13)
         .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
 
+      if (!this.hasSavedPassword) {
+        AppTextInput({
+          text: this.serverPassword,
+          placeholder: '输入服务器密码',
+          isPassword: true,
+          onValueChange: (value: string): void => {
+            this.serverPassword = value;
+            this.invalidateOutput();
+          }
+        })
+      }
+
       AppTextInput({
         text: this.exportPassword,
         placeholder: '设置配置密码',
@@ -127,7 +177,7 @@ export struct ExportConfigPage {
         fullWidth: true,
         text: '生成配置',
         loading: this.isGenerating,
-        isEnabled: this.exportPassword.trim().length > 0,
+        isEnabled: this.canGenerate(),
         onPressed: (): void => { void this.generateConfig(); }
       })
 

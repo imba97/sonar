@@ -15,7 +15,6 @@ import {
 import { EndpointType, SavedAuth } from '../../auth/AuthStore';
 import { Logger } from '../../common/Logger';
 import { RandomUtil } from '../../crypto/RandomUtil';
-import { Md5Util } from '../../crypto/Md5Util';
 import { AuthContext } from '../auth/AuthContext';
 import { AlbumDetailsCache } from './AlbumDetailsCache';
 import { ScrobbleRequests } from './ScrobbleRequests';
@@ -71,7 +70,7 @@ export class SubsonicApi {
   static async buildLoginAuth(remoteUrl: string, localUrl: string | undefined,
     username: string, password: string): Promise<SavedAuth> {
     const salt: string = RandomUtil.generateSalt();
-    const token: string = await Md5Util.md5Hex(password + salt);
+    const token: string = await AuthContext.tokenForPassword(password, salt);
     return {
       remoteServerUrl: SubsonicUrlUtil.normalizeServerUrl(remoteUrl),
       localServerUrl: localUrl !== undefined ? SubsonicUrlUtil.normalizeServerUrl(localUrl) : undefined,

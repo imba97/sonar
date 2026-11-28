@@ -1,5 +1,6 @@
 import { AuthStore, EndpointType, SavedAuth } from '../../auth/AuthStore';
 import { SubsonicApiError } from '../../api/SubsonicTypes';
+import { Md5Util } from '../../crypto/Md5Util';
 import { SubsonicUrlUtil } from '../api/SubsonicUrlUtil';
 
 const API_VERSION: string = '1.16.1';
@@ -8,6 +9,10 @@ const CLIENT_NAME: string = 'sonar';
 export type MediaUrlKind = 'stream' | 'getCoverArt';
 
 export class AuthContext {
+  static tokenForPassword(password: string, salt: string): Promise<string> {
+    return Md5Util.md5Hex(password + salt);
+  }
+
   static getCredentials(): SavedAuth | null {
     return AuthStore.getInstance().getCredentials();
   }

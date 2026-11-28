@@ -13,8 +13,8 @@ import {
 } from '../ui/layout/SonarPageLayoutOptions';
 import { UiTokens } from '../ui/tokens/UiTokens';
 
-/** 服务器 Tab 四行输入 + 按钮高度，两 Tab 共用固定槽位避免切换抖动 */
-const LOGIN_FORM_BODY_MIN_HEIGHT: number = 292;
+/** 两个 Tab 共用槽位，两种登录方式共用密码保存选项。 */
+const LOGIN_FORM_BODY_MIN_HEIGHT: number = 336;
 
 @Component
 export struct LoginPage {
@@ -102,7 +102,9 @@ export struct LoginPage {
         this.vm.password = v;
       }
     })
-      .margin({ bottom: 18 })
+      .margin({ bottom: 10 })
+
+    this.buildRememberPassword()
 
     AppButton({
       fullWidth: true,
@@ -143,7 +145,9 @@ export struct LoginPage {
         this.vm.updateImportDraft(this.vm.importBase64, v);
       }
     })
-      .margin({ bottom: 18 })
+      .margin({ bottom: 10 })
+
+    this.buildRememberPassword()
 
     AppButton({
       fullWidth: true,
@@ -155,6 +159,24 @@ export struct LoginPage {
         void this.vm.importAndLogin(() => this.finishLogin());
       }
     })
+  }
+
+  @LocalBuilder
+  buildRememberPassword() {
+    Row({ space: 8 }) {
+      Checkbox()
+        .select(this.vm.rememberPassword)
+        .enabled(!this.vm.isLoading)
+        .accessibilityText('保存密码用于导出')
+        .onChange((selected: boolean): void => { this.vm.rememberPassword = selected; })
+      Text('保存密码用于导出')
+        .fontSize(14)
+        .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
+        .enabled(!this.vm.isLoading)
+        .onClick((): void => { this.vm.rememberPassword = !this.vm.rememberPassword; })
+    }
+    .height(32)
+    .margin({ bottom: 12 })
   }
 
   @LocalBuilder

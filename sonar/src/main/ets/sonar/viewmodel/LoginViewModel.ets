@@ -15,6 +15,7 @@ export class LoginViewModel {
   localServerUrl: string = '';
   username: string = '';
   password: string = '';
+  rememberPassword: boolean = false;
   importBase64: string = '';
   importPassword: string = '';
   phase: LoginPhase = 'idle';
@@ -98,9 +99,6 @@ export class LoginViewModel {
     if (this.username.length === 0) {
       this.username = info.username;
     }
-    if (this.password.length === 0) {
-      this.password = info.password;
-    }
   }
 
   submit(onSuccess: () => void): Promise<void> {
@@ -143,7 +141,7 @@ export class LoginViewModel {
       return;
     }
     this.phase = 'saving';
-    await AuthSession.signIn(loginAuth, password, attempt);
+    await AuthSession.signIn(loginAuth, this.rememberPassword ? password : '', attempt);
     if (!attempt.isCancelled) {
       onSuccess();
     }

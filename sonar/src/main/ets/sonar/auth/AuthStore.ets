@@ -174,7 +174,7 @@ export class AuthStore {
   async clear(): Promise<void> {
     if (this.db !== null) {
       try {
-        await this.db.executeSql("UPDATE credentials SET salt = '', token = '' WHERE id = 1");
+        await this.db.executeSql("UPDATE credentials SET password = '', salt = '', token = '' WHERE id = 1");
       } catch (err) {
         throw new Error(`清除登录会话失败: ${(err as Error).message}`);
       }

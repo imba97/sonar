@@ -1,4 +1,5 @@
 import { Song } from '../api/SubsonicTypes';
+import { CoverCacheStore } from '../cache/CoverCacheStore';
 import { Logger } from '../common/Logger';
 import { CoverCache } from './CoverCache';
 import {
@@ -16,9 +17,8 @@ export class PlaybackPresentation {
   private autoPlayPending: boolean = false;
   private coverId: string = '';
   private artworkTrackId: string = '';
-  private artworkRequest: number = 0;
+  private unsubscribeArtwork: (() => void) | null = null;
   private coverRevision: number = 0;
-  private coverLoading: boolean = false;
   private frozenPosition: number = 0;
   phase: PlaybackPhase = 'idle';
   buffering: boolean = false;
@@ -139,33 +139,32 @@ export class PlaybackPresentation {
   private updateArtwork(track: NowPlayingTrack | null): void {
     const coverId: string = track?.coverArtId ?? '';
     const trackId: string = track?.id ?? '';
-    const trackChanged: boolean = trackId !== this.artworkTrackId;
-    this.artworkTrackId = trackId;
-    if (coverId === this.coverId &&
-      (!trackChanged || coverId.length === 0 || this.coverLoading || CoverCache.getPixelMap(coverId) !== null)) {
+    if (coverId === this.coverId && trackId === this.artworkTrackId) {
       return;
     }
-    this.coverId = coverId;
-    const request: number = ++this.artworkRequest;
-    this.coverRevision++;
+    this.artworkTrackId = trackId;
+    if (coverId !== this.coverId) {
+      this.unsubscribeArtwork?.();
+      this.coverId = coverId;
+      this.coverRevision++;
+      this.unsubscribeArtwork = coverId.length === 0 ? null : CoverCacheStore.subscribeCover(coverId, (): void => {
+        if (this.coverId === coverId) {
+          this.coverRevision++;
+          this.publish();
+        }
+      });
+    }
     CoverCache.pin(coverId);
-    this.coverLoading = coverId.length > 0 && CoverCache.getPixelMap(coverId) === null;
-    if (this.coverLoading) {
-      void this.loadArtwork(coverId, request);
+    if (coverId.length > 0) {
+      void this.loadArtwork(coverId);
     }
   }
 
-  private async loadArtwork(coverId: string, request: number): Promise<void> {
+  private async loadArtwork(coverId: string): Promise<void> {
     try {
       await CoverCache.load(coverId);
     } catch (err) {
       Logger.warn('PlaybackPresentation', `cover load failed: ${(err as Error).message}`);
-    } finally {
-      if (request === this.artworkRequest) {
-        this.coverLoading = false;
-        this.coverRevision++;
-        this.publish();
-      }
     }
   }
 

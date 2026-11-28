@@ -18,7 +18,7 @@ export struct PlaybackCoverDisc {
   @Prop idleIconColor: ResourceColor = UiTokens.COLOR_TAB_ICON_INACTIVE_ON_LIGHT_BG;
 
   @State private coverRotateDeg: number = 0;
-  @State private coverPixelMap: image.PixelMap | null = null;
+  @State private coverSource: string | image.PixelMap | null = null;
   private lastTrackId: string = '';
   private artworkMounted: boolean = false;
   private restingAngle: number = 0;
@@ -28,7 +28,7 @@ export struct PlaybackCoverDisc {
     this.restingAngle = this.trackId === persistedTrackId ? persistedCoverRotateDeg : 0;
     this.coverRotateDeg = this.restingAngle;
     this.lastTrackId = this.trackId;
-    this.syncCoverPixelMap();
+    this.syncCoverSource();
   }
 
   aboutToDisappear(): void {
@@ -44,7 +44,7 @@ export struct PlaybackCoverDisc {
       this.lastTrackId = this.trackId;
       this.setRestingAngle(0);
     }
-    this.syncCoverPixelMap();
+    this.syncCoverSource();
     this.syncSpinMotion();
   }
 
@@ -69,7 +69,7 @@ export struct PlaybackCoverDisc {
   }
 
   private syncSpinMotion(): void {
-    const shouldSpin: boolean = this.artworkMounted && this.showCover && this.coverPixelMap !== null &&
+    const shouldSpin: boolean = this.artworkMounted && this.showCover && this.coverSource !== null &&
       this.spinning;
     if (shouldSpin && this.spinStartedAt < 0) {
       this.spinStartedAt = systemDateTime.getUptime(systemDateTime.TimeType.ACTIVE);
@@ -85,8 +85,9 @@ export struct PlaybackCoverDisc {
     }
   }
 
-  private syncCoverPixelMap(): void {
-    this.coverPixelMap = this.showCover ? CoverCache.getPixelMap(this.coverArtId) : null;
+  private syncCoverSource(): void {
+    this.coverSource = this.showCover ?
+      CoverCache.resolveVisibleSource(this.coverArtId, true) ?? CoverCache.getPixelMap(this.coverArtId) : null;
   }
 
   private idleIconSize(): number {
@@ -105,8 +106,8 @@ export struct PlaybackCoverDisc {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      if (this.showCover && this.coverPixelMap !== null) {
-        Image(this.coverPixelMap)
+      if (this.showCover && this.coverSource !== null) {
+        Image(this.coverSource)
           .width(this.discSize)
           .height(this.discSize)
           .borderRadius(this.discSize / 2)

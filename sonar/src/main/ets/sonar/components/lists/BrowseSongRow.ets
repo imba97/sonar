@@ -36,7 +36,6 @@ struct MusicListCoverThumb {
     CachedCoverImage({
       coverArtId: this.coverArtId,
       cacheOnly: this.cacheOnly,
-      displaySize: 120,
       tileSize: MUSIC_LIST_COVER_SIZE,
       radius: MUSIC_LIST_COVER_RADIUS,
       placeholder: this.buildPlaceholder,

@@ -135,7 +135,7 @@ export struct AlbumDetailPage {
     Column() {
       Stack({ alignContent: Alignment.TopEnd }) {
         if (this.coverArtId().length > 0) {
-          CachedCoverImage({ coverArtId: this.coverArtId(), displaySize: 480, tileSize: 180, radius: 18 })
+          CachedCoverImage({ coverArtId: this.coverArtId(), tileSize: 180, radius: 18 })
         } else {
           Column() {
             Text('♪')

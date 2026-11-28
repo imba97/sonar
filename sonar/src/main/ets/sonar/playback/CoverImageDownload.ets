@@ -5,13 +5,12 @@ import { AuthContext } from '../network/auth/AuthContext';
 import { CancelToken } from '../network/transport/CancelToken';
 import { HttpTransport } from '../network/transport/HttpTransport';
 
-export const COVER_REQUEST_SIZE: number = 480;
+const COVER_REQUEST_SIZE: number = 480;
 
-export function downloadCoverImage(id: string, auth: SavedAuth, token: CancelToken,
-  size: number = COVER_REQUEST_SIZE): Promise<ArrayBuffer> {
+export function downloadCoverImage(id: string, auth: SavedAuth, token: CancelToken): Promise<ArrayBuffer> {
   return HttpTransport.requestBufferWithFallback({
     buildUrl: (endpoint: EndpointType): string =>
-      AuthContext.buildMediaUrl('getCoverArt', ['id', id, 'size', String(size)], auth, endpoint),
+      AuthContext.buildMediaUrl('getCoverArt', ['id', id, 'size', String(COVER_REQUEST_SIZE)], auth, endpoint),
     profile: 'binarySmall',
     cancelToken: token
   });

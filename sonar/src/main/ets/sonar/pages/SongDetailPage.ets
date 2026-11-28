@@ -111,7 +111,6 @@ export struct SongDetailPage {
     CachedCoverImage({
       coverArtId: this.route?.coverArtId ?? '',
       cacheOnly: this.route?.coverCacheOnly ?? false,
-      displaySize: 480,
       tileSize: COVER_SIZE,
       radius: 16,
       placeholder: this.buildCoverPlaceholder

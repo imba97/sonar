@@ -11,7 +11,6 @@ function emptyCoverPlaceholder() {
 @Component
 export struct CachedCoverImage {
   @Prop @Watch('bindCover') coverArtId: string = '';
-  @Prop @Watch('resetObservation') displaySize: number = 300;
   @Prop @Watch('resetObservation') cacheOnly: boolean = false;
   @Prop tileSize: Length = '100%';
   @Prop radius: number = 0;
@@ -53,7 +52,7 @@ export struct CachedCoverImage {
       return;
     }
     if (this.unsubscribe === null) {
-      this.unsubscribe = CoverCache.observeDisplay(this.coverArtId, this.displaySize, (): void => {
+      this.unsubscribe = CoverCache.observeDisplay(this.coverArtId, (): void => {
         if (this.visible && this.hasCurrentOwner()) {
           this.refreshSource();
         }
@@ -63,7 +62,7 @@ export struct CachedCoverImage {
   }
 
   private refreshSource(): void {
-    this.source = CoverCache.resolveVisibleSource(this.coverArtId, this.displaySize, this.cacheOnly) ?? '';
+    this.source = CoverCache.resolveVisibleSource(this.coverArtId, this.cacheOnly) ?? '';
   }
 
   private hasCurrentOwner(): boolean {

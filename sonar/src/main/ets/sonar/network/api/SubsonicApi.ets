@@ -17,6 +17,7 @@ import { Logger } from '../../common/Logger';
 import { RandomUtil } from '../../crypto/RandomUtil';
 import { Md5Util } from '../../crypto/Md5Util';
 import { AuthContext } from '../auth/AuthContext';
+import { ScrobbleRequests } from './ScrobbleRequests';
 import { SubsonicResponseParser } from './SubsonicResponseParser';
 import { SubsonicUrlUtil } from './SubsonicUrlUtil';
 import { HttpTransport } from '../transport/HttpTransport';
@@ -48,31 +49,10 @@ interface SearchOptions {
 }
 
 export class SubsonicApi {
-  // 同 song 的 scrobble 提交去重：相同 songId 在前一次请求未完成（含成功/失败/超时）时，
-  // 复用同一个 Promise，避免并发或重投产生重复 last.fm 写入。
-  // 该 map 仅在 submitScrobble 内部维护，key = songId, value = 进行中的 Promise。
-  private static submitInFlight: Map<string, Promise<void>> = new Map<string, Promise<void>>();
+  private static readonly scrobbles: ScrobbleRequests = new ScrobbleRequests();
 
-  // 同 song 的 now-playing 去重（与 submit 分离，避免 now-playing in-flight 阻塞后续 submit）。
-  private static nowPlayingInFlight: Map<string, Promise<void>> = new Map<string, Promise<void>>();
-
-  /**
-   * 用户切换/登出时清理 in-flight 去重表，避免：
-   *   - A 用户的提交残留 Promise 持有 A 的 endpoint/凭据上下文，
-   *     B 用户登入后同 songId 命中并复用 → scrobble 写到错误的服务器。
-   * 调用方应在 AuthSession.exitAuthenticated / signOut / signIn 等账号切换点同步调用。
-   */
   static clearInFlightMaps(): void {
-    if (SubsonicApi.submitInFlight.size > 0) {
-      Logger.info('SubsonicApi',
-        `clearInFlightMaps: dropping ${SubsonicApi.submitInFlight.size} submit task(s)`);
-      SubsonicApi.submitInFlight.clear();
-    }
-    if (SubsonicApi.nowPlayingInFlight.size > 0) {
-      Logger.info('SubsonicApi',
-        `clearInFlightMaps: dropping ${SubsonicApi.nowPlayingInFlight.size} nowPlaying task(s)`);
-      SubsonicApi.nowPlayingInFlight.clear();
-    }
+    SubsonicApi.scrobbles.clear();
   }
   static toArray<T>(value: T | T[] | undefined): T[] {
     if (value === undefined) {
@@ -198,62 +178,29 @@ export class SubsonicApi {
       params.push('position', String(positionSec));
     }
     Logger.debug('SubsonicApi', `scrobble nowPlaying id=${songId} positionSec=${positionSec}`);
-    // 失败时直接抛出：HttpTransport.requestWithFallback 已经在 local/remote 上各做了重试，
-    // 心跳 15s 后会再次尝试。无条件 fallback 会导致瞬态故障期间向 Navidrome 发送重复 "now playing"。
-    // 进一步用 submit profile（单次尝试、关闭 fallback）防止读响应慢造成的双投。
-
-    // in-flight 去重：track 切歌与心跳/恢复可能并发，同 songId 的 now-playing 复用前一次 Promise。
-    const inflight: Promise<void> | undefined = SubsonicApi.nowPlayingInFlight.get(songId);
-    if (inflight !== undefined) {
-      Logger.debug('SubsonicApi', `scrobble nowPlaying coalesced id=${songId}`);
-      await inflight;
-      return;
-    }
-
-    const task: Promise<void> = (async (): Promise<void> => {
-      try {
-        const submitOpts: EnvelopeRequestOptions = {
-          profile: 'submit',
-          disableFallback: true
-        };
-        await SubsonicApi.requestEnvelope<SubsonicEnvelope>('scrobble.view', params, submitOpts);
-      } finally {
-        SubsonicApi.nowPlayingInFlight.delete(songId);
-      }
-    })();
-    SubsonicApi.nowPlayingInFlight.set(songId, task);
-    await task;
+    await SubsonicApi.sendScrobble(`nowPlaying:${songId}`, params);
   }
 
   static async submitScrobble(songId: string, listenedAtEpochMs: number = Date.now()): Promise<void> {
     const normalizedEpochMs: number = SubsonicApi.normalizeEpochMs(listenedAtEpochMs);
     Logger.debug('SubsonicApi', `scrobble submission id=${songId} time=${normalizedEpochMs}`);
 
-    // 同 song 在上一次提交未完成时复用其 Promise，避免:
-    //   - 同一 track 的 release/switch/completed 三条路径在并发场景下发出两次 scrobble.view
-    //   - 上一笔 readTimeout 触发上层重投时，实际服务端已经写入 last.fm
-    const inflight: Promise<void> | undefined = SubsonicApi.submitInFlight.get(songId);
-    if (inflight !== undefined) {
-      Logger.debug('SubsonicApi', `scrobble submission coalesced id=${songId}`);
-      await inflight;
-      return;
-    }
+    await SubsonicApi.sendScrobble(`submission:${songId}`, [
+      'id', songId, 'submission', 'true', 'time', String(normalizedEpochMs)
+    ]);
+  }
 
-    const task: Promise<void> = (async (): Promise<void> => {
-      try {
-        const submitOpts: EnvelopeRequestOptions = {
-          profile: 'submit',
-          disableFallback: true
-        };
-        await SubsonicApi.requestEnvelope<SubsonicEnvelope>('scrobble.view', [
-          'id', songId, 'submission', 'true', 'time', String(normalizedEpochMs)
-        ], submitOpts);
-      } finally {
-        SubsonicApi.submitInFlight.delete(songId);
-      }
-    })();
-    SubsonicApi.submitInFlight.set(songId, task);
-    await task;
+  private static async sendScrobble(key: string, params: string[]): Promise<void> {
+    const auth: SavedAuth | null = AuthContext.getCredentials();
+    if (auth === null) {
+      throw new SubsonicApiError(-3, 'Not logged in');
+    }
+    await SubsonicApi.scrobbles.share(auth, key, async (): Promise<void> => {
+      // A timed out response may already have been written by the server.
+      await SubsonicApi.requestEnvelope<SubsonicEnvelope>('scrobble.view', params, {
+        profile: 'submit', disableFallback: true
+      });
+    });
   }
 
   static async validateLoginRemote(auth: SavedAuth): Promise<void> {

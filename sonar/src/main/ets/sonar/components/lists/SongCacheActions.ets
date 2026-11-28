@@ -60,10 +60,9 @@ async function requestSongDownload(context: UIContext, song: Song, owner: SavedA
   const request: SongDownloadRequest = SongCache.requestDownload(song);
   switch (request.state) {
     case 'cached':
-      ToastUtil.showInContext(context, `已保留离线：${song.title}`);
-      return;
+      break;
     case 'inProgress':
-      ToastUtil.showInContext(context, `已在下载队列中：${song.title}`);
+      ToastUtil.showInContext(context, `歌曲正在处理：${song.title}`);
       return;
     case 'unavailable':
       ToastUtil.showInContext(context, '暂时无法下载，请稍后重试');
@@ -77,7 +76,10 @@ async function requestSongDownload(context: UIContext, song: Song, owner: SavedA
     return;
   }
   if (outcome === 'completed') {
-    ToastUtil.showInContext(context, `下载完成：${song.title}`);
+    const action: string = request.state === 'cached' ? '已保留离线' : '下载完成';
+    ToastUtil.showInContext(context, `${action}：${song.title}`);
+  } else if (outcome === 'saveFailed') {
+    ToastUtil.showInContext(context, `离线保存失败，可重试：${song.title}`);
   } else if (outcome === 'failed') {
     ToastUtil.showInContext(context, `下载失败，可重试：${song.title}`);
   } else if (outcome === 'cacheFull') {

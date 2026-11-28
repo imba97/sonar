@@ -6,6 +6,17 @@ import { CacheIndexResult, CachedMediaFile } from '../concurrency/CacheIndexReco
 import { TaskPoolRunner } from '../concurrency/TaskPoolRunner';
 import { MediaCacheScope } from './MediaCacheScope';
 
+interface OfflineSave {
+  song: Song;
+  completion: Promise<boolean>;
+  settle: (saved: boolean) => void;
+}
+
+export interface MediaCacheRecordResult {
+  evicted: string[];
+  offlineSaveFailed: boolean;
+}
+
 export class MediaCacheDisk {
   private readonly directory: string;
   private readonly extension: string;
@@ -13,6 +24,7 @@ export class MediaCacheDisk {
   private readonly persist: DeferredWrites;
   // Oldest first. Persist the order so reopening the account retains the eviction order.
   private readonly entries: Map<string, CachedMediaFile> = new Map<string, CachedMediaFile>();
+  private readonly pendingOffline: Map<string, OfflineSave> = new Map<string, OfflineSave>();
   private usedBytes: number = 0;
   private offlineBytes: number = 0;
   private offlineRevision: number = 0;
@@ -107,34 +119,43 @@ export class MediaCacheDisk {
     this.persist.markDirty();
   }
 
-  recordWithinLimit(id: string, fileName: string, sizeBytes: number, limit: number, pinnedId: string,
-    savedSong?: Song): string[] {
+  async storeWithinLimit(id: string, fileName: string, sizeBytes: number, limit: number, pinnedId: string,
+    song?: Song): Promise<MediaCacheRecordResult> {
     this.record(id, fileName, sizeBytes);
-    const removed: string[] = this.evict(limit, pinnedId);
-    if (savedSong !== undefined) {
-      this.keepOffline(savedSong);
+    const evicted: string[] = this.evict(limit, pinnedId);
+    if (song !== undefined && !evicted.includes(id)) {
+      return { evicted, offlineSaveFailed: !await this.keepOffline(song) };
     }
-    return removed;
+    await this.flush();
+    return { evicted, offlineSaveFailed: false };
   }
 
-  keepOffline(song: Song): boolean {
+  keepOffline(song: Song): Promise<boolean> {
+    const pending: OfflineSave | undefined = this.pendingOffline.get(song.id);
+    if (pending !== undefined) {
+      return pending.completion;
+    }
     const entry: CachedMediaFile | undefined = this.entries.get(song.id);
-    if (entry === undefined || (entry.keepOffline === true && entry.song !== undefined)) {
-      return false;
+    if (entry === undefined) {
+      return Promise.resolve(false);
     }
-    if (entry.keepOffline !== true) {
-      this.offlineBytes += entry.sizeBytes;
+    if (entry.keepOffline === true && entry.song !== undefined) {
+      return Promise.resolve(true);
     }
-    entry.keepOffline = true;
-    entry.song = song;
-    this.offlineRevision++;
+    let settle: (saved: boolean) => void = (): void => {};
+    const completion: Promise<boolean> = new Promise((resolve) => { settle = resolve; });
+    this.pendingOffline.set(song.id, { song, completion, settle });
     this.persist.markDirty();
     void this.persist.flush();
-    return true;
+    return completion;
   }
 
   isKeptOffline(id: string): boolean {
     return this.entries.get(id)?.keepOffline === true;
+  }
+
+  isSavingOffline(id: string): boolean {
+    return this.pendingOffline.has(id);
   }
 
   remove(id: string): boolean {
@@ -143,6 +164,8 @@ export class MediaCacheDisk {
       return false;
     }
     this.entries.delete(id);
+    this.pendingOffline.get(id)?.settle(false);
+    this.pendingOffline.delete(id);
     this.usedBytes -= entry.sizeBytes;
     if (entry.keepOffline === true) {
       this.offlineBytes -= entry.sizeBytes;
@@ -162,7 +185,7 @@ export class MediaCacheDisk {
       if (this.usedBytes <= target) {
         break;
       }
-      if (entry.id !== pinnedId && entry.keepOffline !== true && this.remove(entry.id)) {
+      if (entry.id !== pinnedId && !this.isReservedOffline(entry) && this.remove(entry.id)) {
         removed.push(entry.id);
       }
     }
@@ -199,11 +222,23 @@ export class MediaCacheDisk {
   }
 
   private reservedBytes(pinnedId: string, replacingId: string = ''): number {
+    let offline: number = this.offlineBytes;
+    for (const id of this.pendingOffline.keys()) {
+      const entry: CachedMediaFile | undefined = this.entries.get(id);
+      if (entry !== undefined && entry.keepOffline !== true) {
+        offline += entry.sizeBytes;
+      }
+    }
     const replacing: CachedMediaFile | undefined = this.entries.get(replacingId);
     const pinned: CachedMediaFile | undefined = this.entries.get(pinnedId);
-    const replacingBytes: number = replacing?.keepOffline === true ? replacing.sizeBytes : 0;
-    const pinnedBytes: number = pinnedId !== replacingId && pinned?.keepOffline !== true ? pinned?.sizeBytes ?? 0 : 0;
-    return this.offlineBytes - replacingBytes + pinnedBytes;
+    const replacingBytes: number = replacing !== undefined && this.isReservedOffline(replacing) ? replacing.sizeBytes : 0;
+    const pinnedBytes: number =
+      pinnedId !== replacingId && pinned !== undefined && !this.isReservedOffline(pinned) ? pinned.sizeBytes : 0;
+    return offline - replacingBytes + pinnedBytes;
+  }
+
+  private isReservedOffline(entry: CachedMediaFile): boolean {
+    return entry.keepOffline === true || this.isSavingOffline(entry.id);
   }
 
   flush(): Promise<void> {
@@ -215,12 +250,44 @@ export class MediaCacheDisk {
   }
 
   private async writeIndex(): Promise<boolean> {
+    // Include pending saves only in the write snapshot until the index is replaced.
+    const saves: OfflineSave[] = [];
+    const snapshot: CachedMediaFile[] = Array.from(this.entries.values(), (entry: CachedMediaFile): CachedMediaFile => {
+      const save: OfflineSave | undefined = this.pendingOffline.get(entry.id);
+      if (save === undefined) {
+        return entry;
+      }
+      saves.push(save);
+      return { id: entry.id, fileName: entry.fileName, sizeBytes: entry.sizeBytes, keepOffline: true, song: save.song };
+    });
+    let written: boolean = false;
     try {
-      await TaskPoolRunner.writeMediaIndex(this.directory, Array.from(this.entries.values()));
-      return true;
+      await TaskPoolRunner.writeMediaIndex(this.directory, snapshot);
+      written = true;
     } catch (err) {
       Logger.warn('MediaCacheDisk', `write index failed: ${(err as Error).message}`);
-      return false;
     }
+    for (const save of saves) {
+      this.finishOfflineSave(save, written);
+    }
+    return written;
+  }
+
+  private finishOfflineSave(save: OfflineSave, written: boolean): void {
+    const id: string = save.song.id;
+    if (this.pendingOffline.get(id) !== save) {
+      return;
+    }
+    this.pendingOffline.delete(id);
+    const entry: CachedMediaFile | undefined = this.entries.get(id);
+    if (written && entry !== undefined) {
+      if (entry.keepOffline !== true) {
+        this.offlineBytes += entry.sizeBytes;
+      }
+      entry.keepOffline = true;
+      entry.song = save.song;
+      this.offlineRevision++;
+    }
+    save.settle(written && entry !== undefined);
   }
 }

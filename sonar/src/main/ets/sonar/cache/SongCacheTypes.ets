@@ -2,7 +2,7 @@ export type AutoCacheMode = 'off' | 'always' | 'wifi_only';
 
 export type CacheLimitGb = 1 | 2 | 5 | 10;
 
-export type SongDownloadOutcome = 'completed' | 'failed' | 'cancelled' | 'cacheFull';
+export type SongDownloadOutcome = 'completed' | 'failed' | 'cancelled' | 'cacheFull' | 'saveFailed';
 type ManualSongDownloadPhase = 'queued' | 'downloading' | 'saving';
 export type SongCacheStatus = 'none' | 'cached' | 'saved' | ManualSongDownloadPhase;
 export type SongCacheRemoval = 'removed' | 'missing' | 'inUse' | 'unavailable' | 'failed';

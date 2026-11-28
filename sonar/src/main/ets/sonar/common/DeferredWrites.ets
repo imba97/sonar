@@ -1,3 +1,8 @@
+interface DeferredWriteResult {
+  revision: number;
+  written: boolean;
+}
+
 /** 串行保存最新状态，按版本确认哪些变更已写入。 */
 export class DeferredWrites {
   private readonly write: () => Promise<boolean>;
@@ -5,7 +10,7 @@ export class DeferredWrites {
   private revision: number = 0;
   private savedRevision: number = 0;
   private timerId: number = -1;
-  private inFlight: Promise<boolean> | null = null;
+  private inFlight: Promise<DeferredWriteResult> | null = null;
   private retryRevision: number = -1;
   private closed: boolean = false;
 
@@ -41,7 +46,8 @@ export class DeferredWrites {
       if (this.inFlight === null) {
         this.inFlight = Promise.resolve().then(() => this.writeLatest());
       }
-      if (!await this.inFlight) {
+      const result: DeferredWriteResult = await this.inFlight;
+      if (!result.written && result.revision >= requiredRevision) {
         return false;
       }
     }
@@ -64,18 +70,18 @@ export class DeferredWrites {
     }
   }
 
-  private async writeLatest(): Promise<boolean> {
+  private async writeLatest(): Promise<DeferredWriteResult> {
     const revision: number = this.revision;
     try {
       if (await this.write()) {
         this.savedRevision = revision;
-        return true;
+        return { revision, written: true };
       }
       if (this.retryRevision !== revision) {
         this.retryRevision = revision;
         this.schedulePersist();
       }
-      return false;
+      return { revision, written: false };
     } finally {
       this.inFlight = null;
     }

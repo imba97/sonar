@@ -1,21 +1,16 @@
 import { Song } from '../api/SubsonicTypes';
 import { CacheFileUtil } from '../common/CacheFileUtil';
 import { EndpointRouter } from '../network/routing/EndpointRouter';
-import { CancelToken } from '../network/transport/CancelToken';
 import { CacheAutoModeUtil } from './CacheAutoModeUtil';
 import { CacheDownloadQueue } from './CacheDownloadQueue';
-import { ManualDownload, ManualDownloadTransfer, ManualSongDownloads } from './ManualSongDownloads';
-import { MediaCacheDisk } from './MediaCacheDisk';
+import { ManualDownload, ManualSongDownloads } from './ManualSongDownloads';
+import { MediaCacheDisk, MediaCacheRecordResult } from './MediaCacheDisk';
 import { MediaCacheScope } from './MediaCacheScope';
+import { SongCacheDownload } from './SongCacheDownload';
 import { SongCacheSettingsStore } from './SongCacheSettingsStore';
 import { SongCacheStore } from './SongCacheStore';
 import { MIN_CACHED_AUDIO_BYTES, SongCacheRemoval, SongCacheStatus, SongDownloadOutcome, SongDownloadRequest }
   from './SongCacheTypes';
-import { SongCacheTransferControl, SongCacheWriter } from './SongCacheWriter';
-
-interface SongDownload extends ManualDownloadTransfer {
-  control: SongCacheTransferControl;
-}
 
 export class SongCacheSession {
   readonly scope: MediaCacheScope;
@@ -25,7 +20,7 @@ export class SongCacheSession {
   private readonly settings: SongCacheSettingsStore = SongCacheSettingsStore.getInstance();
   private readonly unsubscribeNetwork: () => void;
   private readonly unsubscribeMode: () => void;
-  private activeDownload: SongDownload | null = null;
+  private activeDownload: SongCacheDownload | null = null;
   private pinnedId: string = '';
   private closed: boolean = false;
   private ready: boolean = false;
@@ -62,7 +57,8 @@ export class SongCacheSession {
   }
 
   getStatus(id: string): SongCacheStatus {
-    const status: SongCacheStatus = this.manualRequests.status(id, this.runningDownload(id));
+    const status: SongCacheStatus =
+      this.disk.isSavingOffline(id) ? 'saving' : this.manualRequests.status(id, this.runningDownload(id));
     if (status !== 'none' || this.resolve(id, false) === null) {
       return status;
     }
@@ -105,15 +101,12 @@ export class SongCacheSession {
     if (song.id.length === 0 || !this.isReady()) {
       return { state: 'unavailable' };
     }
-    if (this.resolve(song.id, false) !== null) {
-      this.disk.keepOffline(song);
-      this.updateDownloadLimit();
-      this.publishUsage([song.id]);
-      return { state: 'cached' };
-    }
-    const active: SongDownload | null = this.runningDownload(song.id);
-    if (active?.manual || this.manualRequests.has(song.id)) {
+    const active: SongCacheDownload | null = this.runningDownload(song.id);
+    if (active?.manual || this.manualRequests.has(song.id) || this.disk.isSavingOffline(song.id)) {
       return { state: 'inProgress' };
+    }
+    if (this.resolve(song.id, false) !== null) {
+      return { state: 'cached', completion: this.keepOffline(song) };
     }
     const request: ManualDownload = ManualSongDownloads.create(song);
     if (active !== null) {
@@ -146,8 +139,8 @@ export class SongCacheSession {
     SongCacheStore.publishSong(id);
   }
 
-  private runningDownload(id: string): SongDownload | null {
-    const active: SongDownload | null = this.activeDownload;
+  private runningDownload(id: string): SongCacheDownload | null {
+    const active: SongCacheDownload | null = this.activeDownload;
     return active?.id === id && !active.token.isCancelled ? active : null;
   }
 
@@ -158,7 +151,7 @@ export class SongCacheSession {
   }
 
   private yieldAutomaticDownload(): void {
-    const active: SongDownload | null = this.activeDownload;
+    const active: SongCacheDownload | null = this.activeDownload;
     if (active !== null && active.manual === null && !active.token.isCancelled && !active.committing) {
       active.token.cancel();
       if (this.canAutoDownload()) {
@@ -172,15 +165,13 @@ export class SongCacheSession {
     if (!this.isReady()) {
       manual?.settle('cancelled');
     } else if (this.resolve(id, false) !== null) {
-      if (manual !== null && this.disk.keepOffline(manual.song)) {
-        this.publishUsage([]);
-      }
-      manual?.settle('completed');
       this.publishDownloadState(id, manual !== null);
+      if (manual !== null) {
+        manual.settle(await this.keepOffline(manual.song));
+      }
     } else if (manual !== null || this.canAutoDownload()) {
-      const control: SongCacheTransferControl = new SongCacheTransferControl(
-        this.disk.availableFor(id, this.settings.getLimitBytes(), this.pinnedId));
-      const download: SongDownload = { id, token: new CancelToken(), control, manual, committing: false };
+      const available: number = this.disk.availableFor(id, this.settings.getLimitBytes(), this.pinnedId);
+      const download: SongCacheDownload = new SongCacheDownload(id, manual, available);
       this.activeDownload = download;
       if (manual !== null) {
         this.publishDownloadState(id);
@@ -196,12 +187,22 @@ export class SongCacheSession {
     }
   }
 
+  private async keepOffline(song: Song): Promise<SongDownloadOutcome> {
+    const completion: Promise<boolean> = this.disk.keepOffline(song);
+    this.updateDownloadLimit();
+    SongCacheStore.publishSong(song.id);
+    const saved: boolean = await completion;
+    this.updateDownloadLimit();
+    this.publishUsage([song.id]);
+    return this.isReady() ? (saved ? 'completed' : 'saveFailed') : 'cancelled';
+  }
+
   async remove(id: string, userRequested: boolean = false): Promise<SongCacheRemoval> {
     const cached: boolean = this.disk.hasEntry(id);
     if (userRequested && (!cached || id === this.pinnedId)) {
       return cached ? 'inUse' : 'missing';
     }
-    const active: SongDownload | null = this.runningDownload(id);
+    const active: SongCacheDownload | null = this.runningDownload(id);
     active?.token.cancel();
     this.queue.remove(id);
     const queued: ManualDownload | null = this.manualRequests.take(id);
@@ -249,29 +250,29 @@ export class SongCacheSession {
   }
 
   private checkActiveDownload(): void {
-    const active: SongDownload | null = this.activeDownload;
+    const active: SongCacheDownload | null = this.activeDownload;
     if (active !== null && active.manual === null && !this.canAutoDownload()) {
       active.token.cancel();
     }
   }
 
-  private canContinue(download: SongDownload): boolean {
+  private canContinue(download: SongCacheDownload): boolean {
     return this.isReady() && !download.token.isCancelled && (download.manual !== null || this.canAutoDownload());
   }
 
   private updateDownloadLimit(): void {
-    const download: SongDownload | null = this.activeDownload;
+    const download: SongCacheDownload | null = this.activeDownload;
     if (download !== null && !download.committing) {
-      download.control.updateLimit(this.disk.availableFor(download.id, this.settings.getLimitBytes(), this.pinnedId));
+      download.updateLimit(this.disk.availableFor(download.id, this.settings.getLimitBytes(), this.pinnedId));
     }
   }
 
-  private async download(download: SongDownload): Promise<SongDownloadOutcome> {
+  private async download(download: SongCacheDownload): Promise<SongDownloadOutcome> {
     const id: string = download.id;
     const name: string = this.disk.fileName(id);
     const path: string = this.disk.path(name);
-    const result: number | SongDownloadOutcome = await SongCacheWriter.download(
-      this.scope.auth, id, path, download.token, download.control, (): boolean => this.canContinue(download));
+    const result: number | SongDownloadOutcome = await download.fetch(this.scope.auth, path,
+      (): boolean => this.canContinue(download));
     if (typeof result !== 'number') {
       return result;
     }
@@ -288,13 +289,12 @@ export class SongCacheSession {
     if (download.manual !== null) {
       this.publishDownloadState(id);
     }
-    const evicted: string[] = this.disk.recordWithinLimit(id, name, result, limit, this.pinnedId,
-      download.manual?.song);
-    await this.disk.flush();
-    this.publishUsage(evicted);
+    const stored: MediaCacheRecordResult =
+      await this.disk.storeWithinLimit(id, name, result, limit, this.pinnedId, download.manual?.song);
+    this.publishUsage(stored.evicted);
     if (!this.isReady() || download.token.isCancelled) {
       return 'cancelled';
     }
-    return evicted.includes(id) ? 'cacheFull' : 'completed';
+    return stored.evicted.includes(id) ? 'cacheFull' : (stored.offlineSaveFailed ? 'saveFailed' : 'completed');
   }
 }

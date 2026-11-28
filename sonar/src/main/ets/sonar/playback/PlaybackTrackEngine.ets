@@ -3,6 +3,7 @@ import { SavedAuth } from '../auth/AuthStore';
 import { Logger } from '../common/Logger';
 import { SongCache } from '../cache/SongCache';
 import { StreamResource } from '../network/media/StreamResource';
+import { CancelToken } from '../network/transport/CancelToken';
 import { BackgroundPlayback } from './BackgroundPlayback';
 import { PlaybackQueue } from './PlaybackQueue';
 import { PlaybackPresentation } from './PlaybackPresentation';
@@ -74,12 +75,11 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
       this.presentation.checkpointPosition();
       this.prepare(null);
       this.preparing = false;
-      this.presentation.phase = 'paused';
-      this.presentation.publish();
+      this.presentation.showPaused();
     }
   }
 
-  async startSelected(autoPlay: boolean = true): Promise<void> {
+  async startSelected(autoPlay: boolean = true, selection?: CancelToken): Promise<void> {
     this.preparing = false;
     const song: Song | null = this.queue.current();
     if (song === null) {
@@ -99,11 +99,12 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
     this.cachePending = true;
     try {
       await openSelectedPlayback(this.player, song.id, this.auth, track.durationMs,
-        autoPlay, this.queue.resumePositionMs);
+        autoPlay, this.queue.resumePositionMs, selection);
     } catch (err) {
       this.onError(`play failed: ${(err as Error).message}`);
     } finally {
       this.preload.finishSelection(song.id);
+      this.presentation.settleCancelledStart(selection?.isCancelled === true);
     }
   }
 

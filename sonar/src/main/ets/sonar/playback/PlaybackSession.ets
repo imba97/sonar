@@ -253,7 +253,7 @@ export class PlaybackSession {
     const safe: number = Number.isInteger(index) && index >= 0 && index < songs.length ? index : 0;
     this.engine.prepare(buildNowPlayingTrack(songs[safe], coverArtId));
     this.queue.replace(songs, safe, coverArtId);
-    await this.engine.startSelected();
+    await this.engine.startSelected(true, selection);
   }
 
   private selectAndPlay(index: number): Promise<void> {

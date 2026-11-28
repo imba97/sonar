@@ -47,6 +47,17 @@ export class PlaybackPresentation {
     this.preview = null;
   }
 
+  showPaused(): void {
+    this.phase = 'paused';
+    this.publish();
+  }
+
+  settleCancelledStart(cancelled: boolean): void {
+    if (cancelled && this.player.getActiveStreamResource() === null) {
+      this.showPaused();
+    }
+  }
+
   enterBuffering(position: number): void {
     this.buffering = true;
     this.frozenPosition = position;

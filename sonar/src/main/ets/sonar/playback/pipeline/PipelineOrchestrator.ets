@@ -1,4 +1,5 @@
 import { StreamResource } from '../../network/media/StreamResource';
+import { CancelToken } from '../../network/transport/CancelToken';
 import { EndpointRouter } from '../../network/routing/EndpointRouter';
 import { PipelineMetrics } from './PipelineMetrics';
 import { AudioRenderSinkListener, HeldPlayback, PipelineOrchestratorCallbacks, PlaySinkPhase }
@@ -48,14 +49,15 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     return this.active.streamResource;
   }
 
-  async startTrack(resource: StreamResource, durationMs: number, autoPlay: boolean, positionMs: number): Promise<void> {
+  async startTrack(resource: StreamResource, durationMs: number, autoPlay: boolean, positionMs: number,
+    selection?: CancelToken): Promise<void> {
     if (this.active.streamResource !== null) {
       this.cancel();
     }
     const generation: number = ++this.generation;
     void this.standby.cancel();
-    await this.retiring.waitForCapacity();
-    if (this.released || generation !== this.generation || !resource.isCurrent()) {
+    await this.retiring.waitForCapacity(selection);
+    if (this.released || generation !== this.generation || !resource.isCurrent() || selection?.isCancelled) {
       resource.cancelToken.cancel();
       return;
     }

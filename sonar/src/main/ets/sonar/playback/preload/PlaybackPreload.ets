@@ -2,6 +2,7 @@ import { Song } from '../../api/SubsonicTypes';
 import { SavedAuth } from '../../auth/AuthStore';
 import { SongCache } from '../../cache/SongCache';
 import { StreamResource } from '../../network/media/StreamResource';
+import { CancelToken } from '../../network/transport/CancelToken';
 import { PlaybackPresentation } from '../PlaybackPresentation';
 import { PlaybackQueue } from '../PlaybackQueue';
 import { PipelineOrchestrator } from '../pipeline/PipelineOrchestrator';
@@ -46,10 +47,13 @@ export function refreshPlaybackPreload(preload: NextTrackPreloadCoordinator, que
 }
 
 export async function openSelectedPlayback(player: PipelineOrchestrator, songId: string, auth: SavedAuth,
-  durationMs: number, autoPlay: boolean, startMs: number): Promise<void> {
+  durationMs: number, autoPlay: boolean, startMs: number, selection?: CancelToken): Promise<void> {
+  if (selection?.isCancelled) {
+    return;
+  }
   if (startMs === 0 && SongCache.resolveLocalPath(songId) === null &&
     await player.promoteStandbyToActive(songId, autoPlay)) {
     return;
   }
-  await player.startTrack(new StreamResource(songId, auth), durationMs, autoPlay, startMs);
+  await player.startTrack(new StreamResource(songId, auth), durationMs, autoPlay, startMs, selection);
 }

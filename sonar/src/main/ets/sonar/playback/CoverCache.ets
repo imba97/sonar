@@ -73,8 +73,8 @@ export class CoverCache {
     };
   }
 
-  static pin(id: string): void {
-    CoverCache.current()?.pin(id);
+  static pin(id: string, cacheOnly: boolean): void {
+    CoverCache.current()?.pin(id, cacheOnly);
   }
 
   static getPixelMap(id: string): image.PixelMap | null {

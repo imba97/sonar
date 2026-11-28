@@ -17,6 +17,7 @@ export class PlaybackPresentation {
   private autoPlayPending: boolean = false;
   private coverId: string = '';
   private artworkTrackId: string = '';
+  private artworkCacheOnly: boolean = false;
   private unsubscribeArtwork: (() => void) | null = null;
   private coverRevision: number = 0;
   private frozenPosition: number = 0;
@@ -99,10 +100,9 @@ export class PlaybackPresentation {
       this.autoPlayPending : this.player.isPlaybackRequested());
     let display: PlaybackDisplayState = this.snapshot.display;
     const sameTrack: boolean = display.track === track || display.track?.matches(track) === true;
-    const localOnly: boolean = this.player.getActiveStreamResource()?.localOnly === true;
     if (!sameTrack || display.phase !== phase || display.coverRevision !== this.coverRevision ||
-      display.isBuffering !== this.buffering || display.playRequested !== playRequested || display.localOnly !== localOnly) {
-      display = new PlaybackDisplayState(track, phase, this.coverRevision, this.buffering, playRequested, localOnly);
+      display.isBuffering !== this.buffering || display.playRequested !== playRequested) {
+      display = new PlaybackDisplayState(track, phase, this.coverRevision, this.buffering, playRequested);
     }
     this.snapshot = new PlaybackSnapshot(display, position, this.queue.playbackMode);
     PlaybackStore.publish(this.snapshot);
@@ -126,11 +126,14 @@ export class PlaybackPresentation {
     if (song === null) {
       return null;
     }
-    const track: NowPlayingTrack = buildNowPlayingTrack(song, this.queue.fallbackCoverArtAt(this.queue.currentIndex));
+    const index: number = this.queue.currentIndex;
+    const track: NowPlayingTrack = buildNowPlayingTrack(song, this.queue.fallbackCoverArtAt(index),
+      this.queue.isLocalOnlyAt(index));
     if (this.phase !== 'idle' && this.phase !== 'loading') {
       const duration: number = this.player.getDurationMs();
       if (duration > 0) {
-        return new NowPlayingTrack(track.id, track.title, track.artist, track.album, track.coverArtId, duration);
+        return new NowPlayingTrack(track.id, track.title, track.artist, track.album, track.coverArtId, duration,
+          track.localOnly);
       }
     }
     return track;
@@ -139,10 +142,12 @@ export class PlaybackPresentation {
   private updateArtwork(track: NowPlayingTrack | null): void {
     const coverId: string = track?.coverArtId ?? '';
     const trackId: string = track?.id ?? '';
-    if (coverId === this.coverId && trackId === this.artworkTrackId) {
+    const cacheOnly: boolean = track?.localOnly === true;
+    if (coverId === this.coverId && trackId === this.artworkTrackId && cacheOnly === this.artworkCacheOnly) {
       return;
     }
     this.artworkTrackId = trackId;
+    this.artworkCacheOnly = cacheOnly;
     if (coverId !== this.coverId) {
       this.unsubscribeArtwork?.();
       this.coverId = coverId;
@@ -154,7 +159,7 @@ export class PlaybackPresentation {
         }
       });
     }
-    CoverCache.pin(coverId);
+    CoverCache.pin(coverId, cacheOnly);
     if (coverId.length > 0) {
       void this.loadArtwork(coverId);
     }

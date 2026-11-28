@@ -22,3 +22,8 @@ export interface StreamRequest {
   onHeaders?: (headers: Record<string, string>) => void;
   onChunk: (chunk: ArrayBuffer) => void;
 }
+
+export interface RoutedResponse<T> {
+  value: T;
+  endpoint: EndpointType;
+}

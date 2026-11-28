@@ -108,7 +108,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
 
   async onNetworkPathChanged(): Promise<void> {
     void this.standby.cancel();
-    if (this.active.streamResource?.isCurrent() && !this.active.isOnCurrentEndpoint()) {
+    if (this.active.streamResource?.isCurrent() && !this.active.canKeepStreamingOnNetworkChange()) {
       if (this.wantsPlay) {
         const positionMs: number = this.getResumePositionMs();
         this.beginRecovery(positionMs);
@@ -232,8 +232,9 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
       return;
     }
     if (this.active.isStreamingFrom('local')) {
-      EndpointRouter.handBackToRemote('stream_fallback', this.active.getOpenedServerUrl());
-      void this.onNetworkPathChanged();
+      if (!EndpointRouter.handBackToRemote('stream_fallback', this.active.getOpenedServerUrl())) {
+        void this.onNetworkPathChanged();
+      }
       return;
     }
     const canRetry: boolean = this.wantsPlay && !resource.localOnly && isRetryablePlaybackError(error);

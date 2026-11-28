@@ -53,6 +53,12 @@ export class PlayerSlot {
     return this.openedEndpoint === endpoint;
   }
 
+  canKeepStreamingOnNetworkChange(): boolean {
+    const phase = this.sink.getPhase();
+    return this.isOnCurrentEndpoint() || (this.isStreamingFrom('remote') &&
+      this.streamResource?.getEndpoint() === 'local' && (phase === 'playing' || phase === 'paused'));
+  }
+
   getOpenedServerUrl(): string {
     return this.openedServerUrl;
   }

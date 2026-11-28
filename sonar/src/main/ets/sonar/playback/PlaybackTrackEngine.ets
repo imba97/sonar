@@ -8,7 +8,7 @@ import { BackgroundPlayback } from './BackgroundPlayback';
 import { PlaybackQueue } from './PlaybackQueue';
 import { PlaybackPresentation } from './PlaybackPresentation';
 import { PlaybackReporting } from './PlaybackReporting';
-import { buildNowPlayingTrack, NowPlayingTrack, PlaybackPhase } from './PlaybackSnapshot';
+import { NowPlayingTrack, PlaybackPhase } from './PlaybackSnapshot';
 import { PipelineOrchestrator } from './pipeline/PipelineOrchestrator';
 import { PipelineOrchestratorCallbacks, PlaySinkPhase } from './pipeline/PlaybackPipelineEvents';
 import { PlaybackPipeline } from './pipeline/PlaybackPipeline';
@@ -88,18 +88,18 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
       this.presentation.reset();
       return;
     }
-    const track: NowPlayingTrack = buildNowPlayingTrack(song, this.queue.fallbackCoverArtAt(this.queue.currentIndex));
+    const localOnly: boolean = this.queue.isLocalOnlyAt(this.queue.currentIndex);
     this.presentation.beginTrack(autoPlay);
     this.lastPositionUpdate = 0;
     PlaybackPipeline.onTrackStarted(song.id);
     // The same song may already be downloading as the next track.
     SongCache.cancelAutomaticDownload(song.id);
     SongCache.pin(song.id);
-    this.reporting.bindSong(song);
-    this.cachePending = !this.queue.isLocalOnlyAt(this.queue.currentIndex);
+    this.reporting.bindSong(song, localOnly);
+    this.cachePending = !localOnly;
     try {
-      await openSelectedPlayback(this.player, song.id, this.auth, track.durationMs,
-        autoPlay, this.queue.resumePositionMs, selection, this.queue.isLocalOnlyAt(this.queue.currentIndex));
+      await openSelectedPlayback(this.player, song.id, this.auth, this.presentation.snapshot.display.track?.durationMs ?? 0,
+        autoPlay, this.queue.resumePositionMs, selection, localOnly);
     } catch (err) {
       this.onError(`play failed: ${(err as Error).message}`);
     } finally {

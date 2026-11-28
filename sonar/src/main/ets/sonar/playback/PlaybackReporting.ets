@@ -12,6 +12,7 @@ const MAX_THRESHOLD_MS: number = 240_000;
 export class PlaybackReporting {
   private readonly auth: SavedAuth;
   private song: Song | null = null;
+  private localOnly: boolean = false;
   private generation: number = 0;
   private completed: boolean = false;
   private playedAtMs: number | undefined;
@@ -25,8 +26,9 @@ export class PlaybackReporting {
     this.auth = auth;
   }
 
-  bindSong(song: Song): void {
+  bindSong(song: Song, localOnly: boolean): void {
     this.song = song;
+    this.localOnly = localOnly;
     this.generation++;
     this.completed = false;
     this.playedAtMs = undefined;
@@ -37,7 +39,7 @@ export class PlaybackReporting {
 
   restart(): void {
     if (this.song !== null) {
-      this.bindSong(this.song);
+      this.bindSong(this.song, this.localOnly);
     }
   }
 
@@ -51,6 +53,9 @@ export class PlaybackReporting {
 
   onPlaying(positionMs: () => number): void {
     this.lastPositionMs ??= positionMs();
+    if (this.localOnly) {
+      return;
+    }
     if (!this.reportedStart) {
       this.reportedStart = true;
       this.nowPlaying(positionMs());
@@ -79,7 +84,7 @@ export class PlaybackReporting {
 
   nowPlaying(positionMs: number): void {
     const song: Song | null = this.song;
-    if (song !== null && this.hasAuth()) {
+    if (song !== null && !this.localOnly && this.hasAuth()) {
       void SubsonicClient.getInstance().reportNowPlaying(song.id, positionMs).catch((err: Error): void => {
         Logger.warn('PlaybackReporting', `now playing failed: ${err.message}`);
       });
@@ -105,6 +110,9 @@ export class PlaybackReporting {
     if (this.playedAtMs === undefined) {
       this.playedAtMs = playedAtMs;
       this.historyWrites = Promise.all([this.historyWrites, this.recordHistory(song, playedAtMs)]).then((): void => {});
+    }
+    if (this.localOnly) {
+      return;
     }
     try {
       await SubsonicClient.getInstance().submitScrobble(song.id, playedAtMs);

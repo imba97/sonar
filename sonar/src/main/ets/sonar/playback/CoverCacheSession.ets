@@ -24,6 +24,7 @@ export class CoverCacheSession {
   private readonly downloads: CoverRequests<ArrayBuffer> = new CoverRequests<ArrayBuffer>();
   private readonly pixelLoads: CoverRequests<image.PixelMap> = new CoverRequests<image.PixelMap>();
   private pinnedId: string = '';
+  private pinnedCacheOnly: boolean = false;
   private ready: boolean = false;
   private closed: boolean = false;
 
@@ -86,12 +87,14 @@ export class CoverCacheSession {
     }
   }
 
-  pin(id: string): void {
+  pin(id: string, cacheOnly: boolean): void {
     const previousId: string = this.pinnedId;
+    const policyChanged: boolean = this.pinnedCacheOnly !== cacheOnly;
     this.pinnedId = id;
+    this.pinnedCacheOnly = cacheOnly;
     this.disk.touch(id);
     this.getPixel(id);
-    if (previousId.length > 0 && previousId !== id) {
+    if (previousId.length > 0 && (previousId !== id || policyChanged)) {
       this.pixelLoads.cancel(previousId);
       this.discardUnobserved(previousId);
     }
@@ -154,7 +157,8 @@ export class CoverCacheSession {
       await this.removeCorrupt(id);
     }
     const input: string | ArrayBuffer | null = this.displays.content(id) ??
-      await this.fetchImage(id, token) ?? this.displays.content(id) ?? this.resolveDiskPath(id, true);
+      (this.pinnedCacheOnly ? null : await this.fetchImage(id, token)) ??
+      this.displays.content(id) ?? this.resolveDiskPath(id, true);
     if (input === null || !this.canLoadPixel(token)) {
       return null;
     }
@@ -227,7 +231,7 @@ export class CoverCacheSession {
   }
 
   private needsDownload(id: string): boolean {
-    return id === this.pinnedId || this.displays.hasObservers(id);
+    return (id === this.pinnedId && !this.pinnedCacheOnly) || this.displays.hasObservers(id);
   }
 
   private refreshPinned(id: string): void {

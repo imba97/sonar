@@ -8,7 +8,7 @@ import { EndpointRouter } from '../routing/EndpointRouter';
 import { CancelToken } from './CancelToken';
 import { getHttpProfileConfig, HttpProfile } from './HttpProfiles';
 import { httpApiError, isHttpConnectionFailure, retryHttpRequest, throwIfHttpCancelled } from './HttpRequestRetry';
-import { FallbackRequest } from './HttpTypes';
+import { FallbackRequest, RoutedResponse } from './HttpTypes';
 import { streamHttp } from './HttpStreamTransport';
 
 const MAX_JSON_BYTES: number = 5 * 1024 * 1024;
@@ -32,18 +32,19 @@ export class HttpTransport {
     }
   }
 
-  static async requestWithFallback(req: FallbackRequest): Promise<string> {
+  static async requestWithFallback(req: FallbackRequest): Promise<RoutedResponse<string>> {
     return await HttpTransport.withFallback<string>(req, true,
       (url: string, profile: HttpProfile) => HttpTransport.executeTextRequest(url, profile, req.cancelToken));
   }
 
   static async requestBufferWithFallback(req: FallbackRequest): Promise<ArrayBuffer> {
-    return await HttpTransport.withFallback<ArrayBuffer>(req, false,
+    const response: RoutedResponse<ArrayBuffer> = await HttpTransport.withFallback<ArrayBuffer>(req, false,
       (url: string, profile: HttpProfile) => HttpTransport.executeBufferRequest(url, profile, req.cancelToken));
+    return response.value;
   }
 
   private static async withFallback<T>(req: FallbackRequest, switchEndpoint: boolean,
-    execute: (url: string, profile: HttpProfile) => Promise<T>): Promise<T> {
+    execute: (url: string, profile: HttpProfile) => Promise<T>): Promise<RoutedResponse<T>> {
     const store: AuthStore = AuthStore.getInstance();
     const auth = store.getCredentials();
     const localUrl: string | undefined = auth?.localServerUrl;
@@ -51,7 +52,8 @@ export class HttpTransport {
     const mayFallback: boolean = preferred === 'local' && !req.disableFallback && store.hasLocalServerUrl();
     try {
       throwIfHttpCancelled(req.cancelToken);
-      return await execute(req.buildUrl(preferred), mayFallback ? 'lanRead' : req.profile);
+      const value: T = await execute(req.buildUrl(preferred), mayFallback ? 'lanRead' : req.profile);
+      return { value, endpoint: preferred };
     } catch (err) {
       throwIfHttpCancelled(req.cancelToken);
       const apiErr: SubsonicApiError = httpApiError(err as Object);
@@ -69,7 +71,8 @@ export class HttpTransport {
       if (auth !== store.getCredentials()) {
         throw apiErr;
       }
-      return await execute(req.buildUrl('remote'), req.profile);
+      const value: T = await execute(req.buildUrl('remote'), req.profile);
+      return { value, endpoint: 'remote' };
     }
   }
 

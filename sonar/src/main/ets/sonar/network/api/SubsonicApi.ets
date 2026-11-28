@@ -22,6 +22,7 @@ import { ScrobbleRequests } from './ScrobbleRequests';
 import { SubsonicResponseParser } from './SubsonicResponseParser';
 import { SubsonicUrlUtil } from './SubsonicUrlUtil';
 import { HttpTransport } from '../transport/HttpTransport';
+import { RoutedResponse } from '../transport/HttpTypes';
 import { CancelToken } from '../transport/CancelToken';
 import { EndpointRouter } from '../routing/EndpointRouter';
 
@@ -95,7 +96,8 @@ export class SubsonicApi {
     }
     const profile: 'json' | 'submit' = opts.profile ?? 'json';
     const disableFallback: boolean = opts.disableFallback ?? false;
-    const text: string = await HttpTransport.requestWithFallback({
+    const localUrl: string | undefined = auth.localServerUrl;
+    const response: RoutedResponse<string> = await HttpTransport.requestWithFallback({
       buildUrl: (ep: EndpointType): string => AuthContext.buildRestUrl(api, extraParams, auth, ep),
       profile: profile,
       disableFallback: disableFallback,
@@ -104,7 +106,11 @@ export class SubsonicApi {
     if (opts.cancelToken?.isCancelled) {
       throw new SubsonicApiError(0, 'Request cancelled');
     }
-    return SubsonicResponseParser.parseEnvelopeAsync<T>(text);
+    const envelope: T = await SubsonicResponseParser.parseEnvelopeAsync<T>(response.value);
+    if (profile === 'json' && response.endpoint === 'local' && opts.cancelToken?.isCancelled !== true) {
+      EndpointRouter.recordLocalRead(auth, localUrl);
+    }
+    return envelope;
   }
 
   static async getArtists(): Promise<ArtistsResponse> {

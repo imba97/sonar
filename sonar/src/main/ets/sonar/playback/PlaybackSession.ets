@@ -194,7 +194,7 @@ export class PlaybackSession {
       const replacement: number = this.queue.replacementIndex();
       const next: Song | null = this.queue.at(replacement);
       const preview: NowPlayingTrack | null = next === null ? null :
-        buildNowPlayingTrack(next, this.queue.fallbackCoverArtAt(replacement));
+        buildNowPlayingTrack(next, this.queue.fallbackCoverArtAt(replacement), this.queue.isLocalOnlyAt(replacement));
       this.engine.prepare(preview, autoPlay);
       if (this.isUsable()) {
         this.queue.remove(index);
@@ -252,7 +252,7 @@ export class PlaybackSession {
       return;
     }
     const safe: number = Number.isInteger(index) && index >= 0 && index < songs.length ? index : 0;
-    this.engine.prepare(buildNowPlayingTrack(songs[safe], coverArtId));
+    this.engine.prepare(buildNowPlayingTrack(songs[safe], coverArtId, localOnly));
     this.queue.replace(songs, safe, coverArtId, localOnly);
     await this.engine.startSelected(true, selection);
   }
@@ -268,7 +268,7 @@ export class PlaybackSession {
   private async switchTrack(index: number, apply: () => void): Promise<void> {
     const song: Song | null = this.queue.at(index);
     if (song !== null) {
-      this.engine.prepare(buildNowPlayingTrack(song, this.queue.fallbackCoverArtAt(index)));
+      this.engine.prepare(buildNowPlayingTrack(song, this.queue.fallbackCoverArtAt(index), this.queue.isLocalOnlyAt(index)));
       apply();
       await this.engine.startSelected();
     }

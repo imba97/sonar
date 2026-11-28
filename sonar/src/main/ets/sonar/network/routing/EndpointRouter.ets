@@ -7,6 +7,7 @@ import { AuthContext } from '../auth/AuthContext';
 import { CancelToken } from '../transport/CancelToken';
 import { HttpTransport } from '../transport/HttpTransport';
 import { EndpointChangeEvent, EndpointChangeListener, SwitchReason } from './EndpointTypes';
+import { LanFailoverCooldown } from './LanFailoverCooldown';
 import { WifiTrustCache } from './WifiTrustCache';
 
 interface EndpointObservation {
@@ -35,6 +36,7 @@ const LOCAL_HEALTH_INTERVAL_MS: number = 20_000;
 const LOCAL_RECHECK_INTERVAL_MS: number = 60_000;
 
 export class EndpointRouter {
+  private static readonly lanCooldown: LanFailoverCooldown = new LanFailoverCooldown();
   private static readonly listeners: EndpointChangeListener[] = [];
   private static readonly networkListeners: Set<() => void> = new Set();
   private static observer: EndpointObservation | null = null;
@@ -120,17 +122,24 @@ export class EndpointRouter {
     await HttpTransport.probeRest(url, cancelToken);
   }
 
-  static handBackToRemote(reason: SwitchReason, failedLocalUrl?: string): void {
+  static handBackToRemote(reason: SwitchReason, failedLocalUrl?: string): boolean {
     const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
     if (auth === null || auth.activeEndpoint !== 'local' ||
       (failedLocalUrl !== undefined && auth.localServerUrl !== failedLocalUrl)) {
-      return;
+      return false;
     }
     const probe: LocalProbe | null = EndpointRouter.probe;
     EndpointRouter.switchEndpoint(auth, 'remote', reason);
     if (probe !== null && EndpointRouter.isCurrentProbe(probe)) {
       EndpointRouter.stopProbe();
-      EndpointRouter.startProbe(auth, probe.networkId, 'probe_success', UNKNOWN_PROBE_INTERVAL_MS);
+      EndpointRouter.startProbe(auth, probe.networkId, 'probe_success', EndpointRouter.lanCooldown.afterFailure());
+    }
+    return true;
+  }
+
+  static recordLocalRead(auth: SavedAuth, url: string | undefined): void {
+    if (EndpointRouter.isCurrent(auth) && auth.activeEndpoint === 'local' && auth.localServerUrl === url) {
+      EndpointRouter.lanCooldown.reset();
     }
   }
 
@@ -154,6 +163,7 @@ export class EndpointRouter {
       return;
     }
     EndpointRouter.network = current;
+    EndpointRouter.lanCooldown.reset();
     EndpointRouter.stopProbe();
     EndpointRouter.switchEndpoint(auth, 'remote', current.type === 'cellular' ? 'cellular' : 'network_change');
     AppStorage.setOrCreate<string>('networkType', current.type);

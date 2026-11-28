@@ -12,19 +12,23 @@ export class NowPlayingTrack {
   readonly album: string;
   readonly coverArtId: string;
   readonly durationMs: number;
+  readonly localOnly: boolean;
 
-  constructor(id: string, title: string, artist: string, album: string, coverArtId: string, durationMs: number) {
+  constructor(id: string, title: string, artist: string, album: string, coverArtId: string, durationMs: number,
+    localOnly: boolean) {
     this.id = id;
     this.title = title;
     this.artist = artist;
     this.album = album;
     this.coverArtId = coverArtId;
     this.durationMs = durationMs;
+    this.localOnly = localOnly;
   }
 
   matches(other: NowPlayingTrack | null): boolean {
     return other !== null && this.id === other.id && this.title === other.title && this.artist === other.artist &&
-      this.album === other.album && this.coverArtId === other.coverArtId && this.durationMs === other.durationMs;
+      this.album === other.album && this.coverArtId === other.coverArtId && this.durationMs === other.durationMs &&
+      this.localOnly === other.localOnly;
   }
 }
 
@@ -38,22 +42,23 @@ export class PlaybackDisplayState {
   readonly isBuffering: boolean;
   /** 当前播放请求仍有效，点击主控制会暂停。 */
   readonly playRequested: boolean;
-  readonly localOnly: boolean;
 
   constructor(
     track: NowPlayingTrack | null,
     phase: PlaybackPhase,
     coverRevision: number,
     isBuffering: boolean = false,
-    playRequested: boolean = false,
-    localOnly: boolean = false
+    playRequested: boolean = false
   ) {
     this.track = track;
     this.phase = phase;
     this.coverRevision = coverRevision;
     this.isBuffering = isBuffering;
     this.playRequested = playRequested;
-    this.localOnly = localOnly;
+  }
+
+  get localOnly(): boolean {
+    return this.track?.localOnly === true;
   }
 
   static idle(): PlaybackDisplayState {
@@ -99,7 +104,7 @@ export class PlaybackSnapshot {
   }
 }
 
-export function buildNowPlayingTrack(song: Song, fallbackCoverArtId: string = ''): NowPlayingTrack {
+export function buildNowPlayingTrack(song: Song, fallbackCoverArtId: string, localOnly: boolean): NowPlayingTrack {
   const durationMs: number = song.duration > 0 ? song.duration * 1000 : 0;
   return new NowPlayingTrack(
     song.id,
@@ -107,6 +112,7 @@ export function buildNowPlayingTrack(song: Song, fallbackCoverArtId: string = ''
     song.artist,
     song.album,
     song.coverArt || fallbackCoverArtId,
-    durationMs
+    durationMs,
+    localOnly
   );
 }

@@ -1,8 +1,6 @@
 import { UIContext } from '@kit.ArkUI';
 import { PlaylistSheetSurface, SHEET_LARGE_VP, SHEET_MEDIUM_VP } from './PlaylistSheetSurface';
 
-export const PLAYLIST_SHEET_SCROLL_SEQ_KEY: string = 'playlistSheetScrollSeq';
-
 const CLOSE_THRESHOLD_VP: number = 120;
 const MIN_DRAG_OPEN_VP: number = 12;
 const SNAP_VELOCITY_VP: number = 500;
@@ -47,7 +45,7 @@ export class PlaylistSheetController {
     if (surface.isOpen()) {
       surface.updateHeight(height);
     } else if (height >= MIN_DRAG_OPEN_VP) {
-      surface.open(height, (): void => this.requestScrollToCurrent());
+      surface.open(height);
     }
   }
 
@@ -70,19 +68,13 @@ export class PlaylistSheetController {
     }
     if (surface.isOpen()) {
       surface.updateHeight(SHEET_MEDIUM_VP);
-      this.requestScrollToCurrent();
     } else {
-      surface.open(SHEET_MEDIUM_VP, (): void => this.requestScrollToCurrent());
+      surface.open(SHEET_MEDIUM_VP);
     }
   }
 
   close(): void {
     this.surface?.close();
-  }
-
-  private requestScrollToCurrent(): void {
-    const sequence: number = AppStorage.get<number>(PLAYLIST_SHEET_SCROLL_SEQ_KEY) ?? 0;
-    AppStorage.setOrCreate<number>(PLAYLIST_SHEET_SCROLL_SEQ_KEY, sequence + 1);
   }
 
   private clampHeight(height: number): number {

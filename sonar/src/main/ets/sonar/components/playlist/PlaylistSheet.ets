@@ -32,6 +32,19 @@ export struct PlaylistSheet {
   @StorageProp(PLAYBACK_MODE_KEY) private mode: PlaybackMode = 'listLoop';
   @StorageProp('playbackTrackId') playingTrackId: string = '';
   @StorageProp('playbackPhase') playbackPhase: PlaybackPhase = 'idle';
+  private readonly scroller: ListScroller = new ListScroller();
+
+  private activeIndex(): number {
+    const index: number = this.playlist.currentIndex;
+    return this.playlist.entries[index]?.song.id === this.playingTrackId ? index : -1;
+  }
+
+  private locateCurrent(): void {
+    const index: number = this.activeIndex();
+    if (index >= 0) {
+      this.scroller.scrollToIndex(index, false, ScrollAlign.CENTER);
+    }
+  }
 
   private currentModeLabel(): string {
     return labelOfMode(this.mode);
@@ -67,17 +80,29 @@ export struct PlaylistSheet {
         }
         .alignItems(VerticalAlign.Center)
 
-        Text(this.currentModeLabel())
-          .fontSize(13)
-          .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
-          .padding({ left: 8, right: 8 })
-          .borderRadius(UiTokens.RADIUS_CHIP)
-          .accessibilityText(`播放模式：${this.currentModeLabel()}`)
-          .bindMenu(this.buildModeMenuItems())
+        Row({ space: 4 }) {
+          if (this.activeIndex() >= 0) {
+            Button('定位当前', { type: ButtonType.Normal, stateEffect: true })
+              .fontSize(13)
+              .fontColor(UiTokens.COLOR_PRIMARY)
+              .backgroundColor(Color.Transparent)
+              .height(32)
+              .padding({ left: 8, right: 8 })
+              .accessibilityText('定位当前曲目')
+              .onClick((): void => this.locateCurrent())
+          }
+          Text(this.currentModeLabel())
+            .fontSize(13)
+            .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
+            .padding({ left: 8, right: 8 })
+            .borderRadius(UiTokens.RADIUS_CHIP)
+            .accessibilityText(`播放模式：${this.currentModeLabel()}`)
+            .bindMenu(this.buildModeMenuItems())
+        }
       }
       .width('100%')
       .padding({ left: 20, right: 20, top: 0, bottom: 12 })
-      .alignItems(VerticalAlign.Top)
+      .alignItems(VerticalAlign.Center)
       .justifyContent(FlexAlign.SpaceBetween)
 
       if (this.playlist.entries.length === 0) {
@@ -99,8 +124,9 @@ export struct PlaylistSheet {
       } else {
         PlaylistListView({
           playlist: this.playlist,
-          playingTrackId: this.playingTrackId,
-          playbackPhase: this.playbackPhase
+          activeIndex: this.activeIndex(),
+          playbackPhase: this.playbackPhase,
+          scroller: this.scroller
         })
           .width('100%')
           .layoutWeight(1)

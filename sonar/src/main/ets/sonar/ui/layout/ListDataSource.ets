@@ -31,6 +31,31 @@ export class ListDataSource<T> implements IDataSource {
     }
   }
 
+  updateWithSplice(items: T[], sameItem: (left: T, right: T) => boolean): void {
+    const previous: T[] = this.items;
+    const difference: number = items.length - previous.length;
+    if (difference === 0) {
+      this.update(items);
+      return;
+    }
+    const shorter: T[] = difference > 0 ? previous : items;
+    const longer: T[] = difference > 0 ? items : previous;
+    const count: number = Math.abs(difference);
+    let start: number = 0;
+    while (start < shorter.length && sameItem(shorter[start], longer[start])) {
+      start++;
+    }
+    for (let index: number = start; index < shorter.length; index++) {
+      if (!sameItem(shorter[index], longer[index + count])) {
+        this.update(items);
+        return;
+      }
+    }
+    this.items = items;
+    this.notify(difference > 0 ? { type: DataOperationType.ADD, index: start, count } :
+      { type: DataOperationType.DELETE, index: start, count });
+  }
+
   removeAt(index: number): T[] {
     if (index < 0 || index >= this.items.length) {
       return this.items;

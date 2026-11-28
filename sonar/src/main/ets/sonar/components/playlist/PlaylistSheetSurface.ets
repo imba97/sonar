@@ -43,7 +43,7 @@ export class PlaylistSheetSurface {
     return this.pendingHeight ?? this.height;
   }
 
-  open(height: number, onOpened: () => void): void {
+  open(height: number): void {
     if (this.closed || this.visible) {
       return;
     }
@@ -58,9 +58,6 @@ export class PlaylistSheetSurface {
         await this.context.openBindSheet(this.content, this.options(height, generation));
         if (generation === this.generation) {
           this.bound = true;
-          if (!this.closing && !this.closed) {
-            onOpened();
-          }
         }
       } catch (err) {
         this.didClose(generation);

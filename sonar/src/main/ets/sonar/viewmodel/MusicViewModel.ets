@@ -5,6 +5,7 @@ import { MusicTabSettingsStore } from '../settings/MusicTabSettingsStore';
 import { RecentPlayEntry, RecentPlayHistoryStore, RecentPlayRemovalResult } from '../settings/RecentPlayHistoryStore';
 import { ListDataSource } from '../ui/layout/ListDataSource';
 import { MusicListPage, MusicListSource } from './MusicListSource';
+import { omitRemovedPlays, RecentPlayChanges, resolveRecentPlayChanges } from './RecentPlayRows';
 import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
 
 const RANDOM_SONGS_SIZE: number = 100;
@@ -26,7 +27,9 @@ export class MusicViewModel {
   errorMessage: string = '';
   authExpired: boolean = false;
   private offset: number = 0;
-  private recentPlays: RecentPlayEntry[] = [];
+  private recentPlays: readonly RecentPlayEntry[] = [];
+  private pendingRecent: readonly RecentPlayEntry[] | null = null;
+  private unsubscribeRecent: (() => void) | null = null;
   private confirmedSongCount: number = 0;
   private randomSongs: Song[] | null = null;
   private kindRestored: boolean = false;
@@ -48,7 +51,7 @@ export class MusicViewModel {
     this.errorMessage = '';
     this.authExpired = false;
     this.offset = 0;
-    this.recentPlays = [];
+    this.resetRecent();
     this.confirmedSongCount = 0;
     this.randomSongs = null;
     this.kindRestored = false;
@@ -101,7 +104,7 @@ export class MusicViewModel {
     this.errorMessage = '';
     this.authExpired = false;
     this.offset = 0;
-    this.recentPlays = [];
+    this.resetRecent();
     this.confirmedSongCount = 0;
     let failureResult: ViewRequestError | undefined;
     try {
@@ -131,7 +134,7 @@ export class MusicViewModel {
         }
       } else {
         if (this.kind === 'recent') {
-          const entries: RecentPlayEntry[] = await RecentPlayHistoryStore.getInstance().snapshot();
+          const entries: RecentPlayEntry[] = await this.watchRecent(request.auth);
           if (!this.requests.isCurrent(request)) {
             return undefined;
           }
@@ -151,6 +154,7 @@ export class MusicViewModel {
     } finally {
       if (this.requests.finish(request)) {
         this.isLoading = false;
+        this.applyPendingRecent();
       }
     }
     return failureResult;
@@ -178,18 +182,19 @@ export class MusicViewModel {
     } finally {
       if (this.requests.finish(request)) {
         this.isLoadingMore = false;
+        this.applyPendingRecent();
       }
     }
   }
 
   private async loadPage(request: ViewRequest, kind: MusicListKind, offset: number): Promise<void> {
-    const recentPlays: RecentPlayEntry[] = this.recentPlays;
+    const recentPlays: readonly RecentPlayEntry[] = this.recentPlays;
     let page: MusicListPage = kind === 'recent' ?
       await MusicListSource.recentPage(recentPlays, offset, request) :
       await MusicListSource.albumPage(kind, offset, request);
     if (this.requests.isCurrent(request)) {
       if (kind === 'recent' && recentPlays !== this.recentPlays) {
-        page = this.adjustRecentPage(page, recentPlays);
+        page = omitRemovedPlays(page, recentPlays, this.recentPlays);
       }
       const replacePartial: boolean = this.songs.length > this.confirmedSongCount;
       const previous: Song[] = replacePartial ? this.songs.slice(0, this.confirmedSongCount) : this.songs;
@@ -204,18 +209,49 @@ export class MusicViewModel {
     }
   }
 
-  private adjustRecentPage(page: MusicListPage, snapshot: RecentPlayEntry[]): MusicListPage {
-    // 读取期间可能有移除操作，按仍存在的记录计算已经扫描过的范围。
-    const retainedIds: Set<string> = new Set(this.recentPlays.map((entry: RecentPlayEntry): string => entry.songId));
-    const nextOffset: number = snapshot.slice(0, page.nextOffset)
-      .filter((entry: RecentPlayEntry): boolean => retainedIds.has(entry.songId)).length;
-    const hasMore: boolean = nextOffset < this.recentPlays.length;
-    return {
-      songs: page.songs.filter((song: Song): boolean => retainedIds.has(song.id)),
-      nextOffset: nextOffset,
-      hasMore: hasMore,
-      retryRequired: hasMore && page.retryRequired === true
-    };
+  private watchRecent(auth: SavedAuth | null): Promise<RecentPlayEntry[]> {
+    const store: RecentPlayHistoryStore = RecentPlayHistoryStore.getInstance();
+    this.unsubscribeRecent = store.subscribe((entries: readonly RecentPlayEntry[], removed: string | null): void => {
+      if (auth !== AuthStore.getInstance().getCredentials()) {
+        return;
+      }
+      if (removed !== null) {
+        this.removeRecentRow(removed);
+      }
+      this.pendingRecent = entries;
+      this.applyPendingRecent();
+    });
+    return store.snapshot();
+  }
+
+  private resetRecent(): void {
+    this.unsubscribeRecent?.();
+    this.unsubscribeRecent = null;
+    this.recentPlays = [];
+    this.pendingRecent = null;
+  }
+
+  private applyPendingRecent(): void {
+    if (this.pendingRecent === null || this.isLoading || this.isLoadingMore) {
+      return;
+    }
+    const entries: readonly RecentPlayEntry[] = this.pendingRecent;
+    this.pendingRecent = null;
+    const changes: RecentPlayChanges = resolveRecentPlayChanges(this.recentPlays, entries, this.offset);
+    for (let index: number = this.songs.length - 1; index >= 0; index--) {
+      if (!changes.retained.has(this.songs[index].id)) {
+        this.songRows.removeAt(index);
+        if (index < this.confirmedSongCount) {
+          this.confirmedSongCount--;
+        }
+      }
+    }
+    this.songs = this.songRows.prepend(changes.added);
+    this.confirmedSongCount += changes.added.length;
+    this.recentPlays = entries;
+    this.offset = changes.nextOffset;
+    this.hasMore = this.offset < entries.length;
+    this.loadMoreFailed = this.hasMore && this.loadMoreFailed;
   }
 
   private updateSongs(songs: Song[], appendOnly: boolean = false): void {
@@ -226,13 +262,7 @@ export class MusicViewModel {
   async removeFromRecent(songId: string): Promise<RecentPlayRemovalResult> {
     const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
     const result: RecentPlayRemovalResult = await RecentPlayHistoryStore.getInstance().removeSong(songId);
-    if (auth !== AuthStore.getInstance().getCredentials()) {
-      return 'skipped';
-    }
-    if (result === 'removed' && this.kind === 'recent' && !this.isSearchMode) {
-      this.removeRecentRow(songId);
-    }
-    return result;
+    return auth === AuthStore.getInstance().getCredentials() ? result : 'skipped';
   }
 
   private removeRecentRow(songId: string): void {

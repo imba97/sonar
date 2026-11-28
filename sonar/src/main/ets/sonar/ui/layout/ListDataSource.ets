@@ -42,6 +42,14 @@ export class ListDataSource<T> implements IDataSource {
     return items;
   }
 
+  prepend(items: T[]): T[] {
+    if (items.length > 0) {
+      this.items = items.concat(this.items);
+      this.notify({ type: DataOperationType.ADD, index: 0, count: items.length });
+    }
+    return this.items;
+  }
+
   private notify(operation: DataOperation): void {
     for (const listener of this.listeners) {
       listener.onDatasetChange([operation]);

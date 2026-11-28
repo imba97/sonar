@@ -44,7 +44,7 @@ export class MusicListSource {
     }
   }
 
-  static async recentPage(entries: RecentPlayEntry[], offset: number, request: ViewRequest): Promise<MusicListPage> {
+  static async recentPage(entries: readonly RecentPlayEntry[], offset: number, request: ViewRequest): Promise<MusicListPage> {
     let nextOffset: number = offset;
     while (true) {
       MusicListSource.requireCurrent(request);

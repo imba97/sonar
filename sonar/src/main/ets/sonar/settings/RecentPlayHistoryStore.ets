@@ -18,6 +18,7 @@ export interface RecentPlayEntry {
 }
 
 export type RecentPlayRemovalResult = 'removed' | 'failed' | 'skipped';
+type RecentPlayListener = (entries: readonly RecentPlayEntry[], removedSongId: string | null) => void;
 
 /** 按账号保存最近播放及已知的歌曲信息。 */
 export class RecentPlayHistoryStore {
@@ -31,6 +32,7 @@ export class RecentPlayHistoryStore {
   private persistTimerId: number = -1;
   private pendingWrites: Promise<void> = Promise.resolve();
   private pendingRemoval: Promise<RecentPlayRemovalResult> | null = null;
+  private readonly listeners: Set<RecentPlayListener> = new Set<RecentPlayListener>();
 
   private constructor() {
   }
@@ -40,6 +42,17 @@ export class RecentPlayHistoryStore {
       RecentPlayHistoryStore.instance = new RecentPlayHistoryStore();
     }
     return RecentPlayHistoryStore.instance;
+  }
+
+  subscribe(listener: RecentPlayListener): () => void {
+    this.listeners.add(listener);
+    return (): void => { this.listeners.delete(listener); };
+  }
+
+  private publishChanges(removedSongId: string | null = null): void {
+    for (const listener of this.listeners) {
+      listener(this.entries, removedSongId);
+    }
   }
 
   async init(context: common.UIAbilityContext): Promise<void> {
@@ -82,6 +95,7 @@ export class RecentPlayHistoryStore {
     const next: RecentPlayEntry[] = [{ songId: song.id, playedAt: playedAtMs, song: song }, ...rest];
     this.entries = RecentPlayHistoryStore.trimEntries(next, playedAtMs);
     this.schedulePersist();
+    this.publishChanges();
   }
 
   async removeSong(songId: string): Promise<RecentPlayRemovalResult> {
@@ -231,6 +245,7 @@ export class RecentPlayHistoryStore {
       return 'skipped';
     }
     this.entries = next;
+    this.publishChanges(songId);
     return 'removed';
   }
 

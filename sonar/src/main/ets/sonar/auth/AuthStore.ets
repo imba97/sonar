@@ -3,6 +3,7 @@ import { preferences, relationalStore } from '@kit.ArkData';
 import { Logger } from '../common/Logger';
 
 const LEGACY_STORE_NAME: string = 'sonar_auth';
+const PASSWORD_OPT_IN_VERSION: number = 1;
 const AUTH_DATABASE: relationalStore.StoreConfig = {
   name: 'sonar_credentials.db',
   securityLevel: relationalStore.SecurityLevel.S4,
@@ -87,6 +88,10 @@ export class AuthStore {
       await preferences.deletePreferences(context, { name: LEGACY_STORE_NAME });
       const db: relationalStore.RdbStore = await relationalStore.getRdbStore(context, AUTH_DATABASE);
       await db.executeSql(CREATE_CREDENTIALS);
+      if (db.version < PASSWORD_OPT_IN_VERSION) {
+        await db.executeSql("UPDATE credentials SET password = '' WHERE id = 1");
+        db.version = PASSWORD_OPT_IN_VERSION;
+      }
       const result: relationalStore.ResultSet = await db.querySql(
         "SELECT remote_url, local_url, username, salt, token " +
         "FROM credentials WHERE id = 1 AND token <> ''");

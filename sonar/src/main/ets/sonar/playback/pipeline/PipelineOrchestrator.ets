@@ -109,12 +109,15 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
 
   async onNetworkPathChanged(): Promise<void> {
     void this.standby.cancel();
-    if (this.active.streamResource?.isCurrent() && !this.active.isOnCurrentEndpoint() &&
-      (this.wantsPlay || this.held === null)) {
-      const positionMs: number = this.getResumePositionMs();
-      this.beginRecovery(positionMs);
-      await this.openActive(positionMs);
-      PipelineMetrics.recordMigrate();
+    if (this.active.streamResource?.isCurrent() && !this.active.isOnCurrentEndpoint()) {
+      if (this.wantsPlay) {
+        const positionMs: number = this.getResumePositionMs();
+        this.beginRecovery(positionMs);
+        await this.openActive(positionMs);
+        PipelineMetrics.recordMigrate();
+      } else if (this.held === null) {
+        await this.pause(true);
+      }
     }
   }
 
@@ -145,12 +148,12 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     }
   }
 
-  pause(): Promise<void> {
+  pause(releaseSource: boolean = false): Promise<void> {
     this.wantsPlay = false;
-    if (this.recovery.active || this.getPhase() === 'loading') {
+    if (releaseSource || this.recovery.active || this.getPhase() === 'loading') {
       this.generation++;
       this.held = { positionMs: this.getResumePositionMs(), phase: 'paused' };
-      const stopping: Promise<void> = this.active.sink.stop();
+      const stopping: Promise<void> = this.active.suspendSource();
       this.endRecovery();
       this.callbacks?.onPhaseChanged('paused');
       return stopping;
@@ -173,8 +176,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
   }
 
   getDurationMs(): number {
-    const native: number = this.active.sink.getDurationMs();
-    return native > 0 ? native : this.active.durationHint;
+    return this.active.getDurationMs();
   }
 
   getPhase(): PlaySinkPhase {

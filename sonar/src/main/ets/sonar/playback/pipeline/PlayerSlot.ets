@@ -35,6 +35,16 @@ export class PlayerSlot {
     return this.openedEndpoint === endpoint;
   }
 
+  getDurationMs(): number {
+    const duration: number = this.sink.getDurationMs();
+    return duration > 0 ? duration : this.durationHint;
+  }
+
+  suspendSource(): Promise<void> {
+    this.durationHint = this.getDurationMs();
+    return this.sink.stop();
+  }
+
   async removeInvalidCache(error: Error): Promise<void> {
     const path: string | null = this.localPath;
     const resource: StreamResource | null = this.streamResource;

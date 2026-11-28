@@ -7,6 +7,7 @@ import { MediaCacheScope } from '../cache/MediaCacheScope';
 import { CacheFileUri } from '../common/CacheFileUri';
 import { CacheFileUtil } from '../common/CacheFileUtil';
 import { Logger } from '../common/Logger';
+import { TaskPoolRunner } from '../concurrency/TaskPoolRunner';
 import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { CancelToken } from '../network/transport/CancelToken';
 import { CoverDecodeScheduler } from './CoverDecodeScheduler';
@@ -218,7 +219,7 @@ export class CoverCacheSession {
     }
     if (this.allowsDiskCache()) {
       try {
-        await this.saveImage(id, content);
+        await this.saveImage(id, content, token);
       } catch (err) {
         Logger.warn('CoverCache', `save failed ${id}: ${(err as Error).message}`);
       }
@@ -243,12 +244,16 @@ export class CoverCacheSession {
     }
   }
 
-  private async saveImage(id: string, content: ArrayBuffer): Promise<void> {
+  private async saveImage(id: string, content: ArrayBuffer, token: CancelToken): Promise<void> {
     const name: string = this.disk.fileName(id);
-    CacheFileUtil.writeBufferAtomic(this.disk.path(name), content);
+    const path: string = this.disk.path(name);
+    await TaskPoolRunner.writeCover(path, content);
+    if (token.isCancelled || !this.isReady() || !this.allowsDiskCache()) {
+      CacheFileUtil.removeIfExists(path);
+      return;
+    }
     this.disk.record(id, name, content.byteLength);
     const removed: string[] = this.evict();
-    await this.disk.flush();
     this.publishUsage(removed.filter((removedId: string): boolean => removedId !== id));
   }
 

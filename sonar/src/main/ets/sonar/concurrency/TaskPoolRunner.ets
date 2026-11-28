@@ -1,4 +1,5 @@
 import { taskpool } from '@kit.ArkTS';
+import { writeCoverCacheFile } from './CoverCacheWriteTask';
 import { parseJsonTextConcurrent } from './JsonParseTask';
 import { averageBottomBandFromBufferConcurrent } from './PixelAverageTask';
 import {
@@ -72,6 +73,17 @@ export class TaskPoolRunner {
   static async checkCachedAudioFiles(paths: string[], minimumSize: number): Promise<boolean[]> {
     try {
       return await taskpool.execute(checkCachedAudioFiles, paths, minimumSize) as boolean[];
+    } catch (err) {
+      throw TaskPoolRunner.wrapTaskError(err as Object);
+    }
+  }
+
+  static async writeCover(path: string, content: ArrayBuffer): Promise<void> {
+    const task: taskpool.Task = new taskpool.Task(writeCoverCacheFile, path, content);
+    // The same buffer is used by the player and by the memory fallback.
+    task.setTransferList([]);
+    try {
+      await taskpool.execute(task);
     } catch (err) {
       throw TaskPoolRunner.wrapTaskError(err as Object);
     }

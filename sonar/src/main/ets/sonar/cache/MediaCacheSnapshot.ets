@@ -7,6 +7,19 @@ export interface OfflineSongCatalog {
   getOfflineRevision(): number;
 }
 
+export function savedOfflineSongs(entries: Iterable<CachedMediaFile>): Song[] {
+  const songs: Song[] = [];
+  for (const entry of entries) {
+    if (entry.keepOffline === true) {
+      songs.push(entry.song ?? {
+        id: entry.id, parent: '', isDir: false, title: '未知曲目', artist: '', album: '',
+        duration: 0, size: entry.sizeBytes
+      });
+    }
+  }
+  return songs.reverse();
+}
+
 export interface OfflineSave {
   song: Song;
   fileName: string;

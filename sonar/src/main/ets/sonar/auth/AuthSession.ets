@@ -48,8 +48,9 @@ export class AuthSession {
           return;
         }
       }
-      await AuthSession.enterAuthenticated(creds);
+      const playback: Promise<void> = AuthSession.enterAuthenticated(creds);
       AuthSession.publishSnapshot('authenticated', creds);
+      await playback;
     });
   }
 
@@ -167,6 +168,9 @@ export class AuthSession {
   }
 
   private static async enterAuthenticated(auth: SavedAuth): Promise<void> {
+    NetworkCoordinator.init();
+    PlaybackPipeline.initialize();
+    EndpointRouter.start();
     if (AuthSession.context !== null) {
       try {
         const scope: MediaCacheScope =
@@ -176,9 +180,6 @@ export class AuthSession {
         Logger.warn('AuthSession', `initialize playback failed: ${(err as Error).message}`);
       }
     }
-    NetworkCoordinator.init();
-    PlaybackPipeline.initialize();
-    EndpointRouter.start();
   }
 
   private static clearAccountMemory(): void {

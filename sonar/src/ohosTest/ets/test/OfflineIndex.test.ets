@@ -12,7 +12,7 @@ async function withOfflineDirectory(test: (temporary: string, offline: string) =
   const root: string = `${cache}/offline-index-test-${Date.now()}`;
   const temporary: string = root + '/cache';
   const offline: string = root + '/saved';
-  CacheFileUtil.writeBufferAtomic(offline + '/' + TRACK_FILE, new Uint8Array([1, 2, 3]).buffer);
+  CacheFileUtil.writeBufferAtomic(offline + '/' + TRACK_FILE, new Uint8Array([1, 2, 3]).buffer as ArrayBuffer);
   try {
     await test(temporary, offline);
   } finally {

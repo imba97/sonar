@@ -1,6 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { Album, Song } from '../api/SubsonicTypes';
-import { SavedAuth } from '../auth/AuthStore';
+import { AuthStore, SavedAuth } from '../auth/AuthStore';
 import { MediaCacheScope } from '../cache/MediaCacheScope';
 import { Logger } from '../common/Logger';
 import { MediaCenter } from './MediaCenter';
@@ -83,24 +83,32 @@ export class PlaybackService {
   }
 
   static async playAlbumAll(album: Album): Promise<void> {
-    await PlaybackService.session?.playAlbumAll(album);
+    const session: PlaybackSession | null = await PlaybackService.readySession();
+    if (session === null) {
+      throw new Error('Playback session unavailable');
+    }
+    await session.playAlbumAll(album);
   }
 
   static async playQueue(songs: Song[], index: number, albumCoverArtId: string = '', offline: boolean = false):
     Promise<void> {
-    await PlaybackService.session?.playQueue(songs, index, albumCoverArtId, offline);
+    const session: PlaybackSession | null = await PlaybackService.readySession();
+    if (session === null) {
+      throw new Error('Playback session unavailable');
+    }
+    await session.playQueue(songs, index, albumCoverArtId, offline);
   }
 
   static async enqueueNext(song: Song, fallbackCoverArtId: string = ''): Promise<EnqueueNextResult> {
-    return await PlaybackService.session?.enqueueNext(song, fallbackCoverArtId) ?? 'unavailable';
+    return await (await PlaybackService.readySession())?.enqueueNext(song, fallbackCoverArtId) ?? 'unavailable';
   }
 
   static async appendToPlaylist(songs: Song[], fallbackCoverArtId: string = ''): Promise<PlaylistAppendResult> {
-    return await PlaybackService.session?.appendToPlaylist(songs, fallbackCoverArtId) ?? 'unavailable';
+    return await (await PlaybackService.readySession())?.appendToPlaylist(songs, fallbackCoverArtId) ?? 'unavailable';
   }
 
   static async appendAlbumToPlaylist(album: Album): Promise<PlaylistAppendResult> {
-    return await PlaybackService.session?.appendAlbumToPlaylist(album) ?? 'unavailable';
+    return await (await PlaybackService.readySession())?.appendAlbumToPlaylist(album) ?? 'unavailable';
   }
 
   static async playPlaylistEntry(entryId: number): Promise<void> {
@@ -150,6 +158,13 @@ export class PlaybackService {
 
   static getPlaylistSnapshot(): PlaylistSnapshot {
     return PlaylistStore.get();
+  }
+
+  private static async readySession(): Promise<PlaybackSession | null> {
+    const auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
+    await PlaybackService.lifecycle;
+    const session: PlaybackSession | null = PlaybackService.session;
+    return session !== null && session.scope.auth === auth && session.scope.isCurrent() ? session : null;
   }
 
   private static transition(work: () => Promise<void>): Promise<void> {

@@ -5,7 +5,8 @@ import { Logger } from '../common/Logger';
 import { CacheIndexResult, CachedMediaFile } from '../concurrency/CacheIndexReconcileTask';
 import { TaskPoolRunner } from '../concurrency/TaskPoolRunner';
 import { MediaCacheScope } from './MediaCacheScope';
-import { MediaCacheSnapshot, OfflineSave, OfflineSongCatalog, mediaCacheSnapshot } from './MediaCacheSnapshot';
+import { MediaCacheSnapshot, OfflineSave, OfflineSongCatalog, mediaCacheSnapshot, savedOfflineSongs }
+  from './MediaCacheSnapshot';
 
 export interface MediaCacheRecordResult {
   evicted: string[];
@@ -118,6 +119,7 @@ export class MediaCacheDisk implements OfflineSongCatalog {
     this.entries.set(id, entry);
     this.usedBytes += sizeBytes - (old?.sizeBytes ?? 0);
     this.persist.markDirty();
+    this.persist.schedulePersist();
   }
 
   async storeWithinLimit(id: string, fileName: string, sizeBytes: number, limit: number, pinnedId: string,
@@ -212,16 +214,7 @@ export class MediaCacheDisk implements OfflineSongCatalog {
   }
 
   savedSongs(): Song[] {
-    const songs: Song[] = [];
-    for (const entry of this.entries.values()) {
-      if (entry.keepOffline === true) {
-        songs.push(entry.song ?? {
-          id: entry.id, parent: '', isDir: false, title: '未知曲目', artist: '', album: '',
-          duration: 0, size: entry.sizeBytes
-        });
-      }
-    }
-    return songs.reverse();
+    return savedOfflineSongs(this.entries.values());
   }
 
   availableFor(id: string, limit: number, pinnedId: string): number {

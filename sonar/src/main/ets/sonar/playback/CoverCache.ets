@@ -58,13 +58,13 @@ export class CoverCache {
     return session !== null && session.isReady() ? session : null;
   }
 
-  static resolveVisibleSource(id: string, displaySize: number): string | undefined {
-    return id.length === 0 ? undefined : CoverCache.current()?.resolveDisplay(id, displaySize);
+  static resolveVisibleSource(id: string, displaySize: number, cacheOnly: boolean = false): string | undefined {
+    return id.length === 0 ? undefined : CoverCache.current()?.resolveDisplay(id, displaySize, cacheOnly);
   }
 
-  static observeDisplay(id: string, displaySize: number, listener: () => void): () => void {
+  static observeDisplay(id: string, displaySize: number, listener: () => void, cacheOnly: boolean = false): () => void {
     const session: CoverCacheSession | null = CoverCache.session;
-    const release: (() => void) | undefined = session?.retainDisplay(id, displaySize);
+    const release: (() => void) | undefined = cacheOnly ? undefined : session?.retainDisplay(id, displaySize);
     const detach: () => void = CoverCacheStore.subscribeCover(id, listener);
     return (): void => {
       detach();

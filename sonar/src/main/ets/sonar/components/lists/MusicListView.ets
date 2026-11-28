@@ -37,10 +37,7 @@ export struct MusicListView {
   }
 
   private coverArtFor(song: Song): string {
-    if (this.variant === 'browse' && song.coverArt !== undefined && song.coverArt.length > 0) {
-      return song.coverArt;
-    }
-    return this.albumCoverArtId;
+    return this.variant === 'album' ? this.albumCoverArtId : (song.coverArt || this.albumCoverArtId);
   }
 
   private playSong(song: Song, index: number): void {
@@ -78,7 +75,8 @@ export struct MusicListView {
                 BrowseSongRow({
                   song: song,
                   showArtist: this.variant !== 'album',
-                  showCover: this.variant === 'browse',
+                  showCover: this.variant !== 'album',
+                  coverCacheOnly: this.variant === 'offline',
                   showCacheStatus: this.variant !== 'offline',
                   coverArtId: this.coverArtFor(song),
                   showRemoveFromRecent: this.showRemoveFromRecent,

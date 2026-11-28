@@ -4,14 +4,20 @@ import { UiTokens } from '../../ui/tokens/UiTokens';
 
 const IMAGE_DECODED: number = 1;
 
+@Builder
+function emptyCoverPlaceholder() {
+}
+
 @Component
 export struct CachedCoverImage {
   @Prop @Watch('bindCover') coverArtId: string = '';
   @Prop @Watch('resetObservation') displaySize: number = 300;
+  @Prop @Watch('resetObservation') cacheOnly: boolean = false;
   @Prop tileSize: Length = '100%';
   @Prop radius: number = 0;
   @StorageProp('coverCacheRevision') @Watch('resetObservation') private cacheRevision: number = 0;
   @State private source: string = '';
+  @BuilderParam placeholder: () => void = emptyCoverPlaceholder;
   onImageReady: () => void = () => {};
   private visible: boolean = false;
   private owner: SavedAuth | null = null;
@@ -51,13 +57,13 @@ export struct CachedCoverImage {
         if (this.visible && this.hasCurrentOwner()) {
           this.refreshSource();
         }
-      });
+      }, this.cacheOnly);
     }
     this.refreshSource();
   }
 
   private refreshSource(): void {
-    this.source = CoverCache.resolveVisibleSource(this.coverArtId, this.displaySize) ?? '';
+    this.source = CoverCache.resolveVisibleSource(this.coverArtId, this.displaySize, this.cacheOnly) ?? '';
   }
 
   private hasCurrentOwner(): boolean {
@@ -89,6 +95,8 @@ export struct CachedCoverImage {
               this.onImageReady();
             }
           })
+      } else {
+        this.placeholder()
       }
     }
     .width(this.tileSize)

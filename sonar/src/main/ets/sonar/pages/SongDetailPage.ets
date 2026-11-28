@@ -61,7 +61,7 @@ export struct SongDetailPage {
       if (removeCached) {
         await removeSongDownload(this.getUIContext(), this.song(), owner);
       } else {
-        await applySongCacheAction(this.getUIContext(), this.song(), owner, status);
+        await applySongCacheAction(this.getUIContext(), this.song(), owner, status, this.route?.coverArtId ?? '');
       }
     } finally {
       if (removing) {
@@ -98,21 +98,23 @@ export struct SongDetailPage {
   }
 
   @LocalBuilder
+  private buildCoverPlaceholder() {
+    Text('♪')
+      .fontSize(44)
+      .fontColor(UiTokens.COLOR_TEXT_TERTIARY)
+      .accessibilityLevel('no')
+  }
+
+  @LocalBuilder
   private buildCover() {
-    if ((this.route?.coverArtId ?? '').length > 0) {
-      CachedCoverImage({ coverArtId: this.route?.coverArtId ?? '', displaySize: 480, tileSize: COVER_SIZE, radius: 16 })
-    } else {
-      Stack() {
-        Text('♪')
-          .fontSize(44)
-          .fontColor(UiTokens.COLOR_TEXT_TERTIARY)
-          .accessibilityLevel('no')
-      }
-      .width(COVER_SIZE)
-      .height(COVER_SIZE)
-      .borderRadius(16)
-      .backgroundColor(UiTokens.COLOR_PLACEHOLDER_BG)
-    }
+    CachedCoverImage({
+      coverArtId: this.route?.coverArtId ?? '',
+      cacheOnly: this.route?.coverCacheOnly ?? false,
+      displaySize: 480,
+      tileSize: COVER_SIZE,
+      radius: 16,
+      placeholder: this.buildCoverPlaceholder
+    })
   }
 
   @LocalBuilder

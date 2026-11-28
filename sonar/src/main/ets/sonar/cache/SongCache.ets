@@ -99,14 +99,14 @@ export class SongCache {
     SongCache.current()?.cancelAutomatic(id);
   }
 
-  static requestDownload(song: Song): SongDownloadRequest {
+  static requestDownload(song: Song, fallbackCoverArtId: string = ''): SongDownloadRequest {
     const session: SongCacheSession | null = SongCache.current();
     if (session === null) {
       return { state: 'unavailable' };
     }
     const snapshot: Song = {
       id: song.id, title: song.title || '未知曲目', artist: song.artist ?? '', album: song.album ?? '',
-      parent: song.parent ?? '', isDir: false, albumId: song.albumId, coverArt: song.coverArt,
+      parent: song.parent ?? '', isDir: false, albumId: song.albumId, coverArt: song.coverArt || fallbackCoverArtId,
       duration: song.duration, size: song.size, contentType: song.contentType, suffix: song.suffix,
       bitRate: song.bitRate, track: song.track, year: song.year, genre: song.genre
     };

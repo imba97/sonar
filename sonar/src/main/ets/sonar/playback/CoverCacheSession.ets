@@ -60,13 +60,13 @@ export class CoverCacheSession {
     return path;
   }
 
-  resolveDisplay(id: string, size: number): string | undefined {
+  resolveDisplay(id: string, size: number, cacheOnly: boolean): string | undefined {
     const path: string | null = this.resolveDiskPath(id, true);
     if (path !== null) {
       return CacheFileUri.fromAbsolutePath(path);
     }
     const source: string | undefined = this.displays.resolve(id, size);
-    if (source !== undefined || this.downloads.hasActive(id)) {
+    if (cacheOnly || source !== undefined || this.downloads.hasActive(id)) {
       return source;
     }
     if (this.allowsDiskCache()) {

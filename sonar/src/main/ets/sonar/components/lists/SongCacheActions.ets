@@ -35,7 +35,7 @@ export function songCacheActionLabel(status: SongCacheStatus): string {
 }
 
 export async function applySongCacheAction(context: UIContext, song: Song, owner: SavedAuth | null,
-  status: SongCacheStatus): Promise<void> {
+  status: SongCacheStatus, fallbackCoverArtId: string): Promise<void> {
   if (owner === null || owner !== AuthStore.getInstance().getCredentials()) {
     return;
   }
@@ -52,12 +52,13 @@ export async function applySongCacheAction(context: UIContext, song: Song, owner
       await removeSongDownload(context, song, owner);
       return;
     default:
-      await requestSongDownload(context, song, owner);
+      await requestSongDownload(context, song, owner, fallbackCoverArtId);
   }
 }
 
-async function requestSongDownload(context: UIContext, song: Song, owner: SavedAuth): Promise<void> {
-  const request: SongDownloadRequest = SongCache.requestDownload(song);
+async function requestSongDownload(context: UIContext, song: Song, owner: SavedAuth,
+  fallbackCoverArtId: string): Promise<void> {
+  const request: SongDownloadRequest = SongCache.requestDownload(song, fallbackCoverArtId);
   switch (request.state) {
     case 'cached':
       break;

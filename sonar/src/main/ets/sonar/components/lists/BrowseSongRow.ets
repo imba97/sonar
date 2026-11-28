@@ -23,33 +23,28 @@ const MUSIC_LIST_COVER_RADIUS: number = 8;
 @Component
 struct MusicListCoverThumb {
   @Prop coverArtId: string = '';
+  @Prop cacheOnly: boolean = false;
+
+  @LocalBuilder
+  private buildPlaceholder() {
+    Text('♪')
+      .fontSize(18)
+      .fontColor(UiTokens.COLOR_TEXT_TERTIARY)
+      .accessibilityLevel('no')
+  }
 
   build() {
-    if (this.coverArtId.length === 0) {
-      Column() {
-        Text('♪')
-          .fontSize(18)
-          .fontColor(UiTokens.COLOR_TEXT_TERTIARY)
-      }
-      .width(MUSIC_LIST_COVER_SIZE)
-      .height(MUSIC_LIST_COVER_SIZE)
-      .borderRadius(MUSIC_LIST_COVER_RADIUS)
-      .backgroundColor(UiTokens.COLOR_CARD_BORDER)
-      .justifyContent(FlexAlign.Center)
-      .alignItems(HorizontalAlign.Center)
+    CachedCoverImage({
+      coverArtId: this.coverArtId,
+      cacheOnly: this.cacheOnly,
+      displaySize: 120,
+      tileSize: MUSIC_LIST_COVER_SIZE,
+      radius: MUSIC_LIST_COVER_RADIUS,
+      placeholder: this.buildPlaceholder,
+      onImageReady: (): void => BarToneSampler.request(0)
+    })
       .flexShrink(0)
       .margin({ right: 12 })
-    } else {
-      CachedCoverImage({
-        coverArtId: this.coverArtId,
-        displaySize: 120,
-        tileSize: MUSIC_LIST_COVER_SIZE,
-        radius: MUSIC_LIST_COVER_RADIUS,
-        onImageReady: (): void => BarToneSampler.request(0)
-      })
-        .flexShrink(0)
-        .margin({ right: 12 })
-    }
   }
 }
 
@@ -59,6 +54,7 @@ export struct BrowseSongRow {
   @Prop @Watch('bindCacheStatus') song: Song = EMPTY_SONG;
   @Prop showArtist: boolean = false;
   @Prop showCover: boolean = false;
+  @Prop coverCacheOnly: boolean = false;
   @Prop showCacheStatus: boolean = true;
   @Prop coverArtId: string = '';
   @Prop showRemoveFromRecent: boolean = false;
@@ -135,7 +131,7 @@ export struct BrowseSongRow {
         value: songCacheActionLabel(cacheStatus),
         enabled: owner !== null,
         action: (): void => {
-          void applySongCacheAction(this.getUIContext(), song, owner, cacheStatus);
+          void applySongCacheAction(this.getUIContext(), song, owner, cacheStatus, this.coverArtId);
         }
       });
     }
@@ -171,6 +167,7 @@ export struct BrowseSongRow {
     const route: SongDetailRouteParam = {
       song,
       coverArtId: song.coverArt || this.coverArtId,
+      coverCacheOnly: this.coverCacheOnly,
       ownerServer: owner.remoteServerUrl,
       ownerUsername: owner.username
     };
@@ -202,7 +199,7 @@ export struct BrowseSongRow {
   build() {
     Row() {
       if (this.showCover) {
-        MusicListCoverThumb({ coverArtId: this.coverArtId })
+        MusicListCoverThumb({ coverArtId: this.coverArtId, cacheOnly: this.coverCacheOnly })
       }
       SongListTitle({
         title: this.song.title,

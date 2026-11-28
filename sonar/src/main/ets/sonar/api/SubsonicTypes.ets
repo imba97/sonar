@@ -115,6 +115,7 @@ export interface AlbumDetailRouteParam {
 export interface SongDetailRouteParam {
   song: Song;
   coverArtId: string;
+  coverCacheOnly?: boolean;
   ownerServer: string;
   ownerUsername: string;
 }

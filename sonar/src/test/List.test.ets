@@ -6,6 +6,7 @@ import mediaCacheSnapshotTest from './MediaCacheSnapshot.test';
 import offlineAudioChecksTest from './OfflineAudioChecks.test';
 import offlinePlaybackTest from './OfflinePlayback.test';
 import playbackSelectionTest from './PlaybackSelection.test';
+import playbackStallTest from './PlaybackStall.test';
 import scrobbleRequestsTest from './ScrobbleRequests.test';
 
 export default function testsuite() {
@@ -15,6 +16,7 @@ export default function testsuite() {
   albumDetailsCacheTest();
   mediaCacheSnapshotTest();
   playbackSelectionTest();
+  playbackStallTest();
   offlinePlaybackTest();
   offlineAudioChecksTest();
   scrobbleRequestsTest();

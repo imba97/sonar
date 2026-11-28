@@ -44,14 +44,6 @@ export class CacheFileUtil {
     }
   }
 
-  static readTextFile(path: string): string | null {
-    try {
-      return fileIo.readTextSync(path);
-    } catch (_err) {
-      return null;
-    }
-  }
-
   static readTextIfExists(path: string): string | null {
     try {
       return fileIo.readTextSync(path);

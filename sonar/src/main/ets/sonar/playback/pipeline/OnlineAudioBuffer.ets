@@ -1,29 +1,25 @@
 import { media } from '@kit.MediaKit';
 import { Logger } from '../../common/Logger';
 import { PlaySinkPhase } from './PlaybackPipelineEvents';
+import { PlaybackStallWatchdog } from './PlaybackStallWatchdog';
 
-const PROGRESS_STALL_MS: number = 1500;
 const STREAM_BUFFER_CAPACITY_MB: number = 20;
 const STREAM_START_BUFFER_SECONDS: number = 3;
 
 /** The native player manages data read-ahead. This tracks whether audio is actually advancing. */
 export class OnlineAudioBuffer {
   private readonly player: media.AVPlayer;
-  private readonly onPhase: (phase: PlaySinkPhase) => void;
-  private watching: boolean = false;
+  private readonly watchdog: PlaybackStallWatchdog;
   private waitingForData: boolean = false;
-  private stalled: boolean = false;
-  private timer: number = -1;
 
-  constructor(player: media.AVPlayer, onPhase: (phase: PlaySinkPhase) => void) {
+  constructor(player: media.AVPlayer, onPhase: (phase: PlaySinkPhase) => void, onTimeout: () => void) {
     this.player = player;
-    this.onPhase = onPhase;
+    this.watchdog = new PlaybackStallWatchdog((stalled: boolean): void =>
+      onPhase(stalled ? 'buffering' : 'playing'), onTimeout);
     player.on('bufferingUpdate', (type: media.BufferingInfoType): void => {
       if (type === media.BufferingInfoType.BUFFERING_START) {
         this.waitingForData = true;
-        if (this.watching) {
-          this.setStalled(true);
-        }
+        this.watchdog.waitForData();
       } else if (type === media.BufferingInfoType.BUFFERING_END) {
         // Data being ready is not yet a frame being played.
         this.waitingForData = false;
@@ -47,7 +43,7 @@ export class OnlineAudioBuffer {
   }
 
   isBuffering(): boolean {
-    return this.stalled;
+    return this.watchdog.isBuffering();
   }
 
   updatePhase(phase: PlaySinkPhase): PlaySinkPhase {
@@ -55,51 +51,17 @@ export class OnlineAudioBuffer {
       this.stop();
       return phase;
     }
-    if (!this.watching) {
-      this.watching = true;
-      this.stalled = this.waitingForData;
-      if (!this.stalled) {
-        this.armWatchdog();
-      }
-    }
-    return this.stalled ? 'buffering' : 'playing';
+    this.watchdog.start(this.waitingForData);
+    return this.isBuffering() ? 'buffering' : 'playing';
   }
 
   observeProgress(advanced: boolean): void {
-    if (advanced && this.watching && !this.waitingForData) {
-      this.setStalled(false);
-      this.armWatchdog();
+    if (advanced && !this.waitingForData) {
+      this.watchdog.advance();
     }
   }
 
   stop(): void {
-    this.watching = false;
-    this.stalled = false;
-    this.clearWatchdog();
-  }
-
-  private setStalled(stalled: boolean): void {
-    if (this.stalled !== stalled) {
-      this.stalled = stalled;
-      this.clearWatchdog();
-      this.onPhase(stalled ? 'buffering' : 'playing');
-    }
-  }
-
-  private armWatchdog(): void {
-    this.clearWatchdog();
-    this.timer = setTimeout((): void => {
-      this.timer = -1;
-      if (this.watching) {
-        this.setStalled(true);
-      }
-    }, PROGRESS_STALL_MS);
-  }
-
-  private clearWatchdog(): void {
-    if (this.timer >= 0) {
-      clearTimeout(this.timer);
-      this.timer = -1;
-    }
+    this.watchdog.stop();
   }
 }

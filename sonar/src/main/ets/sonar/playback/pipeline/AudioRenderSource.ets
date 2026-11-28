@@ -1,7 +1,8 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { media } from '@kit.MediaKit';
-import { Logger } from '../../common/Logger';
-import { muteRetiringAudioPlayer, releaseAudioPlayer } from './AudioPlayerLifecycle';
+import {
+  attachLocalAudioSource, closeLocalAudioSource, muteRetiringAudioPlayer, releaseAudioPlayer
+} from './AudioPlayerLifecycle';
 import { OnlineAudioBuffer } from './OnlineAudioBuffer';
 import { AudioRenderSinkListener, PlaySinkPhase } from './PlaybackPipelineEvents';
 import { createPlaybackTimeoutError } from './PlaybackRecovery';
@@ -42,11 +43,10 @@ export class AudioRenderSource {
     this.listen();
     this.armTimeout('source did not become ready');
     if (local) {
-      const file: fileIo.File = fileIo.openSync(input, fileIo.OpenMode.READ_ONLY);
-      this.localFile = file;
-      this.player.fdSrc = { fd: file.fd, offset: 0, length: fileIo.statSync(file.fd).size };
+      this.localFile = attachLocalAudioSource(this.player, input);
     } else {
-      this.buffer = new OnlineAudioBuffer(this.player, this.listener.onPhaseChanged);
+      this.buffer = new OnlineAudioBuffer(this.player, this.listener.onPhaseChanged,
+        (): void => this.fail(createPlaybackTimeoutError('stream stopped advancing while buffering')));
       this.player.url = input;
     }
   }
@@ -57,11 +57,7 @@ export class AudioRenderSource {
     this.clearTimeout();
     await releaseAudioPlayer(this.player);
     if (this.localFile !== null) {
-      try {
-        fileIo.closeSync(this.localFile);
-      } catch (err) {
-        Logger.warn('AudioRenderSource', `close failed: ${(err as Error).message}`);
-      }
+      closeLocalAudioSource(this.localFile);
       this.localFile = null;
     }
   }
@@ -163,7 +159,7 @@ export class AudioRenderSource {
           this.issueSeek(target);
         } else if (this.seekTarget === null && this.opening) {
           await this.settleOpening();
-        } else if (!this.opening) {
+        } else if (!this.opening && this.seekTarget === null) {
           this.reportPhase('playing');
         }
         return;
@@ -188,6 +184,7 @@ export class AudioRenderSource {
   }
 
   private issueSeek(position: number): void {
+    this.buffer?.stop();
     this.seekTarget = position;
     this.armTimeout('seek did not finish');
     try {
@@ -211,6 +208,9 @@ export class AudioRenderSource {
       this.issueSeek(next);
     } else {
       this.listener.onSeekCompleted(position);
+      if (this.wantsPlay && this.player.state === 'playing') {
+        this.reportPhase('playing');
+      }
     }
   }
 

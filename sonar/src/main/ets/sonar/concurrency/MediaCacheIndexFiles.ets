@@ -1,5 +1,6 @@
 import { fileIo } from '@kit.CoreFileKit';
 import { CacheFileUtil } from '../common/CacheFileUtil';
+import { Logger } from '../common/Logger';
 
 export const MEDIA_INDEX_FILE: string = 'index.json';
 
@@ -23,6 +24,17 @@ export function removeMediaFiles(directory: string, names: Iterable<string>): vo
   }
 }
 
+export function saveMediaIndex(path: string, indexText: string, keepBackup: boolean): void {
+  CacheFileUtil.writeTextAtomic(path, indexText);
+  if (keepBackup) {
+    try {
+      CacheFileUtil.writeTextAtomic(path + '.bak', indexText);
+    } catch (err) {
+      Logger.warn('MediaCacheDisk', `write index backup failed: ${(err as Error).message}`);
+    }
+  }
+}
+
 export function replaceMediaIndex(cacheDirectory: string, offlineDirectory: string, indexText: string,
   promotions: string[]): void {
   const indexDirectory: string = offlineDirectory || cacheDirectory;
@@ -42,7 +54,7 @@ export function replaceMediaIndex(cacheDirectory: string, offlineDirectory: stri
       }
       copied.push(name);
     }
-    CacheFileUtil.writeTextAtomic(`${indexDirectory}/${MEDIA_INDEX_FILE}`, indexText);
+    saveMediaIndex(`${indexDirectory}/${MEDIA_INDEX_FILE}`, indexText, offlineDirectory.length > 0);
   } catch (err) {
     removeMediaFiles(offlineDirectory, copied);
     throw err as Error;

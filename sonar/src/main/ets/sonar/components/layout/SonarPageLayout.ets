@@ -91,8 +91,10 @@ export struct SonarPageLayout {
     .height('100%')
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
-    .onDidScroll(() => {
-      BarToneSampler.request(this.options.barToneTabIndex ?? -1);
+    .onDidScroll((_xOffset: number, yOffset: number) => {
+      if (yOffset !== 0) {
+        BarToneSampler.requestAfterScroll(this.options.barToneTabIndex ?? -1);
+      }
     })
   }
 

@@ -1,10 +1,12 @@
+import { systemDateTime } from '@kit.BasicServicesKit';
 import { image } from '@kit.ImageKit';
 import { BarToneStore } from './BarToneStore';
 import { ColorUtil } from './ColorUtil';
 
 const MIN_INTERVAL_MS: number = 450;
 const RENDER_DELAY_MS: number = 60;
-const SNAPSHOT_SCALE: number = 0.25;
+const SCROLL_SETTLE_MS: number = 120;
+const SNAPSHOT_SCALE: number = 0.125;
 const BOTTOM_BAND_FRACTION: number = 0.14;
 
 export class BarToneSampler {
@@ -18,6 +20,7 @@ export class BarToneSampler {
   private static busy: boolean = false;
   private static timer: number = -1;
   private static lastStartedAt: number = 0;
+  private static scrollSettlesAt: number = 0;
 
   static start(context: UIContext, tabIndex: number, enabled: boolean): number {
     BarToneSampler.context = context;
@@ -59,16 +62,37 @@ export class BarToneSampler {
   }
 
   static request(tabIndex: number): void {
-    if (BarToneSampler.context !== null && BarToneSampler.enabled && BarToneSampler.visible &&
-      tabIndex === BarToneSampler.tabIndex) {
-      BarToneSampler.dirty = true;
-      BarToneSampler.schedule();
+    if (BarToneSampler.accepts(tabIndex)) {
+      BarToneSampler.markDirty();
     }
+  }
+
+  static requestAfterScroll(tabIndex: number): void {
+    if (!BarToneSampler.accepts(tabIndex)) {
+      return;
+    }
+    BarToneSampler.scrollSettlesAt = BarToneSampler.now() + SCROLL_SETTLE_MS;
+    if (BarToneSampler.busy) {
+      // A capture started before the movement cannot color the new viewport.
+      BarToneSampler.epoch++;
+    }
+    BarToneSampler.markDirty();
+  }
+
+  private static accepts(tabIndex: number): boolean {
+    return BarToneSampler.context !== null && BarToneSampler.enabled && BarToneSampler.visible &&
+      tabIndex === BarToneSampler.tabIndex;
+  }
+
+  private static markDirty(): void {
+    BarToneSampler.dirty = true;
+    BarToneSampler.schedule();
   }
 
   private static invalidate(): void {
     BarToneSampler.epoch++;
     BarToneSampler.dirty = false;
+    BarToneSampler.scrollSettlesAt = 0;
     if (BarToneSampler.timer >= 0) {
       clearTimeout(BarToneSampler.timer);
       BarToneSampler.timer = -1;
@@ -79,11 +103,20 @@ export class BarToneSampler {
     if (!BarToneSampler.dirty || BarToneSampler.busy || BarToneSampler.timer >= 0) {
       return;
     }
-    const untilNext: number = MIN_INTERVAL_MS - (Date.now() - BarToneSampler.lastStartedAt);
+    const nextSampleAt: number = Math.max(BarToneSampler.lastStartedAt + MIN_INTERVAL_MS,
+      BarToneSampler.scrollSettlesAt);
     BarToneSampler.timer = setTimeout((): void => {
       BarToneSampler.timer = -1;
-      void BarToneSampler.sample();
-    }, Math.max(RENDER_DELAY_MS, untilNext));
+      if (BarToneSampler.now() < BarToneSampler.scrollSettlesAt) {
+        BarToneSampler.schedule();
+      } else {
+        void BarToneSampler.sample();
+      }
+    }, Math.max(RENDER_DELAY_MS, nextSampleAt - BarToneSampler.now()));
+  }
+
+  private static now(): number {
+    return systemDateTime.getUptime(systemDateTime.TimeType.ACTIVE);
   }
 
   private static async sample(): Promise<void> {
@@ -95,23 +128,18 @@ export class BarToneSampler {
     const id: string = `bar-tone-probe-${BarToneSampler.tabIndex}`;
     BarToneSampler.dirty = false;
     BarToneSampler.busy = true;
-    BarToneSampler.lastStartedAt = Date.now();
+    BarToneSampler.lastStartedAt = BarToneSampler.now();
     let pixels: image.PixelMap | null = null;
     try {
-      const bounds = context.getComponentUtils().getRectangleById(id).size;
-      const width: number = Math.floor(bounds.width);
-      const height: number = Math.floor(bounds.height);
-      if (width > 0 && height > 0) {
-        pixels = await context.getComponentSnapshot().get(id, {
-          scale: SNAPSHOT_SCALE,
-          waitUntilRenderFinished: true,
-          region: { left: 0, right: width, top: Math.floor(height * (1 - BOTTOM_BAND_FRACTION)), bottom: height }
-        });
+      // Combining an offset region with scaling can produce transparent pixels.
+      pixels = await context.getComponentSnapshot().get(id, {
+        scale: SNAPSHOT_SCALE,
+        waitUntilRenderFinished: true
+      });
+      if (epoch === BarToneSampler.epoch) {
+        const hex: string = await ColorUtil.averageBottomBandFromPixelMap(pixels, BOTTOM_BAND_FRACTION);
         if (epoch === BarToneSampler.epoch) {
-          const hex: string = await ColorUtil.averageBottomBandFromPixelMap(pixels, 1);
-          if (epoch === BarToneSampler.epoch) {
-            BarToneStore.reportBottomSample(hex);
-          }
+          BarToneStore.reportBottomSample(hex);
         }
       }
     } catch (_err) {

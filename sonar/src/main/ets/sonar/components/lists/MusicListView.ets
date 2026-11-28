@@ -107,8 +107,10 @@ export struct MusicListView {
     .maintainVisibleContentPosition(this.showRemoveFromRecent)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
-    .onDidScroll(() => {
-      this.requestTone();
+    .onDidScroll((offset: number) => {
+      if (offset !== 0) {
+        BarToneSampler.requestAfterScroll(this.toneTabIndex);
+      }
     })
     .onReachEnd(() => {
       this.onReachEnd();

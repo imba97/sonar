@@ -206,8 +206,10 @@ export struct LibraryPage {
     .cachedCount(2)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
-    .onDidScroll(() => {
-      BarToneSampler.request(1);
+    .onDidScroll((offset: number) => {
+      if (offset !== 0) {
+        BarToneSampler.requestAfterScroll(1);
+      }
     })
     .onAreaChange((_oldValue, newValue) => {
       const widthVp: number = LibraryGridLayout.contentWidthFromListArea(

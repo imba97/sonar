@@ -2,6 +2,7 @@ import { PlaybackService } from '../../playback/PlaybackService';
 import { PlaybackDisplayState } from '../../playback/PlaybackSnapshot';
 import { PLAYBACK_DISPLAY_KEY } from '../../playback/PlaybackStore';
 import { UiTokens } from '../../ui/tokens/UiTokens';
+import { playbackControlAppearance } from '../playback/PlaybackControlAppearance';
 import { MiniBarCoverDisc } from './MiniBarCoverDisc';
 
 @Component
@@ -29,13 +30,9 @@ export struct MiniBarPlaybackControl {
     return !this.compact && this.playback.showMiniPlayer;
   }
 
-  private canShowIcon(): boolean {
-    return this.canToggle() && (this.playback.phase === 'idle' || !this.playback.isCoverLoading());
-  }
-
   private syncControl(): void {
     const trackId: string = this.playback.track?.id ?? '';
-    const ready: boolean = this.canShowIcon();
+    const ready: boolean = this.canToggle();
     const playing: boolean = this.playback.isPlaying();
     if (trackId !== this.trackId || this.compact) {
       this.wasReady = false;
@@ -80,28 +77,11 @@ export struct MiniBarPlaybackControl {
     }
   }
 
-  private accessibilityLabel(): string {
-    if (this.playback.hasFailed()) {
-      return '重试播放';
-    }
-    if (this.playback.isProgressFrozen()) {
-      return '切换播放状态';
-    }
-    return this.playback.isPlaying() ? '暂停' : '播放';
-  }
-
-  private badgeIcon(): Resource {
-    if (this.playback.hasFailed()) {
-      return $r('app.media.ic_refresh_rounded');
-    }
-    return this.playback.isPlaying() ? $r('app.media.cb_pause') : $r('app.media.cb_play');
-  }
-
   @Builder
   private playbackBadge() {
-    if (this.canShowIcon()) {
+    if (this.canToggle()) {
       Stack({ alignContent: Alignment.Center }) {
-        Image(this.badgeIcon())
+        Image(playbackControlAppearance(this.playback).icon)
           .width(UiTokens.MINI_BAR_COVER_PLAY_ICON_SIZE)
           .height(UiTokens.MINI_BAR_COVER_PLAY_ICON_SIZE)
           .fillColor(UiTokens.COLOR_TEXT_ON_BRAND)
@@ -109,7 +89,7 @@ export struct MiniBarPlaybackControl {
       .width(UiTokens.FLOATING_TAB_BAR_HEIGHT - 2 * UiTokens.MINI_BAR_BALL_COVER_INSET)
       .aspectRatio(1)
       .borderRadius('50%')
-      .backgroundColor(UiTokens.COLOR_OVERLAY_SCRIM)
+      .backgroundColor(UiTokens.PLAYBACK_CONTROL_SCRIM)
       .opacity(this.badgeOpacity)
       .animation({ duration: UiTokens.MINI_BAR_COVER_CONTROL_FADE_MS, curve: Curve.EaseOut })
       .hitTestBehavior(HitTestMode.None)
@@ -125,7 +105,7 @@ export struct MiniBarPlaybackControl {
     .height(UiTokens.FLOATING_TAB_BAR_HEIGHT)
     .flexShrink(0)
     .accessibilityLevel(this.canToggle() ? 'yes' : 'no')
-    .accessibilityText(this.canToggle() ? this.accessibilityLabel() : '')
+    .accessibilityText(this.canToggle() ? playbackControlAppearance(this.playback).label : '')
     .hitTestBehavior(this.compact ? HitTestMode.None : HitTestMode.Default)
     .onClick(() => {
       void this.toggle();

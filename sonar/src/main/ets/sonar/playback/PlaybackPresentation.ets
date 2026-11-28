@@ -13,6 +13,7 @@ export class PlaybackPresentation {
   private readonly queue: PlaybackQueue;
   private readonly player: PipelineOrchestrator;
   private preview: NowPlayingTrack | null = null;
+  private autoPlayPending: boolean = false;
   private coverId: string = '';
   private artworkTrackId: string = '';
   private artworkRequest: number = 0;
@@ -28,9 +29,17 @@ export class PlaybackPresentation {
     this.player = player;
   }
 
-  showPreview(track: NowPlayingTrack): void {
+  showPreview(track: NowPlayingTrack, autoPlay: boolean): void {
     this.preview = track;
+    this.autoPlayPending = autoPlay;
     this.buffering = false;
+    this.publish();
+  }
+
+  beginTrack(autoPlay: boolean): void {
+    this.clearPreview();
+    this.phase = 'loading';
+    this.autoPlayPending = autoPlay;
     this.publish();
   }
 
@@ -71,11 +80,14 @@ export class PlaybackPresentation {
     const position: number = this.preview !== null || track === null ? 0 : this.displayPositionMs();
     this.updateArtwork(track);
     const phase: PlaybackPhase = this.preview !== null ? 'loading' : this.phase;
+    const awaitingStream: boolean = phase === 'loading' && this.player.getActiveStreamResource() === null;
+    const playRequested: boolean = track !== null && (this.preview !== null || awaitingStream ?
+      this.autoPlayPending : this.player.isPlaybackRequested());
     let display: PlaybackDisplayState = this.snapshot.display;
     const sameTrack: boolean = display.track === track || display.track?.matches(track) === true;
     if (!sameTrack || display.phase !== phase || display.coverRevision !== this.coverRevision ||
-      display.isBuffering !== this.buffering || display.coverLoading !== this.coverLoading) {
-      display = new PlaybackDisplayState(track, phase, this.coverRevision, this.buffering, this.coverLoading);
+      display.isBuffering !== this.buffering || display.playRequested !== playRequested) {
+      display = new PlaybackDisplayState(track, phase, this.coverRevision, this.buffering, playRequested);
     }
     this.snapshot = new PlaybackSnapshot(display, position, this.queue.playbackMode);
     PlaybackStore.publish(this.snapshot);

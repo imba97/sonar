@@ -34,27 +34,23 @@ export class PlaybackDisplayState {
   readonly phase: PlaybackPhase;
   /** 封面 revision，CoverCache 异步加载后递增以触发 UI 刷新 */
   readonly coverRevision: number;
-  /** 弱网 / 切网 rebuffer：phase 仍为 playing，进度冻结 */
+  /** 弱网或切网期间冻结播放进度。 */
   readonly isBuffering: boolean;
-  /**
-   * 封面异步解码中（in-flight）。与 phase/buffering 解耦：
-   * playing 中切歌时，封面未就绪但 phase=playing，进度条不应被冻结，
-   * 因此用独立标志驱动"占位封面+spinner"。
-   */
-  readonly coverLoading: boolean;
+  /** 当前播放请求仍有效，点击主控制会暂停。 */
+  readonly playRequested: boolean;
 
   constructor(
     track: NowPlayingTrack | null,
     phase: PlaybackPhase,
     coverRevision: number,
     isBuffering: boolean = false,
-    coverLoading: boolean = false
+    playRequested: boolean = false
   ) {
     this.track = track;
     this.phase = phase;
     this.coverRevision = coverRevision;
     this.isBuffering = isBuffering;
-    this.coverLoading = coverLoading;
+    this.playRequested = playRequested;
   }
 
   static idle(): PlaybackDisplayState {
@@ -76,10 +72,6 @@ export class PlaybackDisplayState {
   canSeek(): boolean {
     return this.track !== null && this.track.durationMs > 0 && !this.isBuffering &&
       (this.phase === 'playing' || this.phase === 'paused');
-  }
-
-  isCoverLoading(): boolean {
-    return !this.hasFailed() && (this.phase === 'loading' || this.isBuffering || this.coverLoading);
   }
 
   isProgressFrozen(): boolean {

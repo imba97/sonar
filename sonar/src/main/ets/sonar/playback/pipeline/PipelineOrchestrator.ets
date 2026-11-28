@@ -1,7 +1,8 @@
 import { StreamResource } from '../../network/media/StreamResource';
 import { EndpointRouter } from '../../network/routing/EndpointRouter';
 import { PipelineMetrics } from './PipelineMetrics';
-import { AudioRenderSinkListener, PipelineOrchestratorCallbacks, PlaySinkPhase } from './PlaybackPipelineEvents';
+import { AudioRenderSinkListener, HeldPlayback, PipelineOrchestratorCallbacks, PlaySinkPhase }
+  from './PlaybackPipelineEvents';
 import { isRetryablePlaybackError, PlaybackRecovery } from './PlaybackRecovery';
 import { PlayerSlot } from './PlayerSlot';
 import { StandbyPlayer } from './StandbyPlayer';
@@ -14,7 +15,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
   private generation: number = 0;
   private wantsPlay: boolean = false;
   private allowLocal: boolean = true;
-  private heldPosition: number | null = null;
+  private held: HeldPlayback | null = null;
   private released: boolean = false;
 
   constructor() {
@@ -109,7 +110,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
   async onNetworkPathChanged(): Promise<void> {
     void this.standby.cancel();
     if (this.active.streamResource?.isCurrent() && !this.active.isOnCurrentEndpoint() &&
-      (this.wantsPlay || this.heldPosition === null)) {
+      (this.wantsPlay || this.held === null)) {
       const positionMs: number = this.getResumePositionMs();
       this.beginRecovery(positionMs);
       await this.openActive(positionMs);
@@ -134,7 +135,8 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     }
     this.wantsPlay = true;
     const phase: PlaySinkPhase = this.getPhase();
-    if (phase === 'loading' || phase === 'playing' || phase === 'paused') {
+    if ((this.held === null || this.recovery.active) &&
+      (phase === 'loading' || phase === 'playing' || phase === 'paused')) {
       await this.active.sink.setPlaying(true);
     } else {
       const positionMs: number = this.getResumePositionMs();
@@ -145,26 +147,29 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
 
   pause(): Promise<void> {
     this.wantsPlay = false;
-    if (this.recovery.active) {
+    if (this.recovery.active || this.getPhase() === 'loading') {
       this.generation++;
-      this.heldPosition = this.recovery.positionMs;
+      this.held = { positionMs: this.getResumePositionMs(), phase: 'paused' };
+      const stopping: Promise<void> = this.active.sink.stop();
       this.endRecovery();
-      return this.active.sink.stop().then((): void => this.callbacks?.onPhaseChanged('paused'));
+      this.callbacks?.onPhaseChanged('paused');
+      return stopping;
     }
     return this.active.sink.setPlaying(false);
   }
 
   isPlaybackRequested(includeFailed: boolean = false): boolean {
     return this.wantsPlay && this.active.streamResource !== null &&
-      (includeFailed || this.recovery.active || this.heldPosition === null);
+      (includeFailed || this.recovery.active || this.held?.phase !== 'error');
   }
 
   getPositionMs(): number {
-    return this.recovery.active ? this.recovery.positionMs : this.heldPosition ?? this.active.sink.getPositionMs();
+    return this.recovery.active ? this.recovery.positionMs : this.held?.positionMs ?? this.active.sink.getPositionMs();
   }
 
   getResumePositionMs(): number {
-    return this.recovery.active ? this.recovery.positionMs : this.heldPosition ?? this.active.sink.getResumePositionMs();
+    return this.recovery.active ? this.recovery.positionMs :
+      this.held?.positionMs ?? this.active.sink.getResumePositionMs();
   }
 
   getDurationMs(): number {
@@ -173,7 +178,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
   }
 
   getPhase(): PlaySinkPhase {
-    return this.heldPosition !== null && !this.recovery.active ? 'error' : this.active.sink.getPhase();
+    return this.held !== null && !this.recovery.active ? this.held.phase : this.active.sink.getPhase();
   }
 
   isBuffering(): boolean {
@@ -181,11 +186,11 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
   }
 
   onPhaseChanged(phase: PlaySinkPhase): void {
-    if (phase === 'error' || this.active.streamResource === null) {
+    if (phase === 'error' || this.active.streamResource === null || (this.held !== null && !this.recovery.active)) {
       return;
     }
     if (this.recovery.active && (phase === 'playing' || phase === 'paused')) {
-      this.heldPosition = null;
+      this.held = null;
       this.endRecovery();
     }
     this.callbacks?.onPhaseChanged(phase);
@@ -238,7 +243,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
         void this.openActive(this.recovery.positionMs);
       }
     })) {
-      this.heldPosition = this.getResumePositionMs();
+      this.held = { positionMs: this.getResumePositionMs(), phase: 'error' };
       this.endRecovery();
       this.callbacks?.onError(error.message);
     }
@@ -287,6 +292,6 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     this.generation++;
     this.recovery.clear();
     this.wantsPlay = false;
-    this.heldPosition = null;
+    this.held = null;
   }
 }

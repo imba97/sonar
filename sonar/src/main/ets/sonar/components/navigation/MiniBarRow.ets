@@ -9,6 +9,7 @@ import {
   DEFAULT_BAR_TONE
 } from '../../ui/color/BarToneStore';
 import { AutoMarqueeText } from '../layout/AutoMarqueeText';
+import { playbackStatusText } from '../playback/PlaybackControlAppearance';
 import { MINI_BAR_COMPACT_KEY } from './MiniBarStateKeys';
 import { MiniBarPlaybackControl } from './MiniBarPlaybackControl';
 
@@ -70,6 +71,11 @@ export struct MiniBarRow {
     return this.playback.showMiniPlayer ? this.playback.track?.title || '未知曲目' : '当前未播放音乐';
   }
 
+  private trackAccessibilityLabel(): string {
+    const status: string = playbackStatusText(this.playback);
+    return `打开播放列表，${this.title()}${status.length > 0 ? `，${status}` : ''}`;
+  }
+
   @Builder
   private trackText() {
     Column({ space: UiTokens.MINI_BAR_TEXT_LINE_GAP }) {
@@ -83,7 +89,7 @@ export struct MiniBarRow {
         .height(UiTokens.MINI_BAR_TITLE_LINE_HEIGHT)
         .animation({ duration: TONE_ANIMATION_MS, curve: Curve.EaseInOut })
       if (this.playback.showMiniPlayer) {
-        Text(this.playback.hasFailed() ? '播放失败' : (this.playback.track?.artist || '未知歌手'))
+        Text(playbackStatusText(this.playback) || this.playback.track?.artist || '未知歌手')
           .fontSize(UiTokens.MINI_BAR_ARTIST_FONT_SIZE)
           .fontColor(this.colors.barSecondary)
           .maxLines(1)
@@ -97,8 +103,7 @@ export struct MiniBarRow {
     .justifyContent(FlexAlign.Center)
     .hitTestBehavior(this.compact ? HitTestMode.None : HitTestMode.Default)
     .accessibilityGroup(!this.compact)
-    .accessibilityText(this.compact ? '' :
-      `打开播放列表，${this.title()}${this.playback.hasFailed() ? '，播放失败' : ''}`)
+    .accessibilityText(this.compact ? '' : this.trackAccessibilityLabel())
     .onClick(() => {
       this.openPlaylist();
     })

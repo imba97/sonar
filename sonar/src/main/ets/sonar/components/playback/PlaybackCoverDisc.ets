@@ -2,7 +2,6 @@ import { systemDateTime } from '@kit.BasicServicesKit';
 import { image } from '@kit.ImageKit';
 import { CoverCache } from '../../playback/CoverCache';
 import { UiTokens } from '../../ui/tokens/UiTokens';
-import { LoadingIcon } from '../feedback/LoadingIcon';
 
 /** 迷你栏和外屏重建时保留当前曲目的封面朝向。 */
 let persistedTrackId: string = '';
@@ -14,7 +13,6 @@ export struct PlaybackCoverDisc {
   @Prop @Watch('onCoverInputsChange') coverArtId: string = '';
   @Prop @Watch('onCoverInputsChange') coverRevision: number = 0;
   @Prop @Watch('onCoverInputsChange') trackId: string = '';
-  @Prop @Watch('syncSpinMotion') loading: boolean = false;
   @Prop @Watch('syncSpinMotion') spinning: boolean = false;
   @Prop @Watch('onCoverInputsChange') showCover: boolean = false;
   @Prop idleIconColor: ResourceColor = UiTokens.COLOR_TAB_ICON_INACTIVE_ON_LIGHT_BG;
@@ -72,7 +70,7 @@ export struct PlaybackCoverDisc {
 
   private syncSpinMotion(): void {
     const shouldSpin: boolean = this.artworkMounted && this.showCover && this.coverPixelMap !== null &&
-      this.spinning && !this.loading;
+      this.spinning;
     if (shouldSpin && this.spinStartedAt < 0) {
       this.spinStartedAt = systemDateTime.getUptime(systemDateTime.TimeType.ACTIVE);
       this.getUIContext().animateTo({
@@ -95,10 +93,6 @@ export struct PlaybackCoverDisc {
     return this.discSize > 0 ? Math.floor(this.discSize * 0.52) : 22;
   }
 
-  private loadingIconSize(): number {
-    return this.discSize > 0 ? Math.floor(this.discSize * 0.5) : 22;
-  }
-
   @Builder
   private placeholderIcon() {
     Image($r('app.media.dock_music_note'))
@@ -107,24 +101,6 @@ export struct PlaybackCoverDisc {
       .fillColor(this.idleIconColor)
       .objectFit(ImageFit.Contain)
       .animation({ duration: 280, curve: Curve.EaseInOut })
-  }
-
-  @Builder
-  private loadingOverlay() {
-    Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width(this.discSize)
-        .height(this.discSize)
-        .borderRadius(this.discSize / 2)
-        .backgroundColor(UiTokens.COLOR_OVERLAY_SCRIM)
-      LoadingIcon({
-        iconSize: this.loadingIconSize(),
-        color: UiTokens.COLOR_TEXT_ON_BRAND
-      })
-    }
-    .width(this.discSize)
-    .height(this.discSize)
-    .hitTestBehavior(HitTestMode.None)
   }
 
   build() {
@@ -155,10 +131,6 @@ export struct PlaybackCoverDisc {
           })
       } else {
         this.placeholderIcon()
-      }
-
-      if (this.loading) {
-        this.loadingOverlay()
       }
     }
     .width(this.discSize)

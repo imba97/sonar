@@ -6,6 +6,7 @@ import { PLAYBACK_DISPLAY_KEY } from '../../playback/PlaybackStore';
 import { OuterScreenPalette, OuterScreenTheme } from '../../ui/adaptation/OuterScreenTheme';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { PlaybackCoverDisc } from './PlaybackCoverDisc';
+import { playbackControlAppearance } from './PlaybackControlAppearance';
 
 @Component
 export struct OuterScreenCoverStack {
@@ -39,20 +40,6 @@ export struct OuterScreenCoverStack {
     void PlaybackService.toggle();
   }
 
-  private overlayIcon(): Resource {
-    if (this.playback.hasFailed()) {
-      return $r('app.media.ic_refresh_rounded');
-    }
-    return this.playback.isPlaying() ? $r('app.media.cb_pause') : $r('app.media.cb_play');
-  }
-
-  private accessibilityLabel(): string {
-    if (this.playback.hasFailed()) {
-      return '重试播放';
-    }
-    return this.playback.isPlaying() ? '暂停' : '播放';
-  }
-
   @Builder
   private playPauseOverlay() {
     Stack({ alignContent: Alignment.Center }) {
@@ -60,8 +47,8 @@ export struct OuterScreenCoverStack {
         .width(UiTokens.OUTER_SCREEN_PLAY_MASK_SIZE)
         .height(UiTokens.OUTER_SCREEN_PLAY_MASK_SIZE)
         .borderRadius(UiTokens.OUTER_SCREEN_PLAY_MASK_SIZE / 2)
-        .backgroundColor(UiTokens.OUTER_SCREEN_PLAY_MASK_COLOR)
-      Image(this.overlayIcon())
+        .backgroundColor(UiTokens.PLAYBACK_CONTROL_SCRIM)
+      Image(playbackControlAppearance(this.playback).icon)
         .width(UiTokens.OUTER_SCREEN_PLAY_ICON_SIZE)
         .height(UiTokens.OUTER_SCREEN_PLAY_ICON_SIZE)
         .fillColor(UiTokens.COLOR_TEXT_ON_BRAND)
@@ -72,7 +59,7 @@ export struct OuterScreenCoverStack {
     .onClick(() => {
       this.onPlayPauseTap();
     })
-    .accessibilityText(this.accessibilityLabel())
+    .accessibilityText(playbackControlAppearance(this.playback).label)
   }
 
   build() {
@@ -82,7 +69,6 @@ export struct OuterScreenCoverStack {
         coverArtId: this.coverArtId(),
         coverRevision: this.playback.coverRevision,
         trackId: this.trackId(),
-        loading: this.playback.showMiniPlayer && this.playback.isCoverLoading(),
         spinning: this.playback.isPlaying(),
         showCover: this.playback.showMiniPlayer,
         idleIconColor: this.palette().idleCoverIcon

@@ -1,5 +1,10 @@
 export type PlaySinkPhase = 'idle' | 'loading' | 'playing' | 'paused' | 'stopped' | 'completed' | 'error';
 
+export interface HeldPlayback {
+  positionMs: number;
+  phase: 'paused' | 'error';
+}
+
 export interface AudioRenderSinkListener {
   onPhaseChanged: (phase: PlaySinkPhase) => void;
   onPositionChanged: (positionMs: number) => void;

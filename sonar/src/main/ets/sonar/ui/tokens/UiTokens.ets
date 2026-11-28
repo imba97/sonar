@@ -42,6 +42,7 @@ export class UiTokens {
   static readonly COLOR_BAR_FG_SECONDARY_ON_LIGHT_BG: ResourceColor =
     $r('app.color.sonar_bar_fg_secondary_on_light_bg');
   static readonly COLOR_OVERLAY_SCRIM: ResourceColor = $r('app.color.sonar_overlay_scrim');
+  static readonly PLAYBACK_CONTROL_SCRIM: string = '#E6000000';
   static readonly COLOR_DROPDOWN_TITLE: ResourceColor = $r('app.color.sonar_dropdown_title');
   static readonly COLOR_DROPDOWN_PANEL_BG: ResourceColor = $r('app.color.sonar_dropdown_panel_bg');
   static readonly COLOR_INPUT_BG: ResourceColor = $r('app.color.sonar_input_bg');
@@ -131,7 +132,6 @@ export class UiTokens {
   static readonly OUTER_SCREEN_COVER_SIZE_RATIO: number = 0.62;
   static readonly OUTER_SCREEN_PLAY_MASK_SIZE: number = 56;
   static readonly OUTER_SCREEN_PLAY_ICON_SIZE: number = 28;
-  static readonly OUTER_SCREEN_PLAY_MASK_COLOR: string = '#E6000000';
   static readonly OUTER_SCREEN_COVER_PROGRESS_GAP: number = 16;
   static readonly OUTER_SCREEN_PROGRESS_HEIGHT: number = 2.5;
   static readonly OUTER_SCREEN_PROGRESS_WIDTH_RATIO: number = 0.85;

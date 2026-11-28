@@ -186,7 +186,7 @@ export class PlaybackSession {
       const next: Song | null = this.queue.at(replacement);
       const preview: NowPlayingTrack | null = next === null ? null :
         buildNowPlayingTrack(next, this.queue.fallbackCoverArtAt(replacement));
-      await this.engine.prepare(preview);
+      await this.engine.prepare(preview, autoPlay);
       if (this.isUsable()) {
         this.queue.remove(index);
         await this.engine.startSelected(autoPlay);
@@ -203,7 +203,8 @@ export class PlaybackSession {
   }
 
   toggle(): Promise<void> {
-    return this.runPlayback((): Promise<void> => this.engine.isPlaying() ? this.engine.pause() : this.playAvailable());
+    return this.runPlayback((): Promise<void> =>
+      this.engine.isPlaybackRequested() ? this.engine.pause() : this.playAvailable());
   }
 
   seekTo(positionMs: number, generation?: number): Promise<void> {

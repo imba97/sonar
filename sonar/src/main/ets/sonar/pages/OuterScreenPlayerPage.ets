@@ -1,5 +1,6 @@
 import { OuterScreenCoverStack } from '../components/playback/OuterScreenCoverStack';
 import { OuterScreenProgressBar } from '../components/playback/OuterScreenProgressBar';
+import { playbackStatusText } from '../components/playback/PlaybackControlAppearance';
 import { PlaybackDisplayState } from '../playback/PlaybackSnapshot';
 import { PLAYBACK_DISPLAY_KEY } from '../playback/PlaybackStore';
 import { UiTokens } from '../ui/tokens/UiTokens';
@@ -27,15 +28,15 @@ export struct OuterScreenPlayerPage {
 
       OuterScreenCoverStack({ discSize: this.coverDiscSize() })
 
-      if (this.playback.hasFailed()) {
-        Text('播放失败')
-          .fontSize(14)
-          .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
-          .margin({ top: UiTokens.OUTER_SCREEN_COVER_PROGRESS_GAP / 2 })
-      } else {
-        Blank()
-          .height(UiTokens.OUTER_SCREEN_COVER_PROGRESS_GAP)
+      Column() {
+        if (playbackStatusText(this.playback).length > 0) {
+          Text(playbackStatusText(this.playback))
+            .fontSize(14)
+            .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
+        }
       }
+      .constraintSize({ minHeight: UiTokens.OUTER_SCREEN_COVER_PROGRESS_GAP })
+      .justifyContent(FlexAlign.Center)
 
       OuterScreenProgressBar({ barWidth: this.coverDiscSize() })
 

@@ -1,4 +1,5 @@
 import { Song } from '../../api/SubsonicTypes';
+import { SongCache } from '../../cache/SongCache';
 import { ToastUtil } from '../../common/ToastUtil';
 import { PlaybackService } from '../../playback/PlaybackService';
 import { BarToneSampler } from '../../ui/color/BarToneSampler';
@@ -17,7 +18,7 @@ function emptyListContent() {
 export struct MusicListView {
   @Prop @Watch('requestTone') songs: Song[] = [];
   @Prop toneTabIndex: number = -1;
-  @Prop variant: 'album' | 'browse' = 'album';
+  @Prop variant: 'album' | 'browse' | 'offline' = 'album';
   @Prop albumCoverArtId: string = '';
   @Prop showRemoveFromRecent: boolean = false;
   @Prop isLoadingMore: boolean = false;
@@ -43,6 +44,10 @@ export struct MusicListView {
   }
 
   private playSong(song: Song, index: number): void {
+    if (this.variant === 'offline' && !SongCache.isComplete(song.id)) {
+      ToastUtil.show(this, '离线文件已不存在');
+      return;
+    }
     const songs: Song[] = this.dataSource.items;
     const currentIndex: number = songs[index]?.id === song.id ? index :
       songs.findIndex((item: Song): boolean => item.id === song.id);
@@ -72,8 +77,9 @@ export struct MusicListView {
               Column() {
                 BrowseSongRow({
                   song: song,
-                  showArtist: this.variant === 'browse',
+                  showArtist: this.variant !== 'album',
                   showCover: this.variant === 'browse',
+                  showCacheStatus: this.variant !== 'offline',
                   coverArtId: this.coverArtFor(song),
                   showRemoveFromRecent: this.showRemoveFromRecent,
                   onPlay: () => {

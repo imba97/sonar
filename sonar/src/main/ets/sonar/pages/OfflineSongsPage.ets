@@ -1,0 +1,66 @@
+import { Song } from '../api/SubsonicTypes';
+import { AuthPhase } from '../auth/AuthSession';
+import { SongCache } from '../cache/SongCache';
+import { EmptyState } from '../components/feedback/EmptyState';
+import { MusicListView } from '../components/lists/MusicListView';
+import { SecondaryHdsDestination } from '../components/navigation/SecondaryHdsDestination';
+import { ImmersivePageOffsets } from '../ui/layout/ImmersivePageOffsets';
+import { ListDataSource } from '../ui/layout/ListDataSource';
+
+@Component
+export struct OfflineSongsPage {
+  @StorageProp('authPhase') @Watch('reloadSongs') private authPhase: AuthPhase = 'booting';
+  @StorageProp('songCacheOfflineRevision') @Watch('reloadSongs') private offlineRevision: number = 0;
+  @StorageProp('topRectHeight') private topInset: number = 0;
+  @StorageProp('bottomRectHeight') private bottomInset: number = 0;
+  @State private songs: Song[] = [];
+  private readonly rows: ListDataSource<Song> = new ListDataSource<Song>();
+  private readonly scroller: Scroller = new Scroller();
+
+  aboutToAppear(): void {
+    this.reloadSongs();
+  }
+
+  private reloadSongs(): void {
+    const saved: Song[] = this.authPhase === 'authenticated' ? SongCache.savedSongs() : [];
+    this.songs = saved;
+    this.rows.updateWithSplice(saved, (left: Song, right: Song): boolean => left === right);
+  }
+
+  @LocalBuilder
+  private buildHeader() {
+    Blank()
+      .height(ImmersivePageOffsets.secondaryContentTopPadding(this.topInset))
+  }
+
+  @LocalBuilder
+  private buildEmptyState() {
+    EmptyState({
+      icon: '',
+      title: this.authPhase === 'authenticated' ? '暂无离线歌曲' : '登录后查看离线歌曲',
+      subtitle: this.authPhase === 'authenticated' ? '在歌曲列表或详情页下载歌曲，或保留已有缓存' : ''
+    })
+  }
+
+  @LocalBuilder
+  private buildContent() {
+    MusicListView({
+      songs: this.songs,
+      dataSource: this.rows,
+      scroller: this.scroller,
+      variant: 'offline',
+      header: this.buildHeader,
+      emptyContent: this.buildEmptyState,
+      bottomOffset: ImmersivePageOffsets.secondaryContentEnd(this.bottomInset)
+    })
+  }
+
+  build() {
+    SecondaryHdsDestination({
+      title: '离线歌曲',
+      contentOwnsScroll: true,
+      scroller: this.scroller,
+      content: this.buildContent
+    })
+  }
+}

@@ -1,3 +1,4 @@
+import { Song } from '../api/SubsonicTypes';
 import { CacheFileUtil } from '../common/CacheFileUtil';
 import { DeferredWrites } from '../common/DeferredWrites';
 import { Logger } from '../common/Logger';
@@ -14,6 +15,7 @@ export class MediaCacheDisk {
   private readonly entries: Map<string, CachedMediaFile> = new Map<string, CachedMediaFile>();
   private usedBytes: number = 0;
   private offlineBytes: number = 0;
+  private offlineRevision: number = 0;
   private newestId: string = '';
 
   constructor(directory: string, extension: string, minimumSize: number) {
@@ -48,6 +50,7 @@ export class MediaCacheDisk {
         }
       }
       this.usedBytes = result.usedBytes;
+      this.offlineRevision++;
       this.newestId = result.entries[result.entries.length - 1]?.id ?? '';
       if (result.needsPersist) {
         this.persist.markDirty();
@@ -94,6 +97,7 @@ export class MediaCacheDisk {
     const entry: CachedMediaFile = { id: id, fileName: fileName, sizeBytes: sizeBytes };
     if (old?.keepOffline === true) {
       entry.keepOffline = true;
+      entry.song = old.song;
       this.offlineBytes += sizeBytes - old.sizeBytes;
     }
     this.entries.delete(id);
@@ -104,22 +108,26 @@ export class MediaCacheDisk {
   }
 
   recordWithinLimit(id: string, fileName: string, sizeBytes: number, limit: number, pinnedId: string,
-    keepOffline: boolean): string[] {
+    savedSong?: Song): string[] {
     this.record(id, fileName, sizeBytes);
     const removed: string[] = this.evict(limit, pinnedId);
-    if (keepOffline) {
-      this.keepOffline(id);
+    if (savedSong !== undefined) {
+      this.keepOffline(savedSong);
     }
     return removed;
   }
 
-  keepOffline(id: string): boolean {
-    const entry: CachedMediaFile | undefined = this.entries.get(id);
-    if (entry === undefined || entry.keepOffline === true) {
+  keepOffline(song: Song): boolean {
+    const entry: CachedMediaFile | undefined = this.entries.get(song.id);
+    if (entry === undefined || (entry.keepOffline === true && entry.song !== undefined)) {
       return false;
     }
+    if (entry.keepOffline !== true) {
+      this.offlineBytes += entry.sizeBytes;
+    }
     entry.keepOffline = true;
-    this.offlineBytes += entry.sizeBytes;
+    entry.song = song;
+    this.offlineRevision++;
     this.persist.markDirty();
     void this.persist.flush();
     return true;
@@ -138,6 +146,7 @@ export class MediaCacheDisk {
     this.usedBytes -= entry.sizeBytes;
     if (entry.keepOffline === true) {
       this.offlineBytes -= entry.sizeBytes;
+      this.offlineRevision++;
     }
     if (id === this.newestId) {
       this.newestId = '';
@@ -166,6 +175,23 @@ export class MediaCacheDisk {
 
   getOfflineBytes(): number {
     return this.offlineBytes;
+  }
+
+  getOfflineRevision(): number {
+    return this.offlineRevision;
+  }
+
+  savedSongs(): Song[] {
+    const songs: Song[] = [];
+    for (const entry of this.entries.values()) {
+      if (entry.keepOffline === true) {
+        songs.push(entry.song ?? {
+          id: entry.id, parent: '', isDir: false, title: '未知曲目', artist: '', album: '',
+          duration: 0, size: entry.sizeBytes
+        });
+      }
+    }
+    return songs.reverse();
   }
 
   availableFor(id: string, limit: number, pinnedId: string): number {

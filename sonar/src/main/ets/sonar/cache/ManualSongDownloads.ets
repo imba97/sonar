@@ -1,10 +1,11 @@
+import { Song } from '../api/SubsonicTypes';
 import { CancelToken } from '../network/transport/CancelToken';
 import { SongCacheStore } from './SongCacheStore';
-import { ManualSongDownloadTask, SongDownloadOutcome } from './SongCacheTypes';
+import { ManualSongDownloadTask, SongCacheStatus, SongDownloadOutcome } from './SongCacheTypes';
 
 export interface ManualDownload {
   taskId: number;
-  title: string;
+  song: Song;
   completion: Promise<SongDownloadOutcome>;
   settle: (outcome: SongDownloadOutcome) => void;
 }
@@ -22,10 +23,17 @@ export class ManualSongDownloads {
   private static nextTaskId: number = 0;
   private readonly queued: Map<string, ManualDownload> = new Map();
 
-  static create(title: string): ManualDownload {
+  static create(song: Song): ManualDownload {
     let settle: (outcome: SongDownloadOutcome) => void = (): void => {};
     const completion: Promise<SongDownloadOutcome> = new Promise((resolve) => { settle = resolve; });
-    return { taskId: ++ManualSongDownloads.nextTaskId, title: title, completion: completion, settle: settle };
+    return { taskId: ++ManualSongDownloads.nextTaskId, song: song, completion: completion, settle: settle };
+  }
+
+  status(songId: string, active: ManualDownloadTransfer | null): SongCacheStatus {
+    if (active?.manual) {
+      return 'downloading';
+    }
+    return this.queued.has(songId) ? 'queued' : 'none';
   }
 
   has(songId: string): boolean {
@@ -71,12 +79,12 @@ export class ManualSongDownloads {
     const tasks: ManualSongDownloadTask[] = [];
     if (active !== null && active.manual !== null && !active.token.isCancelled) {
       tasks.push({
-        songId: active.id, taskId: active.manual.taskId, title: active.manual.title,
+        songId: active.id, taskId: active.manual.taskId, title: active.manual.song.title,
         phase: active.committing ? 'saving' : 'downloading'
       });
     }
     this.queued.forEach((request: ManualDownload, songId: string): void => {
-      tasks.push({ songId: songId, taskId: request.taskId, title: request.title, phase: 'queued' });
+      tasks.push({ songId: songId, taskId: request.taskId, title: request.song.title, phase: 'queued' });
     });
     SongCacheStore.publishManualDownloads(tasks);
   }

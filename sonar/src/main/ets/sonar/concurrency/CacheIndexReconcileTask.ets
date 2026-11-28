@@ -1,4 +1,5 @@
 import { fileIo } from '@kit.CoreFileKit';
+import { Song } from '../api/SubsonicTypes';
 import { CacheFileUtil } from '../common/CacheFileUtil';
 import { Logger } from '../common/Logger';
 
@@ -7,6 +8,7 @@ export interface CachedMediaFile {
   fileName: string;
   sizeBytes: number;
   keepOffline?: boolean;
+  song?: Song;
 }
 
 export interface CacheIndexResult {
@@ -65,6 +67,9 @@ export function loadCacheIndex(directory: string, extension: string, minimumSize
     const entry: CachedMediaFile = { id: record.id, fileName: record.fileName, sizeBytes: actualSize };
     if (record.keepOffline === true) {
       entry.keepOffline = true;
+      if (record.song?.id === record.id && typeof record.song.title === 'string') {
+        entry.song = record.song;
+      }
     }
     entries.push(entry);
     changed = changed || record.sizeBytes !== actualSize;

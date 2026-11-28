@@ -1,7 +1,9 @@
+import { MediaCacheDisk } from './MediaCacheDisk';
 import { AutoCacheMode, CacheLimitGb, ManualSongDownloadTask } from './SongCacheTypes';
 
 const KEY_USED_BYTES: string = 'songCacheUsedBytes';
 const KEY_OFFLINE_BYTES: string = 'songCacheOfflineBytes';
+const KEY_OFFLINE_REVISION: string = 'songCacheOfflineRevision';
 const KEY_LIMIT_GB: string = 'songCacheLimitGb';
 const KEY_AUTO_CACHE_MODE: string = 'songCacheAutoMode';
 
@@ -62,10 +64,14 @@ export class SongCacheStore {
     return value ?? 2;
   }
 
-  static publishUsage(bytes: number, offlineBytes: number): void {
+  static publishUsage(disk: MediaCacheDisk | null, changed: string[] = []): void {
     SongCacheStore.ensureInitialized();
-    AppStorage.setOrCreate<number>(KEY_USED_BYTES, bytes);
-    AppStorage.setOrCreate<number>(KEY_OFFLINE_BYTES, offlineBytes);
+    AppStorage.setOrCreate<number>(KEY_USED_BYTES, disk?.getUsedBytes() ?? 0);
+    AppStorage.setOrCreate<number>(KEY_OFFLINE_BYTES, disk?.getOfflineBytes() ?? 0);
+    AppStorage.setOrCreate<number>(KEY_OFFLINE_REVISION, disk?.getOfflineRevision() ?? 0);
+    for (const id of changed) {
+      SongCacheStore.publishSong(id);
+    }
   }
 
   static publishLimitGb(limitGb: CacheLimitGb): void {

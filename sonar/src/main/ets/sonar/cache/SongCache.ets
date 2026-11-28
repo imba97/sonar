@@ -1,4 +1,5 @@
 import { common } from '@kit.AbilityKit';
+import { Song } from '../api/SubsonicTypes';
 import { CacheFileUtil } from '../common/CacheFileUtil';
 import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { CacheAutoModeUtil } from './CacheAutoModeUtil';
@@ -49,7 +50,7 @@ export class SongCache {
       return;
     }
     SongCache.session = null;
-    SongCacheStore.publishUsage(0, 0);
+    SongCacheStore.publishUsage(null);
     SongCacheStore.publishManualDownloads([]);
     SongCacheStore.refreshObservedSongs();
     SongCache.releaseTask = session.release();
@@ -77,6 +78,10 @@ export class SongCache {
     return SongCache.current()?.getStatus(id) ?? 'none';
   }
 
+  static savedSongs(): Song[] {
+    return SongCache.current()?.savedSongs() ?? [];
+  }
+
   static shouldAutoCacheNow(): boolean {
     return CacheAutoModeUtil.shouldAutoCacheNow(SongCacheSettingsStore.getInstance().getAutoCacheMode(),
       EndpointRouter.getNetworkType());
@@ -94,8 +99,18 @@ export class SongCache {
     SongCache.current()?.cancelAutomatic(id);
   }
 
-  static requestDownload(id: string, title: string): SongDownloadRequest {
-    return SongCache.current()?.requestDownload(id, title) ?? { state: 'unavailable' };
+  static requestDownload(song: Song): SongDownloadRequest {
+    const session: SongCacheSession | null = SongCache.current();
+    if (session === null) {
+      return { state: 'unavailable' };
+    }
+    const snapshot: Song = {
+      id: song.id, title: song.title || '未知曲目', artist: song.artist ?? '', album: song.album ?? '',
+      parent: song.parent ?? '', isDir: false, albumId: song.albumId, coverArt: song.coverArt,
+      duration: song.duration, size: song.size, contentType: song.contentType, suffix: song.suffix,
+      bitRate: song.bitRate, track: song.track, year: song.year, genre: song.genre
+    };
+    return session.requestDownload(snapshot);
   }
 
   static cancelManualDownload(id: string, taskId?: number): boolean {

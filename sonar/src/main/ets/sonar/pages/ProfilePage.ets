@@ -72,6 +72,26 @@ export struct ProfilePage {
         })
       }
 
+      if (this.isLoggedIn) {
+        CardContainer() {
+          Row() {
+            Text('离线歌曲')
+              .fontSize(16)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
+              .layoutWeight(1)
+            Text('›')
+              .fontSize(20)
+              .fontColor(UiTokens.COLOR_TEXT_TERTIARY)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .onClick((): void => {
+            this.appPathStack.pushPathByName('OfflineSongsPage', null);
+          })
+        }
+      }
+
       CardContainer() {
       Row() {
         Column({ space: 4 }) {

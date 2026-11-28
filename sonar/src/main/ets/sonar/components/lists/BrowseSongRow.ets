@@ -59,6 +59,7 @@ export struct BrowseSongRow {
   @Prop @Watch('bindCacheStatus') song: Song = EMPTY_SONG;
   @Prop showArtist: boolean = false;
   @Prop showCover: boolean = false;
+  @Prop showCacheStatus: boolean = true;
   @Prop coverArtId: string = '';
   @Prop showRemoveFromRecent: boolean = false;
   @StorageProp('authPhase') private authPhase: AuthPhase = 'booting';
@@ -216,7 +217,7 @@ export struct BrowseSongRow {
           .fontSize(11)
           .fontColor(UiTokens.COLOR_TEXT_TERTIARY)
           .maxLines(1)
-        if (this.cacheStatus !== 'none') {
+        if (this.showCacheStatus && this.cacheStatus !== 'none') {
           Text(songCacheStatusLabel(this.cacheStatus))
             .fontSize(11)
             .fontColor(UiTokens.COLOR_TEXT_SECONDARY)

@@ -5,6 +5,12 @@ import { CancelToken } from '../network/transport/CancelToken';
 export class ViewRequest {
   readonly token: CancelToken = new CancelToken();
   readonly auth: SavedAuth | null = AuthStore.getInstance().getCredentials();
+
+  requireActive(): void {
+    if (this.token.isCancelled || this.auth !== AuthStore.getInstance().getCredentials()) {
+      throw new Error('Request cancelled');
+    }
+  }
 }
 
 export interface ViewRequestError {

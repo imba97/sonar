@@ -1,16 +1,17 @@
 import { UiTokens } from '../../ui/tokens/UiTokens';
+import { LoadMoreAction } from '../../viewmodel/AlbumPager';
 import { PrimaryButton } from '../buttons/PrimaryButton';
 
 @Component
 export struct ListPaginationFooter {
-  @Prop failed: boolean = false;
-  onRetry: () => void = () => {};
+  @Prop action: LoadMoreAction = 'none';
+  onAction: () => void = () => {};
 
   build() {
     Row() {
-      if (this.failed) {
+      if (this.action !== 'none') {
         Column() {
-          PrimaryButton({ text: '加载失败，点击重试', onPressed: (): void => this.onRetry() })
+          PrimaryButton({ text: this.action === 'retry' ? '加载失败，点击重试' : '继续加载', onPressed: this.onAction })
         }
         .width(180)
       } else {

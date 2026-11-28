@@ -4,10 +4,11 @@ import { SongMetadataCache } from '../cache/SongMetadataCache';
 import { SubsonicApi } from '../network/api/SubsonicApi';
 import { SubsonicResponseParser } from '../network/api/SubsonicResponseParser';
 import { RecentPlayEntry } from '../settings/RecentPlayHistoryStore';
+import { AlbumPage, AlbumPager } from './AlbumPager';
 import { ViewRequest } from './ViewRequestGate';
 
 const RECENT_PAGE_SIZE: number = 60;
-const ALBUM_BATCH_SIZE: number = 12;
+export const MUSIC_ALBUM_PAGE_SIZE: number = 12;
 const ALBUM_DETAIL_CONCURRENCY: number = 4;
 
 export interface MusicListPage {
@@ -18,36 +19,27 @@ export interface MusicListPage {
 }
 
 export class MusicListSource {
-  static async albumPage(kind: MusicListKind, offset: number, request: ViewRequest): Promise<MusicListPage> {
+  static async albumPage(kind: MusicListKind, pager: AlbumPager, currentSongs: Song[],
+    request: ViewRequest): Promise<AlbumPage<Song>> {
     const type: string = kind === 'frequent' ? 'frequent' : 'newest';
-    const seen: Set<string> = new Set<string>();
-    let nextOffset: number = offset;
-    while (true) {
-      MusicListSource.requireCurrent(request);
-      const response = await SubsonicApi.getAlbumList2(type, ALBUM_BATCH_SIZE, nextOffset, request.token);
-      MusicListSource.requireCurrent(request);
-      const albums: Album[] = response.albumList2.album ?? [];
-      const pending: Album[] = albums.filter((album: Album): boolean => {
-        const isNew: boolean = !seen.has(album.id);
-        seen.add(album.id);
-        return isNew;
-      });
-      nextOffset += albums.length;
-      const hasMore: boolean = albums.length >= ALBUM_BATCH_SIZE && pending.length > 0;
-      const songs: Song[] = MusicListSource.merge([], await MusicListSource.loadAlbums(pending, request));
-      if (songs.length > 0 || !hasMore) {
-        if (kind === 'frequent') {
-          songs.sort((left: Song, right: Song): number => (right.playCount ?? 0) - (left.playCount ?? 0));
-        }
-        return { songs: songs, nextOffset: nextOffset, hasMore: hasMore };
-      }
+    const seenSongs: Set<string> = new Set(currentSongs.map((song: Song): string => song.id));
+    const page: AlbumPage<Song> = await pager.next<Song>(request,
+      async (offset: number, size: number): Promise<Album[]> => {
+        const response = await SubsonicApi.getAlbumList2(type, size, offset, request.token);
+        return response.albumList2.album ?? [];
+      },
+      async (albums: Album[]): Promise<Song[]> =>
+        MusicListSource.unseenSongs(await MusicListSource.loadAlbums(albums, request), seenSongs));
+    if (kind === 'frequent') {
+      page.items.sort((left: Song, right: Song): number => (right.playCount ?? 0) - (left.playCount ?? 0));
     }
+    return page;
   }
 
   static async recentPage(entries: readonly RecentPlayEntry[], offset: number, request: ViewRequest): Promise<MusicListPage> {
     let nextOffset: number = offset;
     while (true) {
-      MusicListSource.requireCurrent(request);
+      request.requireActive();
       const page: RecentPlayEntry[] = entries.slice(nextOffset, nextOffset + RECENT_PAGE_SIZE);
       const missingIds: string[] = page.filter((entry: RecentPlayEntry): boolean => entry.song === undefined)
         .map((entry: RecentPlayEntry): string => entry.songId);
@@ -65,7 +57,7 @@ export class MusicListSource {
         }
         return { songs: saved, nextOffset: offset, hasMore: true, retryRequired: true };
       }
-      MusicListSource.requireCurrent(request);
+      request.requireActive();
       const songs: Song[] = MusicListSource.resolveRecentEntries(page, fetched);
       nextOffset += page.length;
       const hasMore: boolean = nextOffset < entries.length;
@@ -97,7 +89,7 @@ export class MusicListSource {
     const worker = async (): Promise<void> => {
       try {
         while (!stopped && next < albums.length) {
-          MusicListSource.requireCurrent(request);
+          request.requireActive();
           const index: number = next++;
           songLists[index] = await MusicListSource.loadAlbumSongs(albums[index], request);
         }
@@ -113,7 +105,7 @@ export class MusicListSource {
     }
     try {
       await Promise.all(workers);
-      MusicListSource.requireCurrent(request);
+      request.requireActive();
     } catch (err) {
       request.token.cancel();
       throw err as Error;
@@ -141,20 +133,17 @@ export class MusicListSource {
   }
 
   static merge(current: Song[], additional: Song[]): Song[] {
-    const merged: Song[] = current.slice();
     const seen: Set<string> = new Set<string>(current.map((song: Song): string => song.id));
-    for (const song of additional) {
-      if (!seen.has(song.id)) {
-        seen.add(song.id);
-        merged.push(song);
-      }
-    }
-    return merged;
+    return current.concat(MusicListSource.unseenSongs(additional, seen));
   }
 
-  private static requireCurrent(request: ViewRequest): void {
-    if (request.token.isCancelled || request.auth !== AuthStore.getInstance().getCredentials()) {
-      throw new Error('Request cancelled');
-    }
+  private static unseenSongs(songs: Song[], seen: Set<string>): Song[] {
+    return songs.filter((song: Song): boolean => {
+      if (!seen.has(song.id)) {
+        seen.add(song.id);
+        return true;
+      }
+      return false;
+    });
   }
 }

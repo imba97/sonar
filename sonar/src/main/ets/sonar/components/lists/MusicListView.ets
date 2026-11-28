@@ -4,6 +4,7 @@ import { PlaybackService } from '../../playback/PlaybackService';
 import { BarToneSampler } from '../../ui/color/BarToneSampler';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 import { ListDataSource } from '../../ui/layout/ListDataSource';
+import { LoadMoreAction } from '../../viewmodel/AlbumPager';
 import { BrowseSongRow } from './BrowseSongRow';
 import { ListPaginationFooter } from './ListPaginationFooter';
 import { buildSongDivider } from './SongListText';
@@ -20,14 +21,14 @@ export struct MusicListView {
   @Prop albumCoverArtId: string = '';
   @Prop showRemoveFromRecent: boolean = false;
   @Prop isLoadingMore: boolean = false;
-  @Prop loadMoreFailed: boolean = false;
+  @Prop loadMoreAction: LoadMoreAction = 'none';
   @Prop bottomOffset: number = 0;
   @BuilderParam header: () => void = emptyListContent;
   @BuilderParam emptyContent: () => void = emptyListContent;
   dataSource: ListDataSource<Song> = new ListDataSource<Song>();
   scroller: Scroller = new Scroller();
   onReachEnd: () => void = () => {};
-  onRetryLoadMore: () => void = () => {};
+  onLoadMoreAction: () => void = () => {};
   onRemoveFromRecent: (song: Song) => void = (_song: Song) => {};
 
   private requestTone(): void {
@@ -92,9 +93,9 @@ export struct MusicListView {
         }
       }
 
-      if (this.isLoadingMore || this.loadMoreFailed) {
+      if (this.isLoadingMore || this.loadMoreAction !== 'none') {
         ListItem() {
-          ListPaginationFooter({ failed: this.loadMoreFailed, onRetry: this.onRetryLoadMore })
+          ListPaginationFooter({ action: this.loadMoreAction, onAction: this.onLoadMoreAction })
         }
       }
     }

@@ -128,8 +128,8 @@ export struct LibraryPage {
 
   @Builder
   private buildPaginationFooter() {
-    ListPaginationFooter({ failed: this.vm.loadMoreFailed,
-      onRetry: (): void => this.requestToneAfter(this.vm.loadMore(true)) })
+    ListPaginationFooter({ action: this.vm.loadMoreAction,
+      onAction: (): void => this.requestToneAfter(this.vm.loadMore(true)) })
   }
 
   @Builder
@@ -166,7 +166,8 @@ export struct LibraryPage {
           ListItem() {
             EmptyState({
               title: this.vm.isSearchMode ? '未找到结果' : '暂无数据',
-              subtitle: this.vm.isSearchMode ? '试试其他关键词' : '还没有专辑'
+              subtitle: this.vm.loadMoreAction === 'continue' ? '可以继续查找后续专辑' :
+                (this.vm.isSearchMode ? '试试其他关键词' : '还没有专辑')
             })
           }
         } else {
@@ -188,7 +189,7 @@ export struct LibraryPage {
         }
       }
 
-      if (this.vm.isLoadingMore || this.vm.loadMoreFailed) {
+      if (this.vm.isLoadingMore || this.vm.loadMoreAction !== 'none') {
         ListItemGroup({ footer: this.buildPaginationFooter })
       }
     }

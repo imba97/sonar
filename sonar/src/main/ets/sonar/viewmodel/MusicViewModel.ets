@@ -4,7 +4,8 @@ import { SubsonicApi } from '../network/api/SubsonicApi';
 import { MusicTabSettingsStore } from '../settings/MusicTabSettingsStore';
 import { RecentPlayEntry, RecentPlayHistoryStore, RecentPlayRemovalResult } from '../settings/RecentPlayHistoryStore';
 import { ListDataSource } from '../ui/layout/ListDataSource';
-import { MusicListPage, MusicListSource } from './MusicListSource';
+import { AlbumPage, AlbumPager, LoadMoreAction } from './AlbumPager';
+import { MUSIC_ALBUM_PAGE_SIZE, MusicListPage, MusicListSource } from './MusicListSource';
 import { omitRemovedPlays, RecentPlayChanges, resolveRecentPlayChanges } from './RecentPlayRows';
 import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
 
@@ -22,11 +23,12 @@ export class MusicViewModel {
   isSearchMode: boolean = false;
   isLoading: boolean = false;
   isLoadingMore: boolean = false;
-  loadMoreFailed: boolean = false;
+  loadMoreAction: LoadMoreAction = 'none';
   hasMore: boolean = false;
   errorMessage: string = '';
   authExpired: boolean = false;
-  private offset: number = 0;
+  private albumPager: AlbumPager = new AlbumPager(MUSIC_ALBUM_PAGE_SIZE);
+  private recentOffset: number = 0;
   private recentPlays: readonly RecentPlayEntry[] = [];
   private pendingRecent: readonly RecentPlayEntry[] | null = null;
   private unsubscribeRecent: (() => void) | null = null;
@@ -45,14 +47,9 @@ export class MusicViewModel {
     this.searchQuery = '';
     this.isSearchMode = false;
     this.isLoading = false;
-    this.isLoadingMore = false;
-    this.loadMoreFailed = false;
-    this.hasMore = false;
+    this.resetPagination();
     this.errorMessage = '';
     this.authExpired = false;
-    this.offset = 0;
-    this.resetRecent();
-    this.confirmedSongCount = 0;
     this.randomSongs = null;
     this.kindRestored = false;
   }
@@ -98,14 +95,9 @@ export class MusicViewModel {
     this.searchQuery = query;
     this.isSearchMode = query.length > 0;
     this.isLoading = true;
-    this.isLoadingMore = false;
-    this.loadMoreFailed = false;
-    this.hasMore = false;
+    this.resetPagination();
     this.errorMessage = '';
     this.authExpired = false;
-    this.offset = 0;
-    this.resetRecent();
-    this.confirmedSongCount = 0;
     let failureResult: ViewRequestError | undefined;
     try {
       if (!this.kindRestored) {
@@ -140,7 +132,7 @@ export class MusicViewModel {
           }
           this.recentPlays = entries;
         }
-        await this.loadPage(request, this.kind, 0);
+        await this.loadPage(request);
       }
     } catch (err) {
       await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
@@ -160,15 +152,15 @@ export class MusicViewModel {
     return failureResult;
   }
 
-  async loadMore(retry: boolean = false): Promise<void> {
-    if (this.isLoading || this.isLoadingMore || !this.hasMore || (this.loadMoreFailed && !retry)) {
+  async loadMore(manual: boolean = false): Promise<void> {
+    if (this.isLoading || this.isLoadingMore || !this.hasMore || (this.loadMoreAction !== 'none' && !manual)) {
       return;
     }
     const request: ViewRequest = this.requests.begin();
     this.isLoadingMore = true;
-    this.loadMoreFailed = false;
+    this.loadMoreAction = 'none';
     try {
-      await this.loadPage(request, this.kind, this.offset);
+      await this.loadPage(request);
     } catch (err) {
       await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
         if (failure.expired) {
@@ -176,7 +168,7 @@ export class MusicViewModel {
           this.errorMessage = failure.message;
           this.hasMore = false;
         } else {
-          this.loadMoreFailed = this.hasMore;
+          this.loadMoreAction = this.hasMore ? 'retry' : 'none';
         }
       });
     } finally {
@@ -187,23 +179,33 @@ export class MusicViewModel {
     }
   }
 
-  private async loadPage(request: ViewRequest, kind: MusicListKind, offset: number): Promise<void> {
+  private async loadPage(request: ViewRequest): Promise<void> {
+    if (this.kind !== 'recent') {
+      const page: AlbumPage<Song> = await MusicListSource.albumPage(this.kind, this.albumPager, this.songs, request);
+      if (this.requests.isCurrent(request)) {
+        if (page.items.length > 0) {
+          this.updateSongs(this.songs.concat(page.items), true);
+        }
+        this.hasMore = page.hasMore;
+        this.loadMoreAction = page.pauseRequired ? 'continue' : 'none';
+      }
+      return;
+    }
+    const offset: number = this.recentOffset;
     const recentPlays: readonly RecentPlayEntry[] = this.recentPlays;
-    let page: MusicListPage = kind === 'recent' ?
-      await MusicListSource.recentPage(recentPlays, offset, request) :
-      await MusicListSource.albumPage(kind, offset, request);
+    let page: MusicListPage = await MusicListSource.recentPage(recentPlays, offset, request);
     if (this.requests.isCurrent(request)) {
-      if (kind === 'recent' && recentPlays !== this.recentPlays) {
+      if (recentPlays !== this.recentPlays) {
         page = omitRemovedPlays(page, recentPlays, this.recentPlays);
       }
       const replacePartial: boolean = this.songs.length > this.confirmedSongCount;
       const previous: Song[] = replacePartial ? this.songs.slice(0, this.confirmedSongCount) : this.songs;
       const songs: Song[] = offset === 0 ? page.songs : MusicListSource.merge(previous, page.songs);
       this.updateSongs(songs, offset > 0 && !replacePartial);
-      this.offset = page.nextOffset;
+      this.recentOffset = page.nextOffset;
       this.hasMore = page.hasMore;
-      this.loadMoreFailed = page.retryRequired === true;
-      if (!this.loadMoreFailed) {
+      this.loadMoreAction = page.retryRequired === true ? 'retry' : 'none';
+      if (this.loadMoreAction === 'none') {
         this.confirmedSongCount = songs.length;
       }
     }
@@ -224,11 +226,17 @@ export class MusicViewModel {
     return store.snapshot();
   }
 
-  private resetRecent(): void {
+  private resetPagination(): void {
+    this.isLoadingMore = false;
+    this.loadMoreAction = 'none';
+    this.hasMore = false;
+    this.albumPager = new AlbumPager(MUSIC_ALBUM_PAGE_SIZE);
     this.unsubscribeRecent?.();
     this.unsubscribeRecent = null;
+    this.recentOffset = 0;
     this.recentPlays = [];
     this.pendingRecent = null;
+    this.confirmedSongCount = 0;
   }
 
   private applyPendingRecent(): void {
@@ -237,7 +245,7 @@ export class MusicViewModel {
     }
     const entries: readonly RecentPlayEntry[] = this.pendingRecent;
     this.pendingRecent = null;
-    const changes: RecentPlayChanges = resolveRecentPlayChanges(this.recentPlays, entries, this.offset);
+    const changes: RecentPlayChanges = resolveRecentPlayChanges(this.recentPlays, entries, this.recentOffset);
     for (let index: number = this.songs.length - 1; index >= 0; index--) {
       if (!changes.retained.has(this.songs[index].id)) {
         this.songRows.removeAt(index);
@@ -249,9 +257,11 @@ export class MusicViewModel {
     this.songs = this.songRows.prepend(changes.added);
     this.confirmedSongCount += changes.added.length;
     this.recentPlays = entries;
-    this.offset = changes.nextOffset;
-    this.hasMore = this.offset < entries.length;
-    this.loadMoreFailed = this.hasMore && this.loadMoreFailed;
+    this.recentOffset = changes.nextOffset;
+    this.hasMore = this.recentOffset < entries.length;
+    if (!this.hasMore) {
+      this.loadMoreAction = 'none';
+    }
   }
 
   private updateSongs(songs: Song[], appendOnly: boolean = false): void {
@@ -269,12 +279,12 @@ export class MusicViewModel {
     const historyIndex: number = this.recentPlays.findIndex((entry: RecentPlayEntry): boolean => entry.songId === songId);
     if (historyIndex >= 0) {
       this.recentPlays = this.recentPlays.filter((entry: RecentPlayEntry): boolean => entry.songId !== songId);
-      if (historyIndex < this.offset) {
-        this.offset--;
+      if (historyIndex < this.recentOffset) {
+        this.recentOffset--;
       }
-      if (this.offset >= this.recentPlays.length) {
+      if (this.recentOffset >= this.recentPlays.length) {
         this.hasMore = false;
-        this.loadMoreFailed = false;
+        this.loadMoreAction = 'none';
       }
     }
     const rowIndex: number = this.songs.findIndex((song: Song): boolean => song.id === songId);

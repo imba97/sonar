@@ -1,6 +1,7 @@
 import { Album } from '../api/SubsonicTypes';
 import { SubsonicApi } from '../network/api/SubsonicApi';
 import { ListDataSource } from '../ui/layout/ListDataSource';
+import { AlbumPage, AlbumPager, LoadMoreAction } from './AlbumPager';
 import { ViewRequest, ViewRequestError, ViewRequestGate } from './ViewRequestGate';
 
 const PAGE_SIZE: number = 60;
@@ -12,12 +13,12 @@ export class LibraryViewModel {
   searchQuery: string = '';
   isLoading: boolean = false;
   isLoadingMore: boolean = false;
-  loadMoreFailed: boolean = false;
+  loadMoreAction: LoadMoreAction = 'none';
   hasMore: boolean = false;
   errorMessage: string = '';
   authExpired: boolean = false;
   private firstPageRequested: boolean = false;
-  private offset: number = 0;
+  private pager: AlbumPager = new AlbumPager(PAGE_SIZE);
   private readonly requests: ViewRequestGate = new ViewRequestGate();
 
   get isSearchMode(): boolean {
@@ -30,12 +31,12 @@ export class LibraryViewModel {
     this.searchQuery = '';
     this.isLoading = false;
     this.isLoadingMore = false;
-    this.loadMoreFailed = false;
+    this.loadMoreAction = 'none';
     this.hasMore = false;
     this.errorMessage = '';
     this.authExpired = false;
     this.firstPageRequested = false;
-    this.offset = 0;
+    this.pager = new AlbumPager(PAGE_SIZE);
   }
 
   async ensureLoaded(): Promise<void> {
@@ -52,14 +53,14 @@ export class LibraryViewModel {
     this.searchQuery = query;
     this.isLoading = true;
     this.isLoadingMore = false;
-    this.loadMoreFailed = false;
+    this.loadMoreAction = 'none';
     this.hasMore = false;
     this.errorMessage = '';
     this.authExpired = false;
-    this.offset = 0;
+    this.pager = new AlbumPager(PAGE_SIZE);
 
     try {
-      await this.loadPage(request, query, 0);
+      await this.loadPage(request, query);
     } catch (err) {
       await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
         this.errorMessage = failure.message || (query.length > 0 ? '搜索专辑失败' : '获取专辑失败');
@@ -72,15 +73,15 @@ export class LibraryViewModel {
     }
   }
 
-  async loadMore(retry: boolean = false): Promise<void> {
-    if (this.isLoading || this.isLoadingMore || !this.hasMore || (this.loadMoreFailed && !retry)) {
+  async loadMore(manual: boolean = false): Promise<void> {
+    if (this.isLoading || this.isLoadingMore || !this.hasMore || (this.loadMoreAction !== 'none' && !manual)) {
       return;
     }
     const request: ViewRequest = this.requests.begin();
     this.isLoadingMore = true;
-    this.loadMoreFailed = false;
+    this.loadMoreAction = 'none';
     try {
-      await this.loadPage(request, this.searchQuery, this.offset);
+      await this.loadPage(request, this.searchQuery);
     } catch (err) {
       await this.requests.handleError(request, err as Error, (failure: ViewRequestError): void => {
         if (failure.expired) {
@@ -88,7 +89,7 @@ export class LibraryViewModel {
           this.errorMessage = failure.message;
           this.hasMore = false;
         } else {
-          this.loadMoreFailed = true;
+          this.loadMoreAction = 'retry';
         }
       });
     } finally {
@@ -98,31 +99,28 @@ export class LibraryViewModel {
     }
   }
 
-  private async loadPage(request: ViewRequest, query: string, offset: number): Promise<void> {
-    let albums: Album[];
+  private async fetchAlbums(request: ViewRequest, query: string, offset: number, size: number): Promise<Album[]> {
     if (query.length > 0) {
       const response = await SubsonicApi.search3(query, {
-        artistCount: 0, albumCount: PAGE_SIZE, albumOffset: offset, songCount: 0, cancelToken: request.token
+        artistCount: 0, albumCount: size, albumOffset: offset, songCount: 0, cancelToken: request.token
       });
-      albums = response.searchResult3?.album ?? [];
-    } else {
-      const response = await SubsonicApi.getAlbumList2('newest', PAGE_SIZE, offset, request.token);
-      albums = response.albumList2.album ?? [];
+      return response.searchResult3?.album ?? [];
     }
-    if (!this.requests.isCurrent(request)) {
-      return;
-    }
+    const response = await SubsonicApi.getAlbumList2('newest', size, offset, request.token);
+    return response.albumList2.album ?? [];
+  }
 
-    const previous: Album[] = offset === 0 ? [] : this.albums;
-    const seen: Set<string> = new Set<string>(previous.map((album: Album): string => album.id));
-    const added: Album[] = albums.filter((album: Album): boolean => {
-      const isNew: boolean = !seen.has(album.id);
-      seen.add(album.id);
-      return isNew;
-    });
-    this.updateAlbums(previous.concat(added), offset > 0);
-    this.offset = offset + albums.length;
-    this.hasMore = albums.length >= PAGE_SIZE && added.length > 0;
+  private async loadPage(request: ViewRequest, query: string): Promise<void> {
+    const page: AlbumPage<Album> = await this.pager.next<Album>(request,
+      (offset: number, size: number): Promise<Album[]> => this.fetchAlbums(request, query, offset, size),
+      (albums: Album[]): Promise<Album[]> => Promise.resolve(albums));
+    if (this.requests.isCurrent(request)) {
+      if (page.items.length > 0) {
+        this.updateAlbums(this.albums.concat(page.items), true);
+      }
+      this.hasMore = page.hasMore;
+      this.loadMoreAction = page.pauseRequired ? 'continue' : 'none';
+    }
   }
 
   private updateAlbums(albums: Album[], appendOnly: boolean = false): void {

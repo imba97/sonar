@@ -131,8 +131,8 @@ export struct MusicPage {
     } else {
       EmptyState({
         icon: '',
-        title: '暂无歌曲',
-        subtitle: '还没有可展示的曲目',
+        title: this.vm.loadMoreAction === 'continue' ? '暂未找到歌曲' : '暂无歌曲',
+        subtitle: this.vm.loadMoreAction === 'continue' ? '可以继续查找后续专辑' : '还没有可展示的曲目',
         contentPaddingTop: 56
       })
     }
@@ -150,12 +150,12 @@ export struct MusicPage {
       emptyContent: this.buildListStatus,
       showRemoveFromRecent: this.vm.kind === 'recent',
       isLoadingMore: this.vm.isLoadingMore,
-      loadMoreFailed: this.vm.loadMoreFailed,
+      loadMoreAction: this.vm.loadMoreAction,
       bottomOffset: ImmersivePageOffsets.tabContentEnd(this.bottomInset, this.rootTabActive),
       onReachEnd: () => {
         void this.vm.loadMore();
       },
-      onRetryLoadMore: (): void => { void this.vm.loadMore(true); },
+      onLoadMoreAction: (): void => { void this.vm.loadMore(true); },
       onRemoveFromRecent: (song: Song) => {
         void this.removeFromRecent(song);
       }

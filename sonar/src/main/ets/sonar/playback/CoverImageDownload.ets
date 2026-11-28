@@ -1,3 +1,4 @@
+import { util } from '@kit.ArkTS';
 import { image } from '@kit.ImageKit';
 import { EndpointType, SavedAuth } from '../auth/AuthStore';
 import { AuthContext } from '../network/auth/AuthContext';
@@ -15,12 +16,17 @@ export function downloadCoverImage(id: string, auth: SavedAuth, token: CancelTok
   });
 }
 
-export async function hasCoverImageSize(content: ArrayBuffer): Promise<boolean> {
+export async function readCoverMimeType(content: ArrayBuffer): Promise<string | null> {
   const source: image.ImageSource = image.createImageSource(content);
   try {
     const info: image.ImageInfo = await source.getImageInfo();
-    return info.size.width > 0 && info.size.height > 0;
+    return info.size.width > 0 && info.size.height > 0 ? info.mimeType : null;
   } finally {
     await source.release();
   }
+}
+
+export async function encodeCoverSource(content: ArrayBuffer, mimeType: string): Promise<string> {
+  const encoded: string = await new util.Base64Helper().encodeToString(new Uint8Array(content));
+  return `data:${mimeType};base64,${encoded}`;
 }

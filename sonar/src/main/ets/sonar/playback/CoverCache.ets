@@ -5,7 +5,6 @@ import { MediaResourceService } from '../network/media/MediaResourceService';
 import { CoverCacheSettingsStore } from '../cache/CoverCacheSettingsStore';
 import { CoverCacheStore } from '../cache/CoverCacheStore';
 import { MediaCacheScope } from '../cache/MediaCacheScope';
-import { CacheFileUri } from '../common/CacheFileUri';
 import { CoverCacheSession } from './CoverCacheSession';
 
 export class CoverCache {
@@ -61,28 +60,21 @@ export class CoverCache {
     return session !== null && session.isReady() ? session : null;
   }
 
-  static resolveDisplayUrl(id: string, displaySize: number): string | undefined {
-    if (id.length === 0) {
+  static resolveVisibleSource(id: string, displaySize: number): string | undefined {
+    if (id.length === 0 || AuthContext.getCredentials() === null) {
       return undefined;
     }
-    return CoverCache.resolveCachedUrl(id) ?? CoverCache.resolveRemoteUrl(id, displaySize);
+    const session: CoverCacheSession | null = CoverCache.current();
+    const source: string | undefined = session?.resolveDisplay(id);
+    return source !== undefined || session?.enqueue(id) ? source : MediaResourceService.buildCoverDisplayUrl(id, displaySize);
   }
 
-  static resolveCachedUrl(id: string): string | undefined {
-    const path: string | null = CoverCache.current()?.resolve(id) ?? null;
-    return path === null ? undefined : CacheFileUri.fromAbsolutePath(path);
-  }
-
-  static resolveRemoteUrl(id: string, displaySize: number): string | undefined {
-    return AuthContext.getCredentials() === null ? undefined : MediaResourceService.buildCoverDisplayUrl(id, displaySize);
-  }
-
-  static maybeEnqueue(id: string): boolean {
-    return id.length > 0 && (CoverCache.current()?.enqueue(id) ?? false);
-  }
-
-  static discardUnobservedCover(id: string): void {
-    CoverCache.session?.discardUnobserved(id);
+  static observeDisplay(id: string, listener: () => void): () => void {
+    const detach: () => void = CoverCacheStore.subscribeCover(id, listener);
+    return (): void => {
+      detach();
+      CoverCache.session?.discardUnobserved(id);
+    };
   }
 
   static pin(id: string): void {

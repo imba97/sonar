@@ -1,5 +1,5 @@
 import { AuthStore, SavedAuth } from '../../auth/AuthStore';
-import { CoverDisplayResolver } from '../../cache/CoverDisplayResolver';
+import { CoverCache } from '../../playback/CoverCache';
 import { UiTokens } from '../../ui/tokens/UiTokens';
 
 const IMAGE_DECODED: number = 1;
@@ -22,8 +22,7 @@ export struct CachedCoverImage {
   }
 
   aboutToDisappear(): void {
-    this.visible = false;
-    this.stopObserving();
+    this.hideCover();
   }
 
   private bindCover(): void {
@@ -43,13 +42,17 @@ export struct CachedCoverImage {
       return;
     }
     if (this.unsubscribe === null) {
-      this.unsubscribe = CoverDisplayResolver.observe(this.coverArtId, (): void => {
+      this.unsubscribe = CoverCache.observeDisplay(this.coverArtId, (): void => {
         if (this.visible && this.hasCurrentOwner()) {
-          this.source = CoverDisplayResolver.resolve(this.coverArtId, this.displaySize) ?? '';
+          this.refreshSource();
         }
       });
     }
-    this.source = CoverDisplayResolver.resolveWhenVisible(this.coverArtId, this.displaySize) ?? '';
+    this.refreshSource();
+  }
+
+  private refreshSource(): void {
+    this.source = CoverCache.resolveVisibleSource(this.coverArtId, this.displaySize) ?? '';
   }
 
   private hasCurrentOwner(): boolean {
@@ -59,6 +62,14 @@ export struct CachedCoverImage {
   private stopObserving(): void {
     this.unsubscribe?.();
     this.unsubscribe = null;
+  }
+
+  private hideCover(): void {
+    this.visible = false;
+    if (this.source.startsWith('data:')) {
+      this.source = '';
+    }
+    this.stopObserving();
   }
 
   build() {
@@ -82,11 +93,11 @@ export struct CachedCoverImage {
     .backgroundColor(UiTokens.COLOR_PLACEHOLDER_BG)
     .onVisibleAreaApproximateChange({ ratios: [0.0], expectedUpdateInterval: 100 },
       (_expanding: boolean, ratio: number): void => {
-        this.visible = ratio > 0;
-        if (this.visible) {
+        if (ratio > 0) {
+          this.visible = true;
           this.loadVisibleCover();
         } else {
-          this.stopObserving();
+          this.hideCover();
         }
       })
   }

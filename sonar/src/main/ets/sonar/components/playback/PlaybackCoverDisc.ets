@@ -21,8 +21,6 @@ export struct PlaybackCoverDisc {
 
   @State private coverRotateDeg: number = 0;
   @State private coverPixelMap: image.PixelMap | null = null;
-  @State private boundCoverArtId: string = '';
-  private lastCoverRevision: number = -1;
   private lastTrackId: string = '';
   private artworkMounted: boolean = false;
   private restingAngle: number = 0;
@@ -31,9 +29,8 @@ export struct PlaybackCoverDisc {
   aboutToAppear(): void {
     this.restingAngle = this.trackId === persistedTrackId ? persistedCoverRotateDeg : 0;
     this.coverRotateDeg = this.restingAngle;
-    this.lastCoverRevision = this.coverRevision;
     this.lastTrackId = this.trackId;
-    this.syncCoverPixelMap(true);
+    this.syncCoverPixelMap();
   }
 
   aboutToDisappear(): void {
@@ -44,18 +41,12 @@ export struct PlaybackCoverDisc {
   }
 
   private onCoverInputsChange(): void {
-    const revisionChanged: boolean = this.coverRevision !== this.lastCoverRevision;
-    if (revisionChanged) {
-      this.lastCoverRevision = this.coverRevision;
-    }
     const trackIdChanged: boolean = this.trackId !== this.lastTrackId;
     if (trackIdChanged) {
       this.lastTrackId = this.trackId;
       this.setRestingAngle(0);
     }
-    const artId: string = this.showCover ? this.coverArtId : '';
-    const artIdChanged: boolean = artId !== this.boundCoverArtId;
-    this.syncCoverPixelMap(revisionChanged || artIdChanged);
+    this.syncCoverPixelMap();
     this.syncSpinMotion();
   }
 
@@ -96,24 +87,8 @@ export struct PlaybackCoverDisc {
     }
   }
 
-  private syncCoverPixelMap(force: boolean): void {
-    const artId: string = this.showCover ? this.coverArtId : '';
-    const nextMap: image.PixelMap | null = CoverCache.getDisplaySource(artId).pixelMap;
-    if (!force && artId === this.boundCoverArtId && nextMap === this.coverPixelMap) {
-      return;
-    }
-    this.boundCoverArtId = artId;
-    this.coverPixelMap = nextMap;
-    if (nextMap === null && artId.length > 0) {
-      void CoverCache.load(artId).then((loaded: image.PixelMap | null) => {
-        const currentArtId: string = this.showCover ? this.coverArtId : '';
-        if (currentArtId !== artId || loaded === null) {
-          return;
-        }
-        this.boundCoverArtId = artId;
-        this.coverPixelMap = loaded;
-      });
-    }
+  private syncCoverPixelMap(): void {
+    this.coverPixelMap = this.showCover ? CoverCache.getPixelMap(this.coverArtId) : null;
   }
 
   private idleIconSize(): number {

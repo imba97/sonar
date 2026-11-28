@@ -1,4 +1,5 @@
 import { http } from '@kit.NetworkKit';
+import { rcp } from '@kit.RemoteCommunicationKit';
 import { AuthStore, EndpointType } from '../../auth/AuthStore';
 import { SubsonicApiError } from '../../api/SubsonicTypes';
 import { Logger } from '../../common/Logger';
@@ -126,14 +127,37 @@ export class HttpTransport {
 
   private static async requestOnceBuffer(url: string, profile: HttpProfile,
     cancelToken?: CancelToken): Promise<ArrayBuffer> {
+    HttpTransport.throwIfCancelled(cancelToken);
     const config = getHttpProfileConfig(profile);
-    const response: http.HttpResponse = await HttpTransport.requestOnce(url, {
-      method: http.RequestMethod.GET,
-      expectDataType: http.HttpDataType.ARRAY_BUFFER,
-      connectTimeout: config.connectTimeoutMs,
-      readTimeout: config.readTimeoutMs
-    }, cancelToken);
-    return response.result as ArrayBuffer;
+    const request = new rcp.Request(url, 'GET');
+    const session = rcp.createSession({
+      requestConfiguration: {
+        transfer: { timeout: { connectMs: config.connectTimeoutMs, transferMs: 0, inactivityMs: config.readTimeoutMs } }
+      }
+    });
+    const cancel = (): void => {
+      try {
+        session.cancel(request);
+      } catch (err) {
+        Logger.warn('HttpTransport', `buffer cancel failed: ${(err as Error).message}`);
+      }
+    };
+    cancelToken?.onCancel(cancel);
+    try {
+      const response: rcp.Response = await session.fetch(request);
+      HttpTransport.throwIfCancelled(cancelToken);
+      if (response.statusCode !== http.ResponseCode.OK) {
+        throw new SubsonicApiError(response.statusCode, `HTTP ${response.statusCode}`);
+      }
+      return response.body ?? new ArrayBuffer(0);
+    } finally {
+      cancelToken?.offCancel(cancel);
+      try {
+        session.close();
+      } catch (err) {
+        Logger.warn('HttpTransport', `buffer close failed: ${(err as Error).message}`);
+      }
+    }
   }
 
   private static async requestOnce(url: string, options: http.HttpRequestOptions,

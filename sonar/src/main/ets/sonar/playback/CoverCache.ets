@@ -8,16 +8,6 @@ import { MediaCacheScope } from '../cache/MediaCacheScope';
 import { CacheFileUri } from '../common/CacheFileUri';
 import { CoverCacheSession } from './CoverCacheSession';
 
-export class CoverDisplaySource {
-  readonly pixelMap: image.PixelMap | null;
-  readonly revision: number;
-
-  constructor(pixelMap: image.PixelMap | null, revision: number) {
-    this.pixelMap = pixelMap;
-    this.revision = revision;
-  }
-}
-
 export class CoverCache {
   private static context: common.UIAbilityContext | null = null;
   private static session: CoverCacheSession | null = null;
@@ -56,7 +46,6 @@ export class CoverCache {
       return;
     }
     CoverCache.session = null;
-    CoverCacheSession.revision++;
     CoverCacheStore.publishUsedBytes(0);
     CoverCacheStore.bumpRevision();
     CoverCache.releaseTask = session.release();
@@ -100,16 +89,8 @@ export class CoverCache {
     CoverCache.current()?.pin(id);
   }
 
-  static unpin(): void {
-    CoverCache.current()?.pin('');
-  }
-
-  static getRevision(): number {
-    return CoverCacheSession.revision;
-  }
-
-  static getDisplaySource(id: string): CoverDisplaySource {
-    return new CoverDisplaySource(CoverCache.current()?.getPixel(id) ?? null, CoverCache.getRevision());
+  static getPixelMap(id: string): image.PixelMap | null {
+    return CoverCache.current()?.getPixel(id) ?? null;
   }
 
   static async load(id: string): Promise<image.PixelMap | null> {

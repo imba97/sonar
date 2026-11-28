@@ -1,14 +1,10 @@
 import { image } from '@kit.ImageKit';
 import { Logger } from '../common/Logger';
-
-export enum CoverDecodePriority {
-  PINNED = 0,
-  PLAYBACK = 1
-}
+import { CancelToken } from '../network/transport/CancelToken';
 
 interface DecodeJob {
   input: string | ArrayBuffer;
-  priority: CoverDecodePriority;
+  token: CancelToken;
   resolve: (pixelMap: image.PixelMap | null) => void;
 }
 
@@ -19,10 +15,9 @@ export class CoverDecodeScheduler {
   private static readonly jobs: DecodeJob[] = [];
   private static running: number = 0;
 
-  static schedule(input: string | ArrayBuffer, priority: CoverDecodePriority): Promise<image.PixelMap | null> {
+  static schedule(input: string | ArrayBuffer, token: CancelToken): Promise<image.PixelMap | null> {
     const promise: Promise<image.PixelMap | null> = new Promise((resolve) => {
-      CoverDecodeScheduler.jobs.push({ input, priority, resolve });
-      CoverDecodeScheduler.jobs.sort((left: DecodeJob, right: DecodeJob) => left.priority - right.priority);
+      CoverDecodeScheduler.jobs.push({ input, token, resolve });
     });
     void CoverDecodeScheduler.pump();
     return promise;
@@ -33,6 +28,10 @@ export class CoverDecodeScheduler {
       const job: DecodeJob | undefined = CoverDecodeScheduler.jobs.shift();
       if (job === undefined) {
         return;
+      }
+      if (job.token.isCancelled) {
+        job.resolve(null);
+        continue;
       }
       CoverDecodeScheduler.running++;
       const pixel: image.PixelMap | null = await CoverDecodeScheduler.decode(job.input);

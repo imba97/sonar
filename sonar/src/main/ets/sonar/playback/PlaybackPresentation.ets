@@ -14,6 +14,7 @@ export class PlaybackPresentation {
   private readonly player: PipelineOrchestrator;
   private preview: NowPlayingTrack | null = null;
   private coverId: string = '';
+  private artworkTrackId: string = '';
   private artworkRequest: number = 0;
   private coverRevision: number = 0;
   private coverLoading: boolean = false;
@@ -57,7 +58,7 @@ export class PlaybackPresentation {
   publish(): void {
     const track: NowPlayingTrack | null = this.preview ?? this.resolveTrack();
     const position: number = this.preview !== null || track === null ? 0 : this.displayPositionMs();
-    this.updateArtwork(track?.coverArtId ?? '');
+    this.updateArtwork(track);
     const phase: PlaybackPhase = this.preview !== null ? 'loading' : this.phase;
     let display: PlaybackDisplayState = this.snapshot.display;
     const sameTrack: boolean = display.track === track || display.track?.matches(track) === true;
@@ -96,21 +97,21 @@ export class PlaybackPresentation {
     return track;
   }
 
-  private updateArtwork(coverId: string): void {
-    if (coverId === this.coverId) {
+  private updateArtwork(track: NowPlayingTrack | null): void {
+    const coverId: string = track?.coverArtId ?? '';
+    const trackId: string = track?.id ?? '';
+    const trackChanged: boolean = trackId !== this.artworkTrackId;
+    this.artworkTrackId = trackId;
+    if (coverId === this.coverId &&
+      (!trackChanged || coverId.length === 0 || this.coverLoading || CoverCache.getPixelMap(coverId) !== null)) {
       return;
     }
     this.coverId = coverId;
     const request: number = ++this.artworkRequest;
     this.coverRevision++;
-    this.coverLoading = false;
-    if (coverId.length === 0) {
-      CoverCache.unpin();
-      return;
-    }
     CoverCache.pin(coverId);
-    if (CoverCache.getDisplaySource(coverId).pixelMap === null) {
-      this.coverLoading = true;
+    this.coverLoading = coverId.length > 0 && CoverCache.getPixelMap(coverId) === null;
+    if (this.coverLoading) {
       void this.loadArtwork(coverId, request);
     }
   }

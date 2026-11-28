@@ -221,6 +221,6 @@ export class MediaCenter {
   }
 
   private static cachedCover(track: NowPlayingTrack | null): image.PixelMap | null {
-    return track !== null && track.coverArtId.length > 0 ? CoverCache.getDisplaySource(track.coverArtId).pixelMap : null;
+    return track !== null && track.coverArtId.length > 0 ? CoverCache.getPixelMap(track.coverArtId) : null;
   }
 }

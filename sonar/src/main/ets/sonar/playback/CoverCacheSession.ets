@@ -9,27 +9,21 @@ import { CacheFileUtil } from '../common/CacheFileUtil';
 import { Logger } from '../common/Logger';
 import { EndpointRouter } from '../network/routing/EndpointRouter';
 import { CancelToken } from '../network/transport/CancelToken';
-import { CoverDecodePriority, CoverDecodeScheduler } from './CoverDecodeScheduler';
+import { CoverDecodeScheduler } from './CoverDecodeScheduler';
 import { downloadCoverImage, hasCoverImageSize } from './CoverImageDownload';
+import { CoverRequests } from './CoverRequests';
 
 const MAX_MEMORY_ENTRIES: number = 32;
 const COVER_DOWNLOAD_CONCURRENCY: number = 3;
 
-interface CoverFetch {
-  token: CancelToken;
-  completion: Promise<ArrayBuffer | null>;
-}
-
 export class CoverCacheSession {
-  static revision: number = 0;
   readonly scope: MediaCacheScope;
   private readonly disk: MediaCacheDisk;
   private readonly loading: Promise<void>;
   private readonly queue: CacheDownloadQueue = new CacheDownloadQueue(COVER_DOWNLOAD_CONCURRENCY);
   private readonly pixels: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
-  private readonly downloads: Map<string, CoverFetch> = new Map();
-  private readonly pixelLoads: Map<string, Promise<image.PixelMap | null>> =
-    new Map<string, Promise<image.PixelMap | null>>();
+  private readonly downloads: CoverRequests<ArrayBuffer> = new CoverRequests<ArrayBuffer>();
+  private readonly pixelLoads: CoverRequests<image.PixelMap> = new CoverRequests<image.PixelMap>();
   private pinnedId: string = '';
   private ready: boolean = false;
   private closed: boolean = false;
@@ -63,9 +57,8 @@ export class CoverCacheSession {
     if (!this.allowsDiskCache() || this.disk.resolve(id, false) !== null) {
       return false;
     }
-    const active: CoverFetch | undefined = this.downloads.get(id);
-    if ((active === undefined || active.token.isCancelled) && this.queue.enqueue(id)) {
-      void this.queue.process(async (next: string): Promise<void> => { await this.fetchImage(next, true); });
+    if (!this.downloads.hasActive(id) && this.queue.enqueue(id)) {
+      void this.queue.process(async (next: string): Promise<void> => { await this.fetchImage(next); });
     }
     return true;
   }
@@ -73,16 +66,21 @@ export class CoverCacheSession {
   discardUnobserved(id: string): void {
     if (!CoverCacheStore.hasCoverObservers(id)) {
       this.queue.remove(id);
-      if (!this.pixelLoads.has(id)) {
-        this.downloads.get(id)?.token.cancel();
+      if (id !== this.pinnedId) {
+        this.downloads.cancel(id);
       }
     }
   }
 
   pin(id: string): void {
+    const previousId: string = this.pinnedId;
     this.pinnedId = id;
     this.disk.touch(id);
     this.getPixel(id);
+    if (previousId.length > 0 && previousId !== id) {
+      this.pixelLoads.cancel(previousId);
+      this.discardUnobserved(previousId);
+    }
   }
 
   getPixel(id: string): image.PixelMap | null {
@@ -96,26 +94,8 @@ export class CoverCacheSession {
   }
 
   async load(id: string): Promise<image.PixelMap | null> {
-    const pixel: image.PixelMap | null = this.getPixel(id);
-    if (pixel !== null) {
-      return pixel;
-    }
-    const current: Promise<image.PixelMap | null> | undefined = this.pixelLoads.get(id);
-    if (current !== undefined) {
-      return current;
-    }
-    const task: Promise<image.PixelMap | null> = this.loadPixel(id).catch((err: Error): image.PixelMap | null => {
-      if (this.isReady()) {
-        Logger.warn('CoverCache', `load failed ${id}: ${err.message}`);
-      }
-      return null;
-    });
-    this.pixelLoads.set(id, task);
-    try {
-      return await task;
-    } finally {
-      this.pixelLoads.delete(id);
-    }
+    return this.getPixel(id) ?? await this.pixelLoads.run(id, (): boolean => this.isReady() && id === this.pinnedId,
+      (token: CancelToken): Promise<image.PixelMap | null> => this.loadPixel(id, token));
   }
 
   async evictIfNeeded(): Promise<void> {
@@ -128,12 +108,7 @@ export class CoverCacheSession {
 
   async release(): Promise<void> {
     this.closed = true;
-    for (const request of this.downloads.values()) {
-      request.token.cancel();
-    }
-    await this.queue.clear();
-    await Promise.allSettled(Array.from(this.downloads.values(), (request: CoverFetch) => request.completion));
-    await Promise.allSettled(Array.from(this.pixelLoads.values()));
+    await Promise.all([this.pixelLoads.clear(), this.downloads.clear(), this.queue.clear()]);
     await this.loading;
     await this.disk.close();
     const pixels: image.PixelMap[] = Array.from(this.pixels.values());
@@ -143,26 +118,15 @@ export class CoverCacheSession {
     }
   }
 
-  private async loadPixel(id: string): Promise<image.PixelMap | null> {
-    const input: string | ArrayBuffer | null = this.resolve(id) ?? await this.fetchImage(id) ?? this.resolve(id);
-    if (input === null || !this.isReady()) {
-      return null;
-    }
-    const priority: CoverDecodePriority = id === this.pinnedId ? CoverDecodePriority.PINNED :
-      CoverDecodePriority.PLAYBACK;
-    const pixel: image.PixelMap | null = await CoverDecodeScheduler.schedule(input, priority);
-    if (!this.isReady()) {
+  private async loadPixel(id: string, token: CancelToken): Promise<image.PixelMap | null> {
+    const pixel: image.PixelMap | null = await this.decodePixel(id, token);
+    if (!this.canLoadPixel(token)) {
       if (pixel !== null) {
         await CoverCacheSession.releasePixel(pixel);
       }
       return null;
     }
     if (pixel === null) {
-      if (this.disk.hasEntry(id)) {
-        this.disk.remove(id);
-        await this.disk.flush();
-        this.publishUsage([id]);
-      }
       return null;
     }
     this.pixels.set(id, pixel);
@@ -174,41 +138,60 @@ export class CoverCacheSession {
         }
       }
     }
-    CoverCacheSession.revision++;
     return pixel;
   }
 
-  private async fetchImage(id: string, displayOnly: boolean = false): Promise<ArrayBuffer | null> {
-    let existing: CoverFetch | undefined = this.downloads.get(id);
-    while (existing?.token.isCancelled) {
-      await existing.completion;
-      existing = this.downloads.get(id);
-    }
-    if (existing !== undefined) {
-      return await existing.completion;
-    }
-    if (!this.isReady() || (displayOnly && !CoverCacheStore.hasCoverObservers(id)) ||
-      this.disk.resolve(id, false) !== null) {
-      return null;
-    }
-    if (displayOnly && !this.allowsDiskCache()) {
-      CoverCacheStore.publishCover(id);
-      return null;
-    }
-    const token: CancelToken = new CancelToken();
-    const completion: Promise<ArrayBuffer | null> = this.download(id, token).catch((err: Error): null => {
-      if (!token.isCancelled && this.isReady()) {
-        Logger.warn('CoverCache', `download failed ${id}: ${err.message}`);
+  private async decodePixel(id: string, token: CancelToken): Promise<image.PixelMap | null> {
+    const path: string | null = this.resolve(id);
+    if (path !== null) {
+      const local: image.PixelMap | null = await CoverDecodeScheduler.schedule(path, token);
+      if (local !== null || !this.canLoadPixel(token)) {
+        return local;
       }
+      await this.removeCorrupt(id);
+    }
+    const input: string | ArrayBuffer | null = await this.fetchImage(id, token) ?? this.resolve(id);
+    if (input === null || !this.canLoadPixel(token)) {
       return null;
-    }).finally((): void => {
-      this.downloads.delete(id);
-      if (!token.isCancelled && this.isReady()) {
-        CoverCacheStore.publishCover(id);
-      }
-    });
-    this.downloads.set(id, { token, completion });
-    return await completion;
+    }
+    const pixel: image.PixelMap | null = await CoverDecodeScheduler.schedule(input, token);
+    if (pixel === null && this.canLoadPixel(token)) {
+      await this.removeCorrupt(id);
+    }
+    return pixel;
+  }
+
+  private canLoadPixel(token: CancelToken): boolean {
+    return !token.isCancelled && this.isReady();
+  }
+
+  private async removeCorrupt(id: string): Promise<void> {
+    if (this.disk.hasEntry(id)) {
+      this.disk.remove(id);
+      await this.disk.flush();
+      this.publishUsage([id]);
+    }
+  }
+
+  private fetchImage(id: string, pixelToken?: CancelToken): Promise<ArrayBuffer | null> {
+    return this.downloads.run(id, (): boolean => this.isReady() && pixelToken?.isCancelled !== true &&
+      (pixelToken !== undefined || CoverCacheStore.hasCoverObservers(id)) && this.disk.resolve(id, false) === null,
+      async (token: CancelToken): Promise<ArrayBuffer | null> => {
+        try {
+          if (this.pixelLoads.hasActive(id) || this.allowsDiskCache()) {
+            return await this.download(id, token);
+          }
+        } catch (err) {
+          if (!token.isCancelled && this.isReady()) {
+            Logger.warn('CoverCache', `download failed ${id}: ${(err as Error).message}`);
+          }
+        } finally {
+          if (!token.isCancelled && this.isReady()) {
+            CoverCacheStore.publishCover(id);
+          }
+        }
+        return null;
+      });
   }
 
   private async download(id: string, token: CancelToken): Promise<ArrayBuffer | null> {

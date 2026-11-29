@@ -31,7 +31,7 @@ export struct ServerAddressFields {
           .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
           .layoutWeight(1)
         AppButton({
-          text: '+',
+          text: '添加地址',
           variant: 'text',
           compact: true,
           accessibilityLabel: '添加服务器地址',

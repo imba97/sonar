@@ -151,13 +151,14 @@ export struct ExportConfigPage {
   @LocalBuilder
   buildExportForm() {
     Column({ space: 10 }) {
-      Text('用配置密码加密登录信息，可在登录页的「导入」恢复。')
+      Text('用配置密码加密登录信息，可在登录页的「导入配置」恢复。')
         .fontSize(13)
         .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
 
       if (!this.hasSavedPassword) {
         AppTextInput({
           text: this.serverPassword,
+          label: '服务器密码',
           placeholder: '输入服务器密码',
           isPassword: true,
           onValueChange: (value: string): void => {
@@ -169,6 +170,7 @@ export struct ExportConfigPage {
 
       AppTextInput({
         text: this.exportPassword,
+        label: '配置密码',
         placeholder: '设置配置密码',
         isPassword: true,
         onValueChange: (value: string): void => this.updatePassword(value)

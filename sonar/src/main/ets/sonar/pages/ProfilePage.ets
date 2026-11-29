@@ -55,15 +55,15 @@ export struct ProfilePage {
   @LocalBuilder
   buildProfileBody() {
     Column({ space: UiTokens.SECTION_GAP }) {
-      OuterScreenPreviewEntry()
       this.buildOption('服务器', '连接与登录设置', 'ServerPage')
       if (this.isLoggedIn) {
-        this.buildOption('离线歌曲', '', 'OfflineSongsPage')
+        this.buildOption('离线歌曲', '已下载和保留的歌曲', 'OfflineSongsPage')
       }
       this.buildOption('缓存设置', this.isLoggedIn ?
         `音乐 ${SongCacheStore.formatBytes(this.songCacheUsedBytes)} · 封面 ${CoverCacheStore.formatBytes(this.coverCacheUsedBytes)}` :
         '管理自动缓存和容量上限', 'CacheSettingsPage')
       this.buildOption('导出配置', '导出服务器登录信息', 'ExportConfigPage')
+      OuterScreenPreviewEntry()
     }
     .width('100%')
   }

@@ -1,4 +1,5 @@
 import { UiTokens } from '../../ui/tokens/UiTokens';
+import { AppButton } from '../buttons/AppButton';
 
 @Component
 export struct EmptyState {
@@ -6,6 +7,8 @@ export struct EmptyState {
   @Prop title: string = '暂无数据';
   @Prop subtitle: string = '';
   @Prop contentPaddingTop: number = 0;
+  @Prop actionText: string = '';
+  onAction: () => void = () => {};
 
   build() {
     Column() {
@@ -23,7 +26,16 @@ export struct EmptyState {
         Text(this.subtitle)
           .fontSize(13)
           .fontColor(UiTokens.COLOR_TEXT_TERTIARY)
+          .textAlign(TextAlign.Center)
           .margin({ top: 8 })
+      }
+      if (this.actionText.length > 0) {
+        AppButton({
+          text: this.actionText,
+          variant: 'secondary',
+          onPressed: this.onAction
+        })
+          .margin({ top: UiTokens.SECTION_GAP })
       }
     }
     .width('100%')

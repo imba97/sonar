@@ -12,7 +12,7 @@ import { NavigationPlatform } from '../navigation/NavigationPlatform';
 import { UiTokens } from '../ui/tokens/UiTokens';
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import { HdsPageTitleBar } from '../ui/material/HdsPageTitleBar';
-import { TabScrollerBridge } from '../ui/layout/TabScrollerBridge';
+import { INLINE_SEARCH_TAB_KEY, NO_INLINE_SEARCH_TAB, TabScrollerBridge } from '../ui/layout/TabScrollerBridge';
 import { MusicTabSettingsStore } from '../settings/MusicTabSettingsStore';
 import { RecentPlayHistoryStore } from '../settings/RecentPlayHistoryStore';
 
@@ -29,7 +29,8 @@ struct Index {
   @StorageLink('outerScreenPreview') @Watch('onScreenProfileChange') outerScreenPreview: boolean = false;
   @StorageLink('currentColorMode') currentColorMode: number = 0;
   @StorageLink('authPhase') authPhase: string = 'booting';
-  @StorageLink('rootTabIndex') rootTabIndex: number = 0;
+  @StorageLink('rootTabIndex') @Watch('onRootTabChange') rootTabIndex: number = 0;
+  @StorageLink(INLINE_SEARCH_TAB_KEY) private searchTab: number = NO_INLINE_SEARCH_TAB;
   @State private lastBackPressTime: number = 0;
 
   async aboutToAppear(): Promise<void> {
@@ -37,6 +38,7 @@ struct Index {
     ImmersiveMaterialHelper.probeAndCache();
     const context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
     AppStorage.setOrCreate<number>('rootTabIndex', 0);
+    this.searchTab = NO_INLINE_SEARCH_TAB;
     this.tabScrollerBridge.setActiveTab(0);
     ScreenProfileStore.refreshProfile();
     await Promise.all([
@@ -65,9 +67,16 @@ struct Index {
     hilog.info(DOMAIN, TAG, 'uiMode preview=%{public}s profile=%{public}s',
       this.outerScreenPreview ? 'true' : 'false', this.screenProfile);
     if (this.isOuterUiActive()) {
+      this.searchTab = NO_INLINE_SEARCH_TAB;
       return;
     }
     this.maybeRedirectToLogin();
+  }
+
+  private onRootTabChange(): void {
+    if (this.searchTab !== this.rootTabIndex) {
+      this.searchTab = NO_INLINE_SEARCH_TAB;
+    }
   }
 
   onBackPress(): boolean {
@@ -78,6 +87,10 @@ struct Index {
     if (!this.isOuterUiActive() && this.appPathStack.size() > 0) {
       hilog.info(DOMAIN, TAG, 'onBackPress: pop destination, stack size=%{public}d', this.appPathStack.size());
       this.appPathStack.pop();
+      return true;
+    }
+    if (this.searchTab !== NO_INLINE_SEARCH_TAB) {
+      this.searchTab = NO_INLINE_SEARCH_TAB;
       return true;
     }
     const now: number = Date.now();
@@ -136,7 +149,7 @@ struct Index {
     )
     .titleMode(HdsNavigationTitleMode.MINI)
     .hideBackButton(true)
-    .bindToScrollable([this.tabScrollerBridge.scrollerForTab(this.rootTabIndex)])
+    .bindToScrollable([this.tabScrollerBridge.visibleScrollerForTab(this.rootTabIndex, this.searchTab)])
     .mode(NavigationMode.Stack)
     .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])

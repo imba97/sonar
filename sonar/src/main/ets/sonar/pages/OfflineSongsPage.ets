@@ -10,6 +10,8 @@ import { UiTokens } from '../ui/tokens/UiTokens';
 
 @Component
 export struct OfflineSongsPage {
+  @Consume('appPathStack') private appPathStack: NavPathStack;
+  @StorageLink('rootTabIndex') private rootTabIndex: number = 0;
   @StorageProp('authPhase') @Watch('reloadSongs') private authPhase: AuthPhase = 'booting';
   @StorageProp('songCacheOfflineRevision') @Watch('reloadSongs') private offlineRevision: number = 0;
   @StorageProp('topRectHeight') private topInset: number = 0;
@@ -43,7 +45,12 @@ export struct OfflineSongsPage {
     EmptyState({
       icon: '',
       title: this.authPhase === 'authenticated' ? '暂无离线歌曲' : '登录后查看离线歌曲',
-      subtitle: this.authPhase === 'authenticated' ? '在歌曲列表或详情页下载歌曲，或保留已有缓存' : ''
+      subtitle: this.authPhase === 'authenticated' ? '在歌曲的更多操作里，选择下载到本地或保留离线。' : '',
+      actionText: this.authPhase === 'authenticated' ? '浏览歌曲' : '',
+      onAction: (): void => {
+        this.rootTabIndex = 0;
+        this.appPathStack.pop();
+      }
     })
   }
 

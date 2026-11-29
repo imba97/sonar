@@ -76,7 +76,8 @@ export struct LoginPage {
     AppTextInput({
       text: this.vm.username,
       isEnabled: !this.vm.isLoading,
-      placeholder: '用户名',
+      label: '用户名',
+      placeholder: '输入服务器用户名',
       onValueChange: (v: string) => {
         this.vm.username = v;
       }
@@ -86,7 +87,8 @@ export struct LoginPage {
     AppTextInput({
       text: this.vm.password,
       isEnabled: !this.vm.isLoading,
-      placeholder: this.vm.hasScannedLogin ? '已读取二维码，可直接登录' : '密码',
+      label: '密码',
+      placeholder: this.vm.hasScannedLogin ? '已读取二维码，可直接登录' : '输入服务器密码',
       isPassword: true,
       onValueChange: (v: string) => {
         this.vm.password = v;
@@ -100,7 +102,7 @@ export struct LoginPage {
 
     AppButton({
       fullWidth: true,
-      text: '登 录',
+      text: '登录',
       loading: this.vm.isLoading,
       isEnabled: !this.vm.isLoading,
       onPressed: () => {
@@ -131,6 +133,7 @@ export struct LoginPage {
     AppTextInput({
       text: this.vm.importPassword,
       isEnabled: !this.vm.isLoading,
+      label: '配置密码',
       placeholder: '输入配置密码',
       isPassword: true,
       onValueChange: (v: string) => {
@@ -203,12 +206,16 @@ export struct LoginPage {
       } else {
         this.importTabContent()
       }
+      this.buildLoginFeedback()
     }
     .width('100%')
     .constraintSize({ minHeight: LOGIN_FORM_BODY_MIN_HEIGHT })
     .alignItems(HorizontalAlign.Start)
     .justifyContent(FlexAlign.Start)
+  }
 
+  @LocalBuilder
+  buildLoginFeedback() {
     if (this.vm.phase === 'validating') {
       AppButton({
         variant: 'secondary',
@@ -250,7 +257,7 @@ export struct LoginPage {
           .fontWeight(FontWeight.Bold)
           .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
           .letterSpacing(2)
-        Text('让自部署音乐，回到你的口袋')
+        Text('连接你的音乐服务器')
           .fontSize(14)
           .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
           .margin({ top: 8 })

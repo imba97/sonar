@@ -5,7 +5,7 @@ import { AlbumDetailViewModel } from '../viewmodel/AlbumDetailViewModel';
 import { LoadingState } from '../components/feedback/LoadingState';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { EmptyState } from '../components/feedback/EmptyState';
-import { MoreMenuIconButton } from '../components/buttons/MoreMenuIconButton';
+import { AppButton } from '../components/buttons/AppButton';
 import { CachedCoverImage } from '../components/lists/CachedCoverImage';
 import { MusicListView } from '../components/lists/MusicListView';
 import { SecondaryHdsDestination } from '../components/navigation/SecondaryHdsDestination';
@@ -45,25 +45,32 @@ export struct AlbumDetailPage {
   }
 
   @Builder
-  buildAlbumCoverMenu() {
-    MoreMenuIconButton({
-      useDarkOverlay: true,
-      menuItems: [
-        {
-          value: '播放全部',
-          action: (): void => {
-            void this.playAllAlbum();
-          }
-        },
-        {
-          value: '添加到播放列表',
-          action: (): void => {
-            void this.appendAlbumToPlaylist();
-          }
-        }
-      ]
-    })
-      .margin(6)
+  private buildAlbumActions() {
+    Row({ space: 8 }) {
+      Column() {
+        AppButton({
+          text: '播放全部',
+          fullWidth: true,
+          loading: this._playAllLoading,
+          loadingText: '正在启动…',
+          onPressed: (): void => { void this.playAllAlbum(); }
+        })
+      }
+      .layoutWeight(1)
+
+      Column() {
+        AppButton({
+          text: '添加到播放列表',
+          variant: 'secondary',
+          fullWidth: true,
+          onPressed: (): void => { void this.appendAlbumToPlaylist(); }
+        })
+      }
+      .layoutWeight(1)
+    }
+    .width('100%')
+    .constraintSize({ maxWidth: 360 })
+    .margin({ top: UiTokens.SECTION_GAP })
   }
 
   private async appendAlbumToPlaylist(): Promise<void> {
@@ -133,28 +140,21 @@ export struct AlbumDetailPage {
   @LocalBuilder
   buildAlbumHeader() {
     Column() {
-      Stack({ alignContent: Alignment.TopEnd }) {
-        if (this.coverArtId().length > 0) {
-          CachedCoverImage({ coverArtId: this.coverArtId(), tileSize: 180, radius: 18 })
-        } else {
-          Column() {
-            Text('♪')
-              .fontSize(56)
-              .fontColor(UiTokens.COLOR_TEXT_TERTIARY)
-          }
-          .width(180)
-          .height(180)
-          .borderRadius(18)
-          .backgroundColor(UiTokens.COLOR_PLACEHOLDER_BG)
-          .justifyContent(FlexAlign.Center)
-          .alignItems(HorizontalAlign.Center)
+      if (this.coverArtId().length > 0) {
+        CachedCoverImage({ coverArtId: this.coverArtId(), tileSize: 180, radius: 18 })
+      } else {
+        Column() {
+          Text('♪')
+            .fontSize(56)
+            .fontColor(UiTokens.COLOR_TEXT_TERTIARY)
         }
-        if (this.vm.songs.length > 0) {
-          this.buildAlbumCoverMenu()
-        }
+        .width(180)
+        .height(180)
+        .borderRadius(18)
+        .backgroundColor(UiTokens.COLOR_PLACEHOLDER_BG)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
       }
-      .width(180)
-      .height(180)
 
       Text(this.albumTitle())
         .fontSize(20)
@@ -167,6 +167,9 @@ export struct AlbumDetailPage {
         .fontSize(13)
         .fontColor(UiTokens.COLOR_MUSIC_ARTIST)
         .margin({ top: 6 })
+      if (this.vm.songs.length > 0) {
+        this.buildAlbumActions()
+      }
     }
     .width('100%')
     .padding({ top: 8, bottom: 14 })

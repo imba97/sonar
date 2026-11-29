@@ -29,12 +29,12 @@ export struct LoginModeSegment {
   build() {
     Row() {
       Column() {
-        this.segmentItem('服务器', 0)
+        this.segmentItem('手动登录', 0)
       }
       .layoutWeight(1)
 
       Column() {
-        this.segmentItem('导入', 1)
+        this.segmentItem('导入配置', 1)
       }
       .layoutWeight(1)
     }

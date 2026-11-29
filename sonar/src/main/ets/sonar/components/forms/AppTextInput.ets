@@ -5,11 +5,13 @@ import { GlassSurfaceHelper } from '../../ui/material/GlassSurfaceHelper';
 export struct AppTextInput {
   @Prop text: string = '';
   @Prop placeholder: string = '';
+  @Prop label: string = '';
   @Prop isPassword: boolean = false;
   @Prop isEnabled: boolean = true;
   @BuilderParam onValueChange: (value: string) => void;
 
-  build() {
+  @Builder
+  private buildInput() {
     Row() {
       TextInput({ text: this.text, placeholder: this.placeholder })
         .width('100%')
@@ -20,6 +22,7 @@ export struct AppTextInput {
         .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
         .placeholderColor(UiTokens.COLOR_TEXT_SECONDARY)
         .type(this.isPassword ? InputType.Password : InputType.Normal)
+        .accessibilityDescription(this.label)
         .enabled(this.isEnabled)
         .caretColor(UiTokens.COLOR_PRIMARY)
         .onChange((value: string) => {
@@ -34,5 +37,19 @@ export struct AppTextInput {
       .backgroundBlurStyle(GlassSurfaceHelper.BLUR_STYLE, GlassSurfaceHelper.BLUR_OPTIONS)
       .backgroundColor(UiTokens.COLOR_GLASS_BAR_BG)
       .border({ width: 1, color: UiTokens.COLOR_GLASS_BAR_BORDER })
+  }
+
+  build() {
+    Column({ space: 6 }) {
+      if (this.label.length > 0) {
+        Text(this.label)
+          .fontSize(14)
+          .fontColor(UiTokens.COLOR_TEXT_SECONDARY)
+          .accessibilityLevel('no')
+      }
+      this.buildInput()
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 }

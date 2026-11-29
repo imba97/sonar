@@ -1,32 +1,33 @@
 import { MusicListKind, Song } from '../api/SubsonicTypes';
 import { AuthPhase } from '../auth/AuthSession';
-import { ToastUtil } from '../common/ToastUtil';
 import { AppButton } from '../components/buttons/AppButton';
-import { EmptyState } from '../components/feedback/EmptyState';
-import { LoadingState } from '../components/feedback/LoadingState';
+import { GlassSearchBar } from '../components/forms/GlassSearchBar';
 import {
   MUSIC_KIND_INDEX_RANDOM,
   MusicKindSegment,
   musicKindFromIndex,
   musicKindToIndex
 } from '../components/forms/MusicKindSegment';
-import { BrowseSearchLayout } from '../components/layout/BrowseSearchLayout';
-import { MusicSearchResults, MusicSearchScope } from '../components/lists/MusicSearchResults';
-import { MusicTabList } from '../components/lists/MusicTabList';
-import { BarToneSampler } from '../ui/color/BarToneSampler';
+import { LoadingState } from '../components/feedback/LoadingState';
+import { EmptyState } from '../components/feedback/EmptyState';
+import { ErrorState } from '../components/feedback/ErrorState';
+import { MusicListView } from '../components/lists/MusicListView';
+import { ToastUtil } from '../common/ToastUtil';
+import { ImmersivePageOffsets } from '../ui/layout/ImmersivePageOffsets';
 import { TabScrollerBridge } from '../ui/layout/TabScrollerBridge';
+import { SonarPageRole } from '../ui/layout/SonarPageLayoutOptions';
 import { UiTokens } from '../ui/tokens/UiTokens';
-import { LibraryViewModel } from '../viewmodel/LibraryViewModel';
 import { MusicViewModel } from '../viewmodel/MusicViewModel';
 
 @Component
 export struct MusicPage {
-  @Consume('tabScrollerBridge') private tabScrollerBridge: TabScrollerBridge = new TabScrollerBridge();
-  @StorageProp('authPhase') @Watch('onAuthSnapshotChanged') private authPhase: AuthPhase = 'booting';
-  @State private model: MusicViewModel = MusicViewModel.getInstance();
-  @State private albums: LibraryViewModel = LibraryViewModel.getInstance();
-  @State private searchKeyword: string = '';
-  @State private searchScope: MusicSearchScope = 'songs';
+  @Consume('appPathStack') appPathStack: NavPathStack;
+  @Consume('tabScrollerBridge') tabScrollerBridge: TabScrollerBridge = new TabScrollerBridge();
+  @StorageProp('authPhase') @Watch('onAuthSnapshotChanged') authPhase: AuthPhase = 'booting';
+  @StorageLink('rootTabActive') rootTabActive: boolean = false;
+  @StorageProp('topRectHeight') topInset: number = 0;
+  @StorageProp('bottomRectHeight') bottomInset: number = 0;
+  @State vm: MusicViewModel = MusicViewModel.getInstance();
   @State private refreshSpinDeg: number = 0;
   @State private randomRefreshing: boolean = false;
 
@@ -36,40 +37,22 @@ export struct MusicPage {
 
   private onAuthSnapshotChanged(): void {
     if (this.authPhase === 'authenticated') {
-      void this.model.activate();
+      void this.vm.activate();
     } else {
-      this.model.reset();
-      this.albums.reset();
-      this.closeSearch();
+      this.vm.reset();
     }
   }
 
-  private updateSearchKeyword(keyword: string): void {
-    if (keyword === this.searchKeyword) {
-      return;
-    }
-    this.searchKeyword = keyword;
-    this.tabScrollerBridge.searchScrollerForTab(0).scrollToIndex(0, false);
+  private scrollToListStart(): void {
+    this.tabScrollerBridge.scrollerForTab(0).scrollToIndex(0, false);
   }
 
-  private selectSearchScope(scope: MusicSearchScope): void {
-    if (scope === this.searchScope) {
-      return;
-    }
-    this.tabScrollerBridge.searchScrollerForTab(0).scrollToIndex(0, false);
-    this.searchScope = scope;
-    if (scope === 'albums') {
-      void this.albums.ensureLoaded().finally((): void => BarToneSampler.request(0));
-    }
-  }
-
-  private closeSearch(): void {
-    this.searchKeyword = '';
-    this.searchScope = 'songs';
+  private retryLoad(): void {
+    void this.vm.loadCurrentKind();
   }
 
   private async removeFromRecent(song: Song): Promise<void> {
-    const result = await this.model.removeFromRecent(song.id);
+    const result = await this.vm.removeFromRecent(song.id);
     if (result === 'removed') {
       ToastUtil.show(this, `已从最近播放移除：${song.title}`);
     } else if (result === 'failed') {
@@ -80,21 +63,24 @@ export struct MusicPage {
   private triggerRefreshSpin(): void {
     this.getUIContext()?.animateTo(
       { duration: 400, curve: Curve.EaseOut },
-      () => { this.refreshSpinDeg += 360; }
+      () => {
+        this.refreshSpinDeg = this.refreshSpinDeg + 360;
+      }
     );
   }
 
   private async handleKindSelect(index: number): Promise<void> {
     const nextKind: MusicListKind = musicKindFromIndex(index);
-    if (index === MUSIC_KIND_INDEX_RANDOM && musicKindToIndex(this.model.kind) === MUSIC_KIND_INDEX_RANDOM) {
-      if (this.randomRefreshing || this.model.isLoading) {
+    if (index === MUSIC_KIND_INDEX_RANDOM &&
+      musicKindToIndex(this.vm.kind) === MUSIC_KIND_INDEX_RANDOM) {
+      if (this.randomRefreshing || this.vm.isLoading) {
         return;
       }
       this.randomRefreshing = true;
       try {
         this.triggerRefreshSpin();
-        const failure = await this.model.reloadRandom();
-        if (failure !== undefined && !failure.expired && this.model.songs.length > 0) {
+        const failure = await this.vm.reloadRandom();
+        if (failure !== undefined && !failure.expired && this.vm.songs.length > 0) {
           ToastUtil.show(this, '刷新失败，已保留当前歌曲');
         }
       } finally {
@@ -102,51 +88,89 @@ export struct MusicPage {
       }
       return;
     }
-    if (nextKind !== this.model.kind) {
-      this.tabScrollerBridge.scrollerForTab(0).scrollToIndex(0, false);
+    if (nextKind !== this.vm.kind) {
+      this.scrollToListStart();
     }
-    await this.model.setKind(nextKind);
+    await this.vm.setKind(nextKind);
   }
 
   @LocalBuilder
-  buildKinds() {
-    Column() {
+  buildMusicListHeader() {
+    Column({ space: UiTokens.SECTION_GAP }) {
+      GlassSearchBar({ scope: 'songs' })
       MusicKindSegment({
-        selectedIndex: musicKindToIndex(this.model.kind),
+        selectedIndex: musicKindToIndex(this.vm.kind),
         refreshSpinDeg: this.refreshSpinDeg,
-        onSelect: (index: number): void => { void this.handleKindSelect(index); }
+        onSelect: (index: number) => {
+          void this.handleKindSelect(index);
+        }
       })
     }
     .width('100%')
+    .padding({
+      top: ImmersivePageOffsets.contentTopPadding(SonarPageRole.TAB_ROOT, this.topInset)
+    })
     .margin({ bottom: UiTokens.SECTION_GAP })
   }
 
   @LocalBuilder
-  buildBrowseContent() {
-    MusicTabList({
-      model: this.model,
+  buildListStatus() {
+    if (this.vm.isLoading) {
+      LoadingState({ message: '正在加载歌曲…' })
+    } else if (this.vm.errorMessage.length > 0) {
+      Column() {
+        ErrorState({
+          message: this.vm.errorMessage,
+          onRetryPress: () => {
+            this.retryLoad();
+          }
+        })
+        if (this.vm.authExpired) {
+          AppButton({
+            variant: 'success',
+            buttonSize: 'content',
+            text: '重新登录',
+            onPressed: () => {
+              this.appPathStack.replacePathByName('LoginPage', null);
+            }
+          })
+          .margin({ top: 10 })
+        }
+      }
+      .width('100%')
+      .padding({ left: 6, right: 6 })
+    } else {
+      EmptyState({
+        icon: '',
+        title: this.vm.loadMoreAction === 'continue' ? '未找到歌曲' : '暂无歌曲',
+        subtitle: this.vm.loadMoreAction === 'continue' ? '可以继续加载更多结果' : '还没有可展示的曲目',
+        contentPaddingTop: 56
+      })
+    }
+  }
+
+  @Builder
+  private buildSongsList() {
+    MusicListView({
+      songs: this.vm.songs,
+      stableRows: this.vm.kind === 'frequent' || this.vm.kind === 'newest',
+      dataSource: this.vm.songRows,
+      variant: 'browse',
+      toneTabIndex: 0,
       scroller: this.tabScrollerBridge.scrollerForTab(0),
-      header: this.buildKinds,
-      onRemoveFromRecent: (song: Song): void => { void this.removeFromRecent(song); }
-    })
-  }
-
-  @LocalBuilder
-  buildSearchContent() {
-    MusicSearchResults({
-      music: this.model,
-      library: this.albums,
-      scope: this.$searchScope,
-      keyword: this.$searchKeyword,
-      scroller: this.tabScrollerBridge.searchScrollerForTab(0)
-    })
-  }
-
-  @LocalBuilder
-  buildSearchScopes() {
-    MusicSearchScopePicker({
-      selectedScope: this.$searchScope,
-      onSelect: (scope: MusicSearchScope): void => this.selectSearchScope(scope)
+      header: this.buildMusicListHeader,
+      emptyContent: this.buildListStatus,
+      showRemoveFromRecent: this.vm.kind === 'recent',
+      isLoadingMore: this.vm.isLoadingMore,
+      loadMoreAction: this.vm.loadMoreAction,
+      bottomOffset: ImmersivePageOffsets.tabContentEnd(this.bottomInset, this.rootTabActive),
+      onReachEnd: () => {
+        void this.vm.loadMore();
+      },
+      onLoadMoreAction: (): void => { void this.vm.loadMore(true); },
+      onRemoveFromRecent: (song: Song) => {
+        void this.removeFromRecent(song);
+      }
     })
   }
 
@@ -176,46 +200,21 @@ export struct MusicPage {
 
   build() {
     if (this.authPhase === 'authenticated') {
-      BrowseSearchLayout({
-        title: '音乐',
-        placeholder: this.searchScope === 'songs' ? '筛选当前歌曲列表' : '筛选专辑列表',
-        rootTab: 0,
-        browseContent: this.buildBrowseContent,
-        searchContent: this.buildSearchContent,
-        searchControls: this.buildSearchScopes,
-        onKeywordChange: (keyword: string): void => this.updateSearchKeyword(keyword),
-        onCloseSearch: (): void => this.closeSearch()
+      Column() {
+        this.buildSongsList()
+      }
+      .width('100%')
+      .height('100%')
+      .linearGradient({
+        angle: 160,
+        colors: [[UiTokens.COLOR_BG_GRADIENT_TOP, 0], [UiTokens.COLOR_BG_GRADIENT_BOTTOM, 1]]
       })
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .id('bar-tone-probe-0')
     } else if (this.authPhase === 'booting') {
       this.buildBootingBody()
     } else {
       this.buildAnonymousBody()
     }
-  }
-}
-
-@Component
-struct MusicSearchScopePicker {
-  @Link selectedScope: MusicSearchScope;
-  onSelect: (scope: MusicSearchScope) => void = (_scope: MusicSearchScope) => {};
-
-  @Builder
-  private scopeButton(scope: MusicSearchScope, label: string) {
-    AppButton({
-      text: label,
-      buttonSize: 'tool',
-      variant: this.selectedScope === scope ? 'secondary' : 'text',
-      controlId: `browse-search-scope-${scope}`,
-      accessibilityLabel: this.selectedScope === scope ? `${label}，已选择` : label,
-      onPressed: (): void => this.onSelect(scope)
-    })
-  }
-
-  build() {
-    Row({ space: 8 }) {
-      this.scopeButton('songs', '当前歌曲列表')
-      this.scopeButton('albums', '专辑列表')
-    }
-    .width('100%')
   }
 }

@@ -14,8 +14,6 @@ export struct ListPaginationFooter {
           AppButton({
             text: this.action === 'retry' ? '加载失败，点击重试' : '继续加载',
             fullWidth: true,
-            variant: 'text',
-            buttonSize: 'content',
             onPressed: this.onAction
           })
         }

@@ -3,6 +3,7 @@ import { AlbumDetailPage } from './AlbumDetailPage';
 import { CacheSettingsPage } from './CacheSettingsPage';
 import { ExportConfigPage } from './ExportConfigPage';
 import { OfflineSongsPage } from './OfflineSongsPage';
+import { SearchPage } from './SearchPage';
 import { SongDetailPage } from './SongDetailPage';
 import { ServerSettingsContent } from '../components/settings/ServerSettingsContent';
 import { SecondaryHdsDestination } from '../components/navigation/SecondaryHdsDestination';
@@ -75,6 +76,8 @@ export function PageMap(name: string) {
     SongDetailPage()
   } else if (name === 'OfflineSongsPage') {
     OfflineSongsPage()
+  } else if (name === 'SearchPage') {
+    SearchPage()
   } else if (name === 'CacheSettingsPage') {
     CacheSettingsNavPage()
   } else if (name === 'ExportConfigPage') {

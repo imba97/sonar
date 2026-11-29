@@ -1,8 +1,10 @@
 import { Song, SubsonicApiError } from '../api/SubsonicTypes';
 import { AuthStore } from '../auth/AuthStore';
 import { SongMetadataCache } from '../cache/SongMetadataCache';
+import { SubsonicApi } from '../network/api/SubsonicApi';
 import { SubsonicResponseParser } from '../network/api/SubsonicResponseParser';
 import { RecentPlayEntry } from '../settings/RecentPlayHistoryStore';
+import { ResultPage, ResultPager } from './ResultPager';
 import { ViewRequest } from './ViewRequestGate';
 
 const RECENT_PAGE_SIZE: number = 60;
@@ -15,6 +17,18 @@ export interface MusicListPage {
 }
 
 export class MusicListSource {
+  static searchPage(query: string, pager: ResultPager, request: ViewRequest): Promise<ResultPage<Song>> {
+    return pager.next<Song, Song>(request,
+      async (offset: number, size: number): Promise<Song[]> => {
+        const response = await SubsonicApi.search3(query, {
+          artistCount: 0, albumCount: 0, songCount: size, songOffset: offset, cancelToken: request.token
+        });
+        return response.searchResult3?.song ?? [];
+      },
+      (song: Song): string => song.id,
+      (songs: Song[]): Promise<Song[]> => Promise.resolve(songs));
+  }
+
   static async recentPage(entries: readonly RecentPlayEntry[], offset: number, request: ViewRequest): Promise<MusicListPage> {
     let nextOffset: number = offset;
     while (true) {

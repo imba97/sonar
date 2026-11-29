@@ -1,13 +1,9 @@
-export const INLINE_SEARCH_TAB_KEY: string = 'inlineSearchTab';
-export const NO_INLINE_SEARCH_TAB: number = -1;
-
-/** Tab 根页 Scroller 注册表，供 HdsNavigation.bindToScrollable 绑定当前列表 */
+/** Tab 根页 Scroller 注册表，供 HdsNavigation.bindToScrollable 绑定当前 Tab */
 @Observed
 export class TabScrollerBridge {
   private static readonly DOUBLE_TAP_INTERVAL_MS: number = 350;
 
   private scrollers: Scroller[] = [new Scroller(), new Scroller(), new Scroller()];
-  private readonly searchScrollers: Scroller[] = [new Scroller(), new Scroller()];
   activeTabIndex: number = 0;
   private lastTabBarTapIndex: number = -1;
   private lastTabBarTapAt: number = 0;
@@ -17,14 +13,6 @@ export class TabScrollerBridge {
       return this.scrollers[tabIndex];
     }
     return this.scrollers[0];
-  }
-
-  searchScrollerForTab(tabIndex: number): Scroller {
-    return this.searchScrollers[tabIndex] ?? this.scrollerForTab(tabIndex);
-  }
-
-  visibleScrollerForTab(tabIndex: number, searchTab: number): Scroller {
-    return searchTab === tabIndex ? this.searchScrollerForTab(tabIndex) : this.scrollerForTab(tabIndex);
   }
 
   setActiveTab(tabIndex: number): void {
@@ -63,8 +51,7 @@ export class TabScrollerBridge {
     if (!TabScrollerBridge.supportsScrollToTop(tabIndex)) {
       return;
     }
-    const searchTab: number = AppStorage.get<number>(INLINE_SEARCH_TAB_KEY) ?? NO_INLINE_SEARCH_TAB;
-    const scroller: Scroller = this.visibleScrollerForTab(tabIndex, searchTab);
+    const scroller: Scroller = this.scrollerForTab(tabIndex);
     scroller.scrollTo({
       xOffset: 0,
       yOffset: 0,

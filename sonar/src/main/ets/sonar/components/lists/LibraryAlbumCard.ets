@@ -8,7 +8,6 @@ import { CachedCoverImage } from './CachedCoverImage';
 @Component
 export struct LibraryAlbumCard {
   @Prop album: Album = { id: '', artist: '', artistId: '' };
-  @Prop toneTabIndex: number = 1;
   onPlayAll: (album: Album) => void = (_album: Album) => {};
   onAppend: (album: Album) => void = (_album: Album) => {};
 
@@ -18,7 +17,7 @@ export struct LibraryAlbumCard {
       if (this.album.coverArt !== undefined && this.album.coverArt.length > 0) {
         CachedCoverImage({
           coverArtId: this.album.coverArt,
-          onImageReady: (): void => BarToneSampler.request(this.toneTabIndex)
+          onImageReady: (): void => BarToneSampler.request(1)
         })
       } else {
         Column() {

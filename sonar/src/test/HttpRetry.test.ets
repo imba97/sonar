@@ -15,13 +15,13 @@ class RcpFailure extends Error {
   }
 }
 
-async function attemptsFor(error: Object, profile: HttpProfile): Promise<number> {
+async function attemptsFor(error: Object, profile: HttpProfile, tryOnce: boolean = false): Promise<number> {
   let attempts: number = 0;
   try {
     await retryHttpRequest<void>(profile, undefined, (): Promise<void> => {
       attempts++;
       return Promise.reject(error);
-    });
+    }, tryOnce);
   } catch (_err) {
   }
   return attempts;
@@ -29,13 +29,12 @@ async function attemptsFor(error: Object, profile: HttpProfile): Promise<number>
 
 export default function httpRetryTest(): void {
   describe('HttpRetry', () => {
-    it('tries each address only once when there are other routes to try', 0, async () => {
-      const config = getHttpProfileConfig('routeRead');
-      expect(config.connectTimeoutMs).assertEqual(3000);
-      expect(config.readTimeoutMs).assertEqual(5000);
-      expect(await attemptsFor(new RcpFailure(1007900007), 'routeRead')).assertEqual(1);
-      expect(await attemptsFor(new RcpFailure(1007900028), 'routeRead')).assertEqual(1);
-      expect(await attemptsFor(new SubsonicApiError(503, 'Service unavailable'), 'routeRead')).assertEqual(1);
+    it('limits each address to one attempt without lowering the read timeout', 0, async () => {
+      expect(getHttpProfileConfig('json').readTimeoutMs).assertEqual(15000);
+      expect(getHttpProfileConfig('binarySmall').readTimeoutMs).assertEqual(12000);
+      expect(await attemptsFor(new RcpFailure(1007900007), 'json', true)).assertEqual(1);
+      expect(await attemptsFor(new RcpFailure(1007900028), 'binarySmall', true)).assertEqual(1);
+      expect(await attemptsFor(new SubsonicApiError(503, 'Service unavailable'), 'json', true)).assertEqual(1);
       expect(await attemptsFor(new RcpFailure(1007900007), 'json')).assertEqual(2);
       expect(await attemptsFor(new RcpFailure(1007900028), 'json')).assertEqual(2);
       expect(await attemptsFor(new RcpFailure(1007900028), 'submit')).assertEqual(1);

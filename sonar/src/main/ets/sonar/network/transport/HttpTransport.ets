@@ -32,20 +32,20 @@ export class HttpTransport {
   }
 
   static async requestWithFallback<T>(req: FallbackRequest, parse: (text: string) => Promise<T>): Promise<T> {
-    return await HttpTransport.withFallback<T>(req, async (url: string, profile: HttpProfile): Promise<T> =>
-      parse(await HttpTransport.executeTextRequest(url, profile, req.cancelToken)));
+    return await HttpTransport.withFallback<T>(req, async (url: string, tryOnce: boolean): Promise<T> =>
+      parse(await HttpTransport.executeTextRequest(url, req.profile, req.cancelToken, tryOnce)));
   }
 
   static async requestBufferWithFallback(req: FallbackRequest): Promise<ArrayBuffer> {
     return await HttpTransport.withFallback<ArrayBuffer>(req,
-      (url: string, profile: HttpProfile) => HttpTransport.executeBufferRequest(url, profile, req.cancelToken));
+      (url: string, tryOnce: boolean) => HttpTransport.executeBufferRequest(url, req.profile, req.cancelToken, tryOnce));
   }
 
   private static async withFallback<T>(req: FallbackRequest,
-    execute: (url: string, profile: HttpProfile) => Promise<T>): Promise<T> {
+    execute: (url: string, tryOnce: boolean) => Promise<T>): Promise<T> {
     const store: AuthStore = AuthStore.getInstance();
     const endpoints: string[] = EndpointRouter.rankedAddresses(req.auth);
-    const profile: HttpProfile = endpoints.length > 1 && !req.nonIdempotent ? 'routeRead' : req.profile;
+    const tryOnce: boolean = endpoints.length > 1 && !req.nonIdempotent;
     let routeError: SubsonicApiError | undefined;
     let authError: SubsonicApiError | undefined;
     for (const endpoint of endpoints) {
@@ -56,10 +56,11 @@ export class HttpTransport {
       if (!req.auth.serverUrls.includes(endpoint)) {
         continue;
       }
+      const routeVersion: number = EndpointRouter.getRouteVersion();
       try {
-        const value: T = await execute(req.buildUrl(endpoint), profile);
+        const value: T = await execute(req.buildUrl(endpoint), tryOnce);
         throwIfHttpCancelled(req.cancelToken);
-        EndpointRouter.recordSuccess(req.auth, endpoint);
+        EndpointRouter.recordSuccess(req.auth, endpoint, routeVersion);
         return value;
       } catch (err) {
         throwIfHttpCancelled(req.cancelToken);
@@ -72,22 +73,22 @@ export class HttpTransport {
         } else {
           routeError = apiErr;
         }
-        EndpointRouter.recordFailure(req.auth, endpoint, 'request_failure');
+        EndpointRouter.recordFailure(req.auth, endpoint, routeVersion, 'request_failure');
       }
     }
     throw routeError ?? authError ?? new SubsonicApiError(0, 'No server address available');
   }
 
   private static async executeTextRequest(url: string, profile: HttpProfile,
-    cancelToken?: CancelToken): Promise<string> {
+    cancelToken?: CancelToken, tryOnce: boolean = false): Promise<string> {
     return await retryHttpRequest<string>(profile, cancelToken,
-      (): Promise<string> => HttpTransport.requestOnceText(url, profile, cancelToken));
+      (): Promise<string> => HttpTransport.requestOnceText(url, profile, cancelToken), tryOnce);
   }
 
   private static async executeBufferRequest(url: string, profile: HttpProfile,
-    cancelToken?: CancelToken): Promise<ArrayBuffer> {
+    cancelToken?: CancelToken, tryOnce: boolean = false): Promise<ArrayBuffer> {
     return await retryHttpRequest<ArrayBuffer>(profile, cancelToken,
-      (): Promise<ArrayBuffer> => HttpTransport.requestOnceBuffer(url, profile, cancelToken));
+      (): Promise<ArrayBuffer> => HttpTransport.requestOnceBuffer(url, profile, cancelToken), tryOnce);
   }
 
   private static async requestOnceText(url: string, profile: HttpProfile,

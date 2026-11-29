@@ -54,8 +54,8 @@ export function canRetryViaAnotherEndpoint(err: SubsonicApiError, write: boolean
 }
 
 export async function retryHttpRequest<T>(profile: HttpProfile, token: CancelToken | undefined,
-  request: () => Promise<T>): Promise<T> {
-  const config = getHttpProfileConfig(profile);
+  request: () => Promise<T>, tryOnce: boolean = false): Promise<T> {
+  const maxAttempts: number = tryOnce ? 1 : getHttpProfileConfig(profile).maxAttemptsOnSameEndpoint;
   let attempt: number = 1;
   while (true) {
     throwIfHttpCancelled(token);
@@ -64,10 +64,10 @@ export async function retryHttpRequest<T>(profile: HttpProfile, token: CancelTok
     } catch (err) {
       throwIfHttpCancelled(token);
       const apiErr: SubsonicApiError = httpApiError(err as Object);
-      if (attempt >= config.maxAttemptsOnSameEndpoint || !SubsonicResponseParser.isRetryableError(apiErr)) {
+      if (attempt >= maxAttempts || !SubsonicResponseParser.isRetryableError(apiErr)) {
         throw apiErr;
       }
-      Logger.warn('HttpTransport', `${profile} retry ${attempt}/${config.maxAttemptsOnSameEndpoint}: ${apiErr.message}`);
+      Logger.warn('HttpTransport', `${profile} retry ${attempt}/${maxAttempts}: ${apiErr.message}`);
       attempt++;
     }
   }

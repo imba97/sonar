@@ -2,6 +2,7 @@ import { Song } from '../../api/SubsonicTypes';
 import { SavedAuth } from '../../auth/AuthStore';
 import { SongCache } from '../../cache/SongCache';
 import { StreamResource } from '../../network/media/StreamResource';
+import { EndpointRouter } from '../../network/routing/EndpointRouter';
 import { CancelToken } from '../../network/transport/CancelToken';
 import { PlaybackPresentation } from '../PlaybackPresentation';
 import { PlaybackQueue } from '../PlaybackQueue';
@@ -26,19 +27,26 @@ export function createPlaybackPreload(player: PipelineOrchestrator, auth: SavedA
 }
 
 export function refreshPlaybackPreload(preload: NextTrackPreloadCoordinator, queue: PlaybackQueue,
-  player: PipelineOrchestrator, presentation: PlaybackPresentation): void {
+  player: PipelineOrchestrator, presentation: PlaybackPresentation, auth: SavedAuth): void {
   if (presentation.buffering) {
     return;
   }
   const song: Song | null = queue.current();
-  const nextIndex: number = song === null ? -1 : queue.next(false).index;
-  const next: Song | null = queue.isLocalOnlyAt(nextIndex) ? null : queue.at(nextIndex);
-  if (song === null || next === null) {
-    preload.reset(song?.id ?? '');
+  if (song === null) {
+    preload.reset();
     return;
   }
   const remainingMs: number = resolvePreloadRemainingMs(presentation.positionMs(), player.getDurationMs(),
     presentation.snapshot.display.track?.durationMs ?? 0, song.duration);
+  if (presentation.phase === 'playing') {
+    EndpointRouter.measureForNextTrack(auth, remainingMs);
+  }
+  const nextIndex: number = queue.next(false).index;
+  const next: Song | null = queue.isLocalOnlyAt(nextIndex) ? null : queue.at(nextIndex);
+  if (next === null) {
+    preload.reset(song.id);
+    return;
+  }
   preload.onProgressTick({
     currentSongId: song.id,
     nextSong: next,
@@ -52,6 +60,7 @@ export async function openSelectedPlayback(player: PipelineOrchestrator, songId:
   if (selection?.isCancelled) {
     return;
   }
+  EndpointRouter.beginPlaybackTrack(auth);
   if (!localOnly && startMs === 0 && SongCache.resolveLocalPath(songId) === null &&
     await player.promoteStandbyToActive(songId, autoPlay)) {
     return;

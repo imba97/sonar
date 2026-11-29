@@ -8,6 +8,7 @@ import mediaCacheSnapshotTest from './MediaCacheSnapshot.test';
 import musicAlbumPagerTest from './MusicAlbumPager.test';
 import offlineAudioChecksTest from './OfflineAudioChecks.test';
 import offlinePlaybackTest from './OfflinePlayback.test';
+import playbackEndpointProbeTest from './PlaybackEndpointProbe.test';
 import playbackReportingTest from './PlaybackReporting.test';
 import playbackSelectionTest from './PlaybackSelection.test';
 import playbackStallTest from './PlaybackStall.test';
@@ -23,6 +24,7 @@ export default function testsuite() {
   coverRequestsTest();
   mediaCacheSnapshotTest();
   musicAlbumPagerTest();
+  playbackEndpointProbeTest();
   playbackSelectionTest();
   playbackReportingTest();
   playbackStallTest();

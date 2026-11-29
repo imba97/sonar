@@ -49,10 +49,11 @@ export class SongCacheWriter {
         if (!auth.serverUrls.includes(endpoint)) {
           continue;
         }
+        const routeVersion: number = EndpointRouter.getRouteVersion();
         try {
           const url: string = AuthContext.buildMediaUrl('stream', ['id', id], auth, endpoint);
           const written: number = await SongCacheWriter.streamToFile(url, path, token, control.sharedLimit);
-          EndpointRouter.recordSuccess(auth, endpoint);
+          EndpointRouter.recordSuccess(auth, endpoint, routeVersion);
           return written;
         } catch (err) {
           if (!canContinue()) {
@@ -66,7 +67,7 @@ export class SongCacheWriter {
           if (!isRetryableStreamError(error)) {
             return 'failed';
           }
-          EndpointRouter.recordFailure(auth, endpoint, 'stream_failure');
+          EndpointRouter.recordFailure(auth, endpoint, routeVersion, 'stream_failure');
         }
       }
       return canContinue() ? 'failed' : 'cancelled';

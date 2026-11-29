@@ -7,6 +7,8 @@ const MEDIA_IO_ERROR: number = 5400103;
 const MEDIA_TIMEOUT: number = 5400104;
 const NETWORK_HOST_NOT_FOUND: number = 5411001;
 const NETWORK_UNAVAILABLE: number = 5411004;
+const NETWORK_RESOURCE_NOT_FOUND: number = 5411007;
+const NETWORK_SSL_ERROR: number = 5411009;
 const PLAYBACK_TIMEOUT_NAME: string = 'PlaybackTimeoutError';
 
 export function createPlaybackTimeoutError(message: string): Error {
@@ -18,7 +20,8 @@ export function createPlaybackTimeoutError(message: string): Error {
 export function isRetryablePlaybackError(error: Error): boolean {
   const code: number = (error as BusinessError).code;
   return error.name === PLAYBACK_TIMEOUT_NAME || code === MEDIA_IO_ERROR || code === MEDIA_TIMEOUT ||
-    (code >= NETWORK_HOST_NOT_FOUND && code <= NETWORK_UNAVAILABLE);
+    (code >= NETWORK_HOST_NOT_FOUND && code <= NETWORK_UNAVAILABLE) || code === NETWORK_RESOURCE_NOT_FOUND ||
+    code === NETWORK_SSL_ERROR;
 }
 
 export class PlaybackRecovery {

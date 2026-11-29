@@ -137,6 +137,9 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     }
     this.wantsPlay = true;
     const phase: PlaySinkPhase = this.getPhase();
+    if (phase === 'completed') {
+      this.active.streamResource.beginPlaybackTrack();
+    }
     if ((this.held === null || this.recovery.active) &&
       (phase === 'loading' || phase === 'buffering' || phase === 'playing' || phase === 'paused')) {
       await this.active.sink.setPlaying(true);
@@ -233,7 +236,7 @@ export class PipelineOrchestrator implements AudioRenderSinkListener {
     }
     const canRetry: boolean = this.wantsPlay && !resource.localOnly && isRetryablePlaybackError(error);
     if (canRetry) {
-      resource.reportEndpointFailure(this.active.getOpenedServerUrl());
+      this.active.reportEndpointFailure();
     }
     if (canRetry && !this.recovery.active) {
       this.beginRecovery(this.getResumePositionMs(), true);

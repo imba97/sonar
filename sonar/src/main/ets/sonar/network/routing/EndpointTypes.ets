@@ -1,4 +1,4 @@
-export type SwitchReason = 'probe' | 'request_failure' | 'stream_failure' | 'configuration';
+export type SwitchReason = 'probe' | 'track_boundary' | 'request_failure' | 'stream_failure' | 'configuration';
 export type ServerReachability = 'probing' | 'reachable' | 'unreachable';
 
 export interface EndpointChangeEvent {

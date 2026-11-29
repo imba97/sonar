@@ -29,6 +29,8 @@ export class NetworkCoordinator {
   private static onEndpointChanged(event: EndpointChangeEvent): void {
     Logger.info('NetworkCoordinator',
       `endpoint ${event.from}->${event.to} reason=${event.reason}`);
-    PlaybackPipelineBridge.notifyNetworkPathChanged(event);
+    if (event.reason !== 'track_boundary') {
+      PlaybackPipelineBridge.notifyNetworkPathChanged(event);
+    }
   }
 }

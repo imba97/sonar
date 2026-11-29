@@ -23,8 +23,12 @@ export class StreamResource {
     return this.auth.activeEndpoint;
   }
 
-  reportEndpointFailure(endpoint: string): void {
-    EndpointRouter.recordFailure(this.auth, endpoint, 'stream_failure');
+  beginPlaybackTrack(): void {
+    EndpointRouter.beginPlaybackTrack(this.auth);
+  }
+
+  reportEndpointFailure(endpoint: string, routeVersion: number): void {
+    EndpointRouter.recordFailure(this.auth, endpoint, routeVersion, 'stream_failure');
   }
 
   resolveUrl(endpoint: string): string {

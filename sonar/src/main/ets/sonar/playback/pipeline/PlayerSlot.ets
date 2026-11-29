@@ -1,6 +1,7 @@
 import { SongCache } from '../../cache/SongCache';
 import { Logger } from '../../common/Logger';
 import { StreamResource } from '../../network/media/StreamResource';
+import { EndpointRouter } from '../../network/routing/EndpointRouter';
 import { AudioRenderSink } from './AudioRenderSink';
 import { PlaySinkPhase } from './PlaybackPipelineEvents';
 
@@ -14,6 +15,7 @@ export class PlayerSlot {
   localPath: string | null = null;
   durationHint: number = 0;
   private openedServerUrl: string = '';
+  private openedRouteVersion: number = 0;
 
   async open(positionMs: number, autoPlay: boolean, allowLocal: boolean = true): Promise<void> {
     const stream: StreamResource | null = this.streamResource;
@@ -37,6 +39,7 @@ export class PlayerSlot {
       }
       const endpoint: string = stream.getEndpoint();
       this.openedServerUrl = endpoint;
+      this.openedRouteVersion = EndpointRouter.getRouteVersion();
       await this.sink.openUrl(stream.resolveUrl(endpoint), positionMs, autoPlay);
     }
   }
@@ -53,8 +56,8 @@ export class PlayerSlot {
     return this.isOnCurrentEndpoint() || keepHealthyStream(this.openedServerUrl, this.sink.getPhase());
   }
 
-  getOpenedServerUrl(): string {
-    return this.openedServerUrl;
+  reportEndpointFailure(): void {
+    this.streamResource?.reportEndpointFailure(this.openedServerUrl, this.openedRouteVersion);
   }
 
   getDurationMs(): number {

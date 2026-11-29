@@ -1,13 +1,12 @@
 import { connection } from '@kit.NetworkKit';
-import { SubsonicApiError } from '../../api/SubsonicTypes';
 import { AuthStore, SavedAuth } from '../../auth/AuthStore';
 import { Logger } from '../../common/Logger';
 import { DefaultNetwork, NetworkStatus, NetworkType } from '../../common/NetworkStatus';
-import { AuthContext } from '../auth/AuthContext';
 import { CancelToken } from '../transport/CancelToken';
-import { HttpTransport } from '../transport/HttpTransport';
 import { EndpointHealth } from './EndpointHealth';
+import { findReachableEndpoint, pingEndpoint, routingUptimeMs } from './EndpointPing';
 import { EndpointChangeEvent, EndpointChangeListener, ServerReachability, SwitchReason } from './EndpointTypes';
+import { PlaybackEndpointProbe } from './PlaybackEndpointProbe';
 
 interface EndpointObservation {
   auth: SavedAuth;
@@ -15,20 +14,22 @@ interface EndpointObservation {
   registered: boolean;
 }
 
-const PROBE_INTERVAL_MS: number = 60_000;
-const RECOVERY_PROBE_INTERVAL_MS: number = 15_000;
-
 export class EndpointRouter {
   private static readonly health: EndpointHealth = new EndpointHealth();
+  private static readonly playbackProbe: PlaybackEndpointProbe = new PlaybackEndpointProbe();
   private static readonly listeners: Set<EndpointChangeListener> = new Set();
   private static readonly networkListeners: Set<() => void> = new Set();
   private static observer: EndpointObservation | null = null;
   private static network: DefaultNetwork | null = null;
   private static probeToken: CancelToken | null = null;
-  private static timer: number = -1;
+  private static routeVersion: number = 0;
 
   static getNetworkType(): NetworkType {
     return EndpointRouter.network?.type ?? NetworkStatus.getNetworkType();
+  }
+
+  static getRouteVersion(): number {
+    return EndpointRouter.routeVersion;
   }
 
   static subscribeDefaultNetwork(listener: () => void): () => void {
@@ -85,6 +86,7 @@ export class EndpointRouter {
     EndpointRouter.observer = null;
     EndpointRouter.network = null;
     EndpointRouter.stopProbes();
+    EndpointRouter.playbackProbe.reset();
     EndpointRouter.health.clear();
     if (observer?.registered) {
       EndpointRouter.unregister(observer.connection);
@@ -98,37 +100,36 @@ export class EndpointRouter {
     }
   }
 
-  static async findReachable(auth: SavedAuth, attempt: CancelToken): Promise<string> {
-    const token: CancelToken = new CancelToken();
-    const cancel = (): void => token.cancel();
-    attempt.onCancel(cancel);
-    let serverError: SubsonicApiError | undefined;
-    try {
-      return await Promise.any(auth.serverUrls.map(async (url: string): Promise<string> => {
-        try {
-          await EndpointRouter.ping(auth, url, token);
-          return url;
-        } catch (err) {
-          if (err instanceof SubsonicApiError && err.code > 0 && err.code < 100) {
-            serverError ??= err;
-          }
-          throw err as Error;
-        }
-      }));
-    } catch (_err) {
-      throw serverError ?? new SubsonicApiError(0, 'No server address responded');
-    } finally {
-      attempt.offCancel(cancel);
-      token.cancel();
-    }
+  static findReachable(auth: SavedAuth, attempt: CancelToken): Promise<string> {
+    return findReachableEndpoint(auth, attempt);
   }
 
   static rankedAddresses(auth: SavedAuth): string[] {
     return EndpointRouter.health.rank(auth.serverUrls, auth.activeEndpoint);
   }
 
-  static recordSuccess(auth: SavedAuth, url: string): void {
-    if (!EndpointRouter.isCurrent(auth) || !auth.serverUrls.includes(url)) {
+  static measureForNextTrack(auth: SavedAuth, remainingMs: number): void {
+    if (!EndpointRouter.isCurrent(auth) || EndpointRouter.probeToken !== null ||
+      EndpointRouter.getNetworkType() === 'none') {
+      return;
+    }
+    EndpointRouter.playbackProbe.measure(auth.serverUrls, remainingMs, routingUptimeMs(),
+      (url: string, token: CancelToken): Promise<number> => pingEndpoint(auth, url, token));
+  }
+
+  static beginPlaybackTrack(auth: SavedAuth): void {
+    if (EndpointRouter.isCurrent(auth)) {
+      const next: string | undefined = EndpointRouter.playbackProbe.beginTrack(auth.activeEndpoint);
+      if (next !== undefined && auth.serverUrls.includes(next)) {
+        EndpointRouter.health.recordSuccess(next);
+        EndpointRouter.switchEndpoint(auth, next, 'track_boundary');
+        EndpointRouter.publishReachability('reachable');
+      }
+    }
+  }
+
+  static recordSuccess(auth: SavedAuth, url: string, routeVersion: number): void {
+    if (!EndpointRouter.canRecord(auth, url, routeVersion)) {
       return;
     }
     EndpointRouter.health.recordSuccess(url);
@@ -138,11 +139,11 @@ export class EndpointRouter {
     EndpointRouter.publishReachability('reachable');
   }
 
-  static recordFailure(auth: SavedAuth, url: string, reason: SwitchReason): void {
-    if (!EndpointRouter.isCurrent(auth) || !auth.serverUrls.includes(url) ||
-      EndpointRouter.getNetworkType() === 'none') {
+  static recordFailure(auth: SavedAuth, url: string, routeVersion: number, reason: SwitchReason): void {
+    if (!EndpointRouter.canRecord(auth, url, routeVersion)) {
       return;
     }
+    EndpointRouter.playbackProbe.exclude(url);
     EndpointRouter.health.recordFailure(url);
     if (auth.activeEndpoint === url) {
       const next: string = EndpointRouter.rankedAddresses(auth)[0];
@@ -150,10 +151,6 @@ export class EndpointRouter {
         EndpointRouter.switchEndpoint(auth, next, reason);
       } else {
         EndpointRouter.publishReachability('unreachable');
-        if (EndpointRouter.probeToken === null) {
-          EndpointRouter.stopProbes();
-          EndpointRouter.scheduleProbe(auth, RECOVERY_PROBE_INTERVAL_MS);
-        }
       }
     }
   }
@@ -177,21 +174,22 @@ export class EndpointRouter {
     EndpointRouter.stopProbes();
     EndpointRouter.health.clear();
     if (EndpointRouter.getNetworkType() !== 'none') {
+      EndpointRouter.playbackProbe.onImmediateProbe(routingUptimeMs());
       EndpointRouter.publishReachability('probing');
       void EndpointRouter.probe(auth, selectFirst);
     } else {
+      EndpointRouter.playbackProbe.cancel();
       EndpointRouter.publishReachability('unreachable');
     }
   }
 
-  private static async probe(auth: SavedAuth, selectFirst: boolean = false): Promise<void> {
-    EndpointRouter.timer = -1;
+  private static async probe(auth: SavedAuth, selectFirst: boolean): Promise<void> {
     const token: CancelToken = new CancelToken();
     EndpointRouter.probeToken = token;
     const addresses: string[] = auth.serverUrls.slice();
     let firstResponse: boolean = true;
     await Promise.all(addresses.map(async (url: string): Promise<void> => {
-      const elapsed: number = await EndpointRouter.ping(auth, url, token).catch((): number => -1);
+      const elapsed: number = await pingEndpoint(auth, url, token).catch((): number => -1);
       if (EndpointRouter.probeToken !== token || !EndpointRouter.isCurrent(auth)) {
         return;
       }
@@ -215,26 +213,10 @@ export class EndpointRouter {
       EndpointRouter.switchEndpoint(auth, EndpointRouter.health.chooseMeasured(addresses, auth.activeEndpoint), 'probe');
     }
     EndpointRouter.publishReachability(reachable ? 'reachable' : 'unreachable');
-    if (addresses.length > 1 || !reachable) {
-      EndpointRouter.scheduleProbe(auth, reachable ? PROBE_INTERVAL_MS : RECOVERY_PROBE_INTERVAL_MS);
-    }
-  }
-
-  private static scheduleProbe(auth: SavedAuth, delay: number): void {
-    EndpointRouter.timer = setTimeout((): void => { void EndpointRouter.probe(auth); }, delay);
-  }
-
-  private static async ping(auth: SavedAuth, url: string, token: CancelToken): Promise<number> {
-    const start: number = Date.now();
-    await HttpTransport.probeRest(AuthContext.buildRestUrl('ping.view', [], auth, url), token);
-    return Math.max(1, Date.now() - start);
   }
 
   private static stopProbes(): void {
-    if (EndpointRouter.timer >= 0) {
-      clearTimeout(EndpointRouter.timer);
-      EndpointRouter.timer = -1;
-    }
+    EndpointRouter.routeVersion++;
     EndpointRouter.probeToken?.cancel();
     EndpointRouter.probeToken = null;
   }
@@ -253,6 +235,11 @@ export class EndpointRouter {
 
   private static isCurrent(auth: SavedAuth): boolean {
     return auth === AuthStore.getInstance().getCredentials();
+  }
+
+  private static canRecord(auth: SavedAuth, url: string, routeVersion: number): boolean {
+    return routeVersion === EndpointRouter.routeVersion && EndpointRouter.isCurrent(auth) &&
+      auth.serverUrls.includes(url) && EndpointRouter.getNetworkType() !== 'none';
   }
 
   private static publishReachability(state: ServerReachability): void {

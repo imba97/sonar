@@ -294,7 +294,7 @@ export class PlaybackTrackEngine implements PipelineOrchestratorCallbacks {
 
   refreshPreload(): void {
     if (!this.preparing && this.hasStream()) {
-      refreshPlaybackPreload(this.preload, this.queue, this.player, this.presentation);
+      refreshPlaybackPreload(this.preload, this.queue, this.player, this.presentation, this.auth);
     }
   }
 }

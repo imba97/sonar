@@ -159,14 +159,16 @@ export struct SongDetailPage {
           Column() {
             AppButton({
               text: songCacheActionLabel(this.cacheStatus),
-              variant: 'secondary',
+              variant: this.cacheStatus === 'saved' ? 'dangerText' : 'secondary',
+              buttonSize: 'content',
               loading: this.removingCache,
               onPressed: (): void => { void this.handleCacheAction(); }
             })
             if (this.cacheStatus === 'cached') {
               AppButton({
                 text: '移除缓存',
-                variant: 'danger',
+                variant: 'dangerText',
+                buttonSize: 'content',
                 isEnabled: !this.removingCache,
                 onPressed: (): void => { void this.handleCacheAction(true); }
               })

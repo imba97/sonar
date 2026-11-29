@@ -12,15 +12,10 @@ import { LibraryViewModel } from '../viewmodel/LibraryViewModel';
 export struct LibraryPage {
   @Consume('tabScrollerBridge') private tabScrollerBridge: TabScrollerBridge = new TabScrollerBridge();
   @StorageProp('authPhase') @Watch('onAuthSnapshotChanged') private authPhase: AuthPhase = 'booting';
-  @State private model: LibraryViewModel = new LibraryViewModel();
-  @State private searchModel: LibraryViewModel = new LibraryViewModel();
+  @State private model: LibraryViewModel = LibraryViewModel.getInstance();
 
   aboutToAppear(): void {
     this.onAuthSnapshotChanged();
-  }
-
-  aboutToDisappear(): void {
-    this.searchModel.reset();
   }
 
   private onAuthSnapshotChanged(): void {
@@ -28,7 +23,6 @@ export struct LibraryPage {
       this.requestToneAfter(this.model.ensureLoaded());
     } else {
       this.model.reset();
-      this.searchModel.reset();
     }
   }
 
@@ -36,23 +30,9 @@ export struct LibraryPage {
     void load.finally((): void => BarToneSampler.request(1));
   }
 
-  private submitSearch(keyword: string): void {
-    this.tabScrollerBridge.searchScrollerForTab(1).scrollToIndex(0, false);
-    this.requestToneAfter(this.searchModel.searchAlbums(keyword));
-  }
-
   @LocalBuilder
   buildBrowseContent() {
     LibraryAlbumList({ model: this.model, scroller: this.tabScrollerBridge.scrollerForTab(1) })
-  }
-
-  @LocalBuilder
-  buildSearchContent() {
-    LibraryAlbumList({
-      model: this.searchModel,
-      searching: true,
-      scroller: this.tabScrollerBridge.searchScrollerForTab(1)
-    })
   }
 
   @LocalBuilder
@@ -71,14 +51,9 @@ export struct LibraryPage {
     if (this.authPhase === 'authenticated') {
       BrowseSearchLayout({
         title: '专辑',
-        placeholder: '搜索专辑',
         rootTab: 1,
-        submittedKeyword: this.searchModel.searchQuery,
-        searchFailed: this.searchModel.errorMessage.length > 0,
-        browseContent: this.buildBrowseContent,
-        searchContent: this.buildSearchContent,
-        onSubmit: (keyword: string): void => this.submitSearch(keyword),
-        onClearSearch: (): void => this.searchModel.reset()
+        showsSearch: false,
+        browseContent: this.buildBrowseContent
       })
     } else {
       SonarPageLayout({

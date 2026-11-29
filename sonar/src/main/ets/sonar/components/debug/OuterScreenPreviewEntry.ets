@@ -22,7 +22,7 @@ export struct OuterScreenPreviewEntry {
           text: this.outerScreenPreview ? '退出外屏预览' : '进入外屏预览',
           variant: this.outerScreenPreview ? 'warning' : 'secondary',
           fullWidth: true,
-          compact: true,
+          buttonSize: 'content',
           onPressed: (): void => ScreenProfileStore.setPreviewEnabled(!this.outerScreenPreview)
         })
       }

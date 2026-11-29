@@ -10,11 +10,11 @@
     },
     {
       "name": "sonar_button_secondary_bg",
-      "value": "#353047"
+      "value": "#2E303B"
     },
     {
       "name": "sonar_button_secondary_fg",
-      "value": "#DCD2F3"
+      "value": "#E5E6EE"
     },
     {
       "name": "sonar_button_success_bg",

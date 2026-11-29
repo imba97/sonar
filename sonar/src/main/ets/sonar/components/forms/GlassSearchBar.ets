@@ -21,7 +21,6 @@ export struct GlassSearchBar {
   @Prop placeholder: string = '搜索';
   @Prop focusKey: string = '';
   onKeywordChange: (value: string) => void = (_value: string) => {};
-  onSubmit: (value: string) => void = (_value: string) => {};
   private readonly controller: SearchController = new SearchController();
   private appeared: boolean = false;
 
@@ -54,7 +53,6 @@ export struct GlassSearchBar {
       .fontColor(UiTokens.COLOR_TEXT_PRIMARY)
       .placeholderColor(UiTokens.COLOR_TEXT_SECONDARY)
       .caretStyle({ color: UiTokens.COLOR_PRIMARY })
-      .searchButton('搜索', { fontColor: UiTokens.COLOR_PRIMARY, fontSize: 14, autoDisable: true })
       .cancelButton({ style: CancelButtonStyle.INPUT })
       .enterKeyType(EnterKeyType.Search)
       .enableKeyboardOnFocus(true)
@@ -67,7 +65,7 @@ export struct GlassSearchBar {
       })
       .onSubmit((value: string): void => {
         this.controller.stopEditing();
-        this.onSubmit(value);
+        this.onKeywordChange(value);
       })
   }
 }

@@ -23,8 +23,8 @@ export struct BrowseListStatus {
         ErrorState({ message: this.errorMessage, onRetryPress: (): void => this.onRetry() })
         if (this.authExpired) {
           AppButton({
-            variant: 'success',
-            compact: true,
+            variant: 'secondary',
+            buttonSize: 'content',
             text: '重新登录',
             onPressed: (): void => this.appPathStack.replacePathByName('LoginPage', null)
           })

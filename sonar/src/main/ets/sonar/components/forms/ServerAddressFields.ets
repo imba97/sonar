@@ -33,7 +33,7 @@ export struct ServerAddressFields {
         AppButton({
           text: '添加地址',
           variant: 'text',
-          compact: true,
+          buttonSize: 'tool',
           accessibilityLabel: '添加服务器地址',
           isEnabled: this.isEnabled,
           onPressed: (): void => this.onAddressesChange(this.addresses.concat(['']))
@@ -57,7 +57,7 @@ export struct ServerAddressFields {
               AppButton({
                 text: '−',
                 variant: 'text',
-                compact: true,
+                buttonSize: 'tool',
                 accessibilityLabel: `移除第 ${index + 1} 个地址`,
                 isEnabled: this.isEnabled,
                 onPressed: (): void => this.removeAddress(index)

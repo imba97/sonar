@@ -51,7 +51,8 @@ export class UiTokens {
   static readonly COLOR_SUCCESS_ALT: ResourceColor = $r('app.color.sonar_success_alt');
   static readonly COLOR_ERROR: ResourceColor = $r('app.color.sonar_error');
 
-  static readonly RADIUS_BUTTON: number = 14;
+  static readonly RADIUS_BUTTON: number = 12;
+  static readonly BUTTON_TOUCH_SIZE: number = 48;
   static readonly RADIUS_CARD: number = 14;
   static readonly RADIUS_CHIP: number = 15;
 

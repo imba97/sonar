@@ -86,7 +86,7 @@ export struct PlaylistSheet {
             AppButton({
               text: '定位当前',
               variant: 'text',
-              compact: true,
+              buttonSize: 'tool',
               accessibilityLabel: '定位当前曲目',
               onPressed: (): void => this.locateCurrent()
             })

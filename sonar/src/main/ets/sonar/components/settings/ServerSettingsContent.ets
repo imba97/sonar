@@ -102,7 +102,7 @@ export struct ServerSettingsContent {
           AppButton({
             text: '编辑',
             variant: 'text',
-            compact: true,
+            buttonSize: 'tool',
             isEnabled: !this.vm.signingOut,
             onPressed: (): void => this.vm.beginEditing()
           })
@@ -127,7 +127,8 @@ export struct ServerSettingsContent {
         Row({ space: 12 }) {
           AppButton({
             text: '取消',
-            variant: 'secondary',
+            variant: 'text',
+            buttonSize: 'content',
             isEnabled: !this.vm.saving,
             onPressed: (): void => this.vm.refresh()
           })
@@ -148,6 +149,7 @@ export struct ServerSettingsContent {
         AppButton({
           text: '退出登录',
           variant: 'dangerText',
+          buttonSize: 'content',
           fullWidth: true,
           loading: this.vm.signingOut,
           loadingText: '正在退出…',

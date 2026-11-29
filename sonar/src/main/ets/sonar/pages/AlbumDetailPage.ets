@@ -1,3 +1,4 @@
+import { LengthMetrics } from '@kit.ArkUI';
 import { AlbumDetailRouteParam } from '../api/SubsonicTypes';
 import { AuthPhase } from '../auth/AuthSession';
 import { AuthStore, SavedAuth } from '../auth/AuthStore';
@@ -46,27 +47,27 @@ export struct AlbumDetailPage {
 
   @Builder
   private buildAlbumActions() {
-    Row({ space: 8 }) {
-      Column() {
-        AppButton({
-          text: '播放全部',
-          fullWidth: true,
-          loading: this._playAllLoading,
-          loadingText: '正在启动…',
-          onPressed: (): void => { void this.playAllAlbum(); }
-        })
-      }
-      .layoutWeight(1)
-
-      Column() {
-        AppButton({
-          text: '添加到播放列表',
-          variant: 'secondary',
-          fullWidth: true,
-          onPressed: (): void => { void this.appendAlbumToPlaylist(); }
-        })
-      }
-      .layoutWeight(1)
+    Flex({
+      wrap: FlexWrap.Wrap,
+      justifyContent: FlexAlign.Center,
+      alignItems: ItemAlign.Center,
+      space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(4) }
+    }) {
+      AppButton({
+        text: '播放全部',
+        buttonSize: 'content',
+        symbolIcon: $r('sys.symbol.play_fill'),
+        loading: this._playAllLoading,
+        loadingText: '正在启动…',
+        reserveLoadingWidth: true,
+        onPressed: (): void => { void this.playAllAlbum(); }
+      })
+      AppButton({
+        text: '添加到播放列表',
+        variant: 'text',
+        buttonSize: 'content',
+        onPressed: (): void => { void this.appendAlbumToPlaylist(); }
+      })
     }
     .width('100%')
     .constraintSize({ maxWidth: 360 })

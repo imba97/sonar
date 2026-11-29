@@ -188,8 +188,8 @@ export struct ExportConfigPage {
         AppTextArea({ text: this.exportedBase64, areaHeight: 140, readOnly: true })
 
         AppButton({
-          variant: 'secondary',
-          compact: true,
+          variant: 'text',
+          buttonSize: 'tool',
           text: '复制到剪贴板',
           onPressed: (): void => { void this.copyToClipboard(); }
         })

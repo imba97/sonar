@@ -218,8 +218,8 @@ export struct LoginPage {
   buildLoginFeedback() {
     if (this.vm.phase === 'validating') {
       AppButton({
-        variant: 'secondary',
-        compact: true,
+        variant: 'text',
+        buttonSize: 'tool',
         text: this.loginTabIndex === 0 ? '取消登录' : '取消导入',
         onPressed: () => this.vm.cancelAttempt()
       })
@@ -234,8 +234,8 @@ export struct LoginPage {
 
     if (this.loginTabIndex === 1 && this.vm.canEditImportedInputs) {
       AppButton({
-        variant: 'secondary',
-        compact: true,
+        variant: 'text',
+        buttonSize: 'tool',
         text: '编辑导入的服务器',
         onPressed: (): void => {
           if (this.vm.applyImportedInputs()) {

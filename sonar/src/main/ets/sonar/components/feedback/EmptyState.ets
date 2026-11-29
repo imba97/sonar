@@ -33,6 +33,7 @@ export struct EmptyState {
         AppButton({
           text: this.actionText,
           variant: 'secondary',
+          buttonSize: 'content',
           onPressed: this.onAction
         })
           .margin({ top: UiTokens.SECTION_GAP })

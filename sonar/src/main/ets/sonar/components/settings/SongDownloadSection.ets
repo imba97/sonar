@@ -36,7 +36,8 @@ export struct SongDownloadSection {
       if (task.phase !== 'saving') {
         AppButton({
           text: '取消下载',
-          variant: 'secondary',
+          variant: 'text',
+          buttonSize: 'tool',
           onPressed: (): void => this.cancel(task)
         })
           .flexShrink(0)
